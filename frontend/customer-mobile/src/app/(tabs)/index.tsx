@@ -60,6 +60,7 @@ export default function HomeScreen() {
   const [allProducts, setAllProducts] = useState<MenuProduct[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
+  const [wakingServer, setWakingServer] = useState<boolean>(false);
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
@@ -76,6 +77,12 @@ export default function HomeScreen() {
   // Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
   useEffect(() => {
     const controller = new AbortController();
+    const wakeupTimer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        setWakingServer(true);
+      }
+    }, 4000);
+
     Promise.all([
       getMenuCategories(controller.signal),
       getMenuProducts(undefined, controller.signal),
@@ -96,12 +103,17 @@ export default function HomeScreen() {
         }
       })
       .finally(() => {
+        clearTimeout(wakeupTimer);
         if (!controller.signal.aborted) {
+          setWakingServer(false);
           setInitialLoading(false);
         }
       });
 
-    return () => controller.abort();
+    return () => {
+      clearTimeout(wakeupTimer);
+      controller.abort();
+    };
   }, [syncWithMenuProducts]);
 
   // Đồng bộ tồn kho từ API Backend mỗi khi người dùng lọc/tìm kiếm (debounce 300ms) ở chế độ online
@@ -409,7 +421,7 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              {/* Thông báo trạng thái dữ liệu mẫu nếu Backend chưa bật */}
+              {/* Thông báo trạng thái dữ liệu mẫu nếu chưa kết nối được máy chủ */}
               {isPreviewMode ? (
                 <View
                   style={[
@@ -420,7 +432,7 @@ export default function HomeScreen() {
                     },
                   ]}>
                   <Text style={[styles.previewNoticeText, { color: theme.primary }]}>
-                    Đang hiển thị thực đơn mẫu (máy chủ chưa bật)
+                    Đang hiển thị thực đơn mẫu (chưa kết nối được máy chủ)
                   </Text>
                   <Pressable onPress={() => void handleRefresh()} hitSlop={6}>
                     <Text style={[styles.retryLink, { color: theme.primary }]}>
@@ -647,6 +659,21 @@ export default function HomeScreen() {
                   </Text>
                   <Text style={[styles.countMeta, { color: theme.textMuted }]}>
                     {filteredProducts.length} món
+                  </Text>
+                </View>
+              ) : null}
+
+              {initialLoading && wakingServer ? (
+                <View
+                  style={[
+                    styles.previewNotice,
+                    {
+                      backgroundColor: theme.warningBg,
+                      borderColor: theme.warningText,
+                    },
+                  ]}>
+                  <Text style={[styles.previewNoticeText, { color: theme.warningText }]}>
+                    ⏳ Đang đánh thức máy chủ api.bbqhouse.me (khoảng 30 giây ở lần gọi đầu, vui lòng đợi chút nhé)...
                   </Text>
                 </View>
               ) : null}

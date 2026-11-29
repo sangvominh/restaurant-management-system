@@ -1,8 +1,10 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-const DEFAULT_BACKEND_PORT = '3000';
-const DEFAULT_TIMEOUT_MS = 12000;
+export const DEFAULT_CLOUD_API_URL = 'https://api.bbqhouse.me';
+const DEFAULT_LOCAL_BACKEND_PORT = '3000';
+// Server gói Free có thể cần 30–40 giây để thức dậy ở request đầu tiên sau 15 phút nghỉ
+const DEFAULT_TIMEOUT_MS = 50000;
 
 export class ApiError extends Error {
   readonly statusCode: number;
@@ -20,21 +22,9 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-/**
- * Tự động xác định Base URL của Backend cho cả Web, Android Emulator, iOS Simulator và điện thoại thật (Expo Go):
- * 1. Ưu tiên biến môi trường EXPO_PUBLIC_API_URL nếu có.
- * 2. Trên Web dùng http://localhost:3000.
- * 3. Trên thiết bị/máy ảo dùng host từ Expo Dev Server (Constants.expoConfig.hostUri) ghép cổng 3000.
- * 4. Dự phòng 10.0.2.2:3000 cho Android Emulator và localhost:3000 cho iOS Simulator.
- */
-export function getApiBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (configured) {
-    return stripTrailingSlash(configured);
-  }
-
+function resolveLocalDevUrl(): string {
   if (Platform.OS === 'web') {
-    return `http://localhost:${DEFAULT_BACKEND_PORT}`;
+    return `http://localhost:${DEFAULT_LOCAL_BACKEND_PORT}`;
   }
 
   const hostUri = Constants.expoConfig?.hostUri;
@@ -42,18 +32,34 @@ export function getApiBaseUrl(): string {
     const host = hostUri.split(':')[0]?.trim();
     if (host) {
       if (Platform.OS === 'android' && (host === 'localhost' || host === '127.0.0.1')) {
-        return `http://10.0.2.2:${DEFAULT_BACKEND_PORT}`;
+        return `http://10.0.2.2:${DEFAULT_LOCAL_BACKEND_PORT}`;
       }
-      // Bỏ qua các tên miền tunnel của Expo (exp.direct / ngrok) vì cổng 3000 không đi chung tunnel đó
       if (!host.endsWith('.exp.direct') && !host.includes('ngrok')) {
-        return `http://${host}:${DEFAULT_BACKEND_PORT}`;
+        return `http://${host}:${DEFAULT_LOCAL_BACKEND_PORT}`;
       }
     }
   }
 
   return Platform.OS === 'android'
-    ? `http://10.0.2.2:${DEFAULT_BACKEND_PORT}`
-    : `http://localhost:${DEFAULT_BACKEND_PORT}`;
+    ? `http://10.0.2.2:${DEFAULT_LOCAL_BACKEND_PORT}`
+    : `http://localhost:${DEFAULT_LOCAL_BACKEND_PORT}`;
+}
+
+/**
+ * Xác định Base URL của Backend:
+ * 1. Mặc định trỏ thẳng vào server HTTPS dùng chung `https://api.bbqhouse.me`.
+ * 2. Nếu đặt `EXPO_PUBLIC_API_URL=local` thì tự nhận diện Backend chạy trên máy cá nhân (cổng 3000).
+ * 3. Nếu đặt `EXPO_PUBLIC_API_URL=https://...` tùy chỉnh thì dùng URL đó.
+ */
+export function getApiBaseUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (!configured) {
+    return DEFAULT_CLOUD_API_URL;
+  }
+  if (configured.toLowerCase() === 'local') {
+    return resolveLocalDevUrl();
+  }
+  return stripTrailingSlash(configured);
 }
 
 /**
@@ -169,7 +175,7 @@ export async function apiRequest<T>(
     }
     if (timedOut) {
       throw new ApiError(
-        'Máy chủ phản hồi quá lâu. Vui lòng kiểm tra kết nối mạng và thử lại.',
+        'Máy chủ đang khởi động lại (30–40 giây). Vui lòng kéo xuống thử lại sau ít giây.',
         0,
         true,
       );
@@ -178,7 +184,7 @@ export async function apiRequest<T>(
       throw new ApiError('Yêu cầu đã bị hủy', 0, false);
     }
     throw new ApiError(
-      'Không kết nối được máy chủ nhà hàng. Hãy kiểm tra Wi-Fi hoặc địa chỉ API.',
+      'Không kết nối được máy chủ https://api.bbqhouse.me. Vui lòng kiểm tra mạng Internet.',
       0,
       true,
     );
