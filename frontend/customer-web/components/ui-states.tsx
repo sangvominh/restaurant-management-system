@@ -1,25 +1,44 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+
+export function ServerWakeupNotice() {
+  const [slowWakeup, setSlowWakeup] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlowWakeup(true), 4500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!slowWakeup) return null;
+
+  return (
+    <p className="rounded-xl border border-[#f1d5c2] bg-[#fff7f1] px-3.5 py-2 text-center text-xs font-medium text-[#8f3b14]">
+      Máy chủ đang khởi động sau thời gian nghỉ (lần đầu có thể mất 30–40 giây), vui lòng đợi trong giây lát…
+    </p>
+  );
+}
 
 export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
   return (
-    <div
-      aria-busy="true"
-      aria-label="Đang tải danh sách món ăn"
-      className="grid grid-cols-2 gap-3 max-[350px]:grid-cols-1 sm:gap-4 lg:grid-cols-4"
-    >
-      {Array.from({ length: count }).map((_, idx) => (
-        <div
-          key={idx}
-          className="flex flex-col rounded-xl border border-[#e8dfd3] bg-white p-2.5"
-        >
-          <div className="aspect-[16/11] w-full animate-pulse rounded-lg bg-[#efe6db]" />
-          <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-[#efe6db]" />
-          <div className="mt-3 flex items-center justify-between gap-2 pt-1.5">
-            <div className="h-4 w-18 animate-pulse rounded bg-[#efe6db]" />
-            <div className="h-8 w-20 animate-pulse rounded-lg bg-[#efe6db]" />
+    <div aria-busy="true" aria-label="Đang tải danh sách món ăn" className="space-y-3">
+      <ServerWakeupNotice />
+      <div className="grid grid-cols-2 gap-3 max-[350px]:grid-cols-1 sm:gap-4 lg:grid-cols-4">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div
+            key={idx}
+            className="flex flex-col rounded-xl border border-[#e8dfd3] bg-white p-2.5"
+          >
+            <div className="aspect-[16/11] w-full animate-pulse rounded-lg bg-[#efe6db]" />
+            <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-[#efe6db]" />
+            <div className="mt-3 flex items-center justify-between gap-2 pt-1.5">
+              <div className="h-4 w-18 animate-pulse rounded bg-[#efe6db]" />
+              <div className="h-8 w-20 animate-pulse rounded-lg bg-[#efe6db]" />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

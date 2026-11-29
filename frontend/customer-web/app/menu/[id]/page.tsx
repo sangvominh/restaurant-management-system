@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ProductImage } from "@/components/product-image";
-import { ApiErrorState, EmptyStateCard } from "@/components/ui-states";
+import {
+  ApiErrorState,
+  EmptyStateCard,
+  ServerWakeupNotice,
+} from "@/components/ui-states";
 import { useCart } from "@/context/cart-context";
 import { ApiError, fetchProductById } from "@/lib/api";
 import {
@@ -18,7 +22,8 @@ import type { ProductItem } from "@/lib/types";
 
 function ProductDetailSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-6 sm:py-6 lg:px-10">
+    <div className="mx-auto w-full max-w-[1360px] space-y-3 px-4 py-5 sm:px-6 sm:py-6 lg:px-10">
+      <ServerWakeupNotice />
       <div className="mb-4 h-4 w-48 animate-pulse rounded bg-[#efe6db]" />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-7">
         <div className="aspect-[16/11] w-full animate-pulse rounded-2xl bg-[#efe6db] lg:col-span-6" />
