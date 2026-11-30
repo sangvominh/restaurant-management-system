@@ -24,6 +24,7 @@ import { BottomTabInset, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
+import { ApiError, isPreviewFallbackEnabled } from '@/services/api-client';
 import { getMenuCategories, getMenuProducts, lookupDiningTable } from '@/services/menu-api';
 import type { MenuCategory, MenuProduct } from '@/types/menu';
 import { formatVnd, isLowStock, isWeightOrVolumeUnit, parseDecimal } from '@/utils/format';
@@ -60,8 +61,8 @@ export default function HomeScreen() {
   const [allProducts, setAllProducts] = useState<MenuProduct[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
-  const [wakingServer, setWakingServer] = useState<boolean>(false);
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -77,12 +78,6 @@ export default function HomeScreen() {
   // Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
   useEffect(() => {
     const controller = new AbortController();
-    const wakeupTimer = setTimeout(() => {
-      if (!controller.signal.aborted) {
-        setWakingServer(true);
-      }
-    }, 4000);
-
     Promise.all([
       getMenuCategories(controller.signal),
       getMenuProducts(undefined, controller.signal),
@@ -91,29 +86,35 @@ export default function HomeScreen() {
         setCategories(liveCategories);
         setAllProducts(liveProducts);
         setIsPreviewMode(false);
+        setLoadError(null);
         if (liveProducts.length > 0) {
           syncWithMenuProducts(liveProducts);
         }
       })
-      .catch(() => {
+      .catch(error => {
         if (!controller.signal.aborted) {
-          setCategories(PREVIEW_CATEGORIES);
-          setAllProducts(PREVIEW_PRODUCTS);
-          setIsPreviewMode(true);
+          if (isPreviewFallbackEnabled()) {
+            setCategories(PREVIEW_CATEGORIES);
+            setAllProducts(PREVIEW_PRODUCTS);
+            setIsPreviewMode(true);
+            setLoadError(null);
+          } else {
+            setIsPreviewMode(false);
+            setLoadError(
+              error instanceof ApiError
+                ? error.message
+                : 'Không thể kết nối máy chủ thực đơn. Vui lòng thử lại.',
+            );
+          }
         }
       })
       .finally(() => {
-        clearTimeout(wakeupTimer);
         if (!controller.signal.aborted) {
-          setWakingServer(false);
           setInitialLoading(false);
         }
       });
 
-    return () => {
-      clearTimeout(wakeupTimer);
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [syncWithMenuProducts]);
 
   // Đồng bộ tồn kho từ API Backend mỗi khi người dùng lọc/tìm kiếm (debounce 300ms) ở chế độ online
@@ -198,15 +199,26 @@ export default function HomeScreen() {
       setCategories(liveCategories);
       setAllProducts(liveProducts);
       setIsPreviewMode(false);
+      setLoadError(null);
       if (liveProducts.length > 0) {
         syncWithMenuProducts(liveProducts);
       }
       setToast('Đã cập nhật thực đơn & tồn kho mới nhất');
-    } catch {
-      setCategories(PREVIEW_CATEGORIES);
-      setAllProducts(PREVIEW_PRODUCTS);
-      setIsPreviewMode(true);
-      setToast('Máy chủ chưa bật · Đang hiển thị thực đơn mẫu');
+    } catch (error) {
+      if (isPreviewFallbackEnabled()) {
+        setCategories(PREVIEW_CATEGORIES);
+        setAllProducts(PREVIEW_PRODUCTS);
+        setIsPreviewMode(true);
+        setLoadError(null);
+        setToast('Máy chủ chưa bật · Đang hiển thị thực đơn mẫu');
+      } else {
+        const msg =
+          error instanceof ApiError
+            ? error.message
+            : 'Không thể kết nối máy chủ thực đơn.';
+        setLoadError(msg);
+        setToast(msg);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -421,8 +433,8 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              {/* Thông báo trạng thái dữ liệu mẫu nếu chưa kết nối được máy chủ */}
-              {isPreviewMode ? (
+              {/* Thông báo trạng thái dữ liệu mẫu hoặc lỗi kết nối máy chủ */}
+              {isPreviewMode || loadError ? (
                 <View
                   style={[
                     styles.previewNotice,
@@ -432,11 +444,13 @@ export default function HomeScreen() {
                     },
                   ]}>
                   <Text style={[styles.previewNoticeText, { color: theme.primary }]}>
-                    Đang hiển thị thực đơn mẫu (chưa kết nối được máy chủ)
+                    {loadError
+                      ? loadError
+                      : 'Đang hiển thị thực đơn mẫu (máy chủ chưa bật)'}
                   </Text>
                   <Pressable onPress={() => void handleRefresh()} hitSlop={6}>
                     <Text style={[styles.retryLink, { color: theme.primary }]}>
-                      Kết nối lại ↻
+                      Thử lại ↻
                     </Text>
                   </Pressable>
                 </View>
@@ -663,26 +677,34 @@ export default function HomeScreen() {
                 </View>
               ) : null}
 
-              {initialLoading && wakingServer ? (
-                <View
-                  style={[
-                    styles.previewNotice,
-                    {
-                      backgroundColor: theme.warningBg,
-                      borderColor: theme.warningText,
-                    },
-                  ]}>
-                  <Text style={[styles.previewNoticeText, { color: theme.warningText }]}>
-                    ⏳ Đang đánh thức máy chủ api.bbqhouse.me (khoảng 30 giây ở lần gọi đầu, vui lòng đợi chút nhé)...
-                  </Text>
-                </View>
-              ) : null}
-
               {initialLoading ? <MenuSkeleton /> : null}
             </View>
           }
           ListEmptyComponent={
-            initialLoading ? undefined : (
+            initialLoading ? undefined : loadError && allProducts.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyEmoji}>🔌</Text>
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                  Chưa kết nối được máy chủ thực đơn
+                </Text>
+                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                  {loadError}
+                </Text>
+                <Pressable
+                  onPress={() => void handleRefresh()}
+                  style={[
+                    styles.suggestionChip,
+                    {
+                      backgroundColor: theme.primary,
+                      borderColor: theme.primary,
+                    },
+                  ]}>
+                  <Text style={[styles.suggestionText, { color: theme.onPrimary }]}>
+                    Thử kết nối lại
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
               <View style={styles.emptyBox}>
                 <Text style={styles.emptyEmoji}>🍲</Text>
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>

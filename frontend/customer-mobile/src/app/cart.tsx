@@ -15,10 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CartItemCard } from '@/components/cart/cart-item-card';
 import { TableSelectorModal } from '@/components/menu/table-selector-modal';
-import { PREVIEW_PRODUCTS } from '@/constants/preview-menu';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
+import { isPreviewFallbackEnabled } from '@/services/api-client';
 import { getMenuProducts } from '@/services/menu-api';
 import { MAX_ORDER_NOTE_LENGTH, formatVnd } from '@/utils/format';
 
@@ -72,8 +72,8 @@ export default function CartScreen() {
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setIsPreviewMode(true);
-          syncWithMenuProducts(PREVIEW_PRODUCTS);
+          setIsPreviewMode(isPreviewFallbackEnabled());
+          setToast('Chưa kiểm tra được tồn kho mới nhất. Sẽ đối chiếu lại trước khi đặt món.');
         }
       });
 

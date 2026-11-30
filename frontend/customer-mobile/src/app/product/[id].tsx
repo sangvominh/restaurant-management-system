@@ -20,7 +20,7 @@ import { findPreviewProductById } from '@/constants/preview-menu';
 import { Radius, Shadows, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
-import { ApiError } from '@/services/api-client';
+import { ApiError, isPreviewFallbackEnabled } from '@/services/api-client';
 import { getMenuProductById } from '@/services/menu-api';
 import type { MenuProduct } from '@/types/menu';
 import {
@@ -84,7 +84,10 @@ export default function ProductDetailScreen() {
   } = useCart();
 
   const existingCartItem = getItem(productId);
-  const previewFallback = useMemo(() => findPreviewProductById(productId), [productId]);
+  const previewFallback = useMemo(
+    () => (isPreviewFallbackEnabled() ? findPreviewProductById(productId) : undefined),
+    [productId],
+  );
 
   const [product, setProduct] = useState<MenuProduct | null>(previewFallback ?? null);
   const [loading, setLoading] = useState<boolean>(!previewFallback);
@@ -110,7 +113,9 @@ export default function ProductDetailScreen() {
         if (controller.signal.aborted) {
           return;
         }
-        const fallback = findPreviewProductById(productId);
+        const fallback = isPreviewFallbackEnabled()
+          ? findPreviewProductById(productId)
+          : undefined;
         if (fallback) {
           setProduct(fallback);
           setErrorMessage(null);

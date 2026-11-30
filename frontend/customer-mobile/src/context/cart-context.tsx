@@ -477,8 +477,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const toOrderDraftPayload = useCallback((): OrderDraftPayload => {
     const trimmedOrderNote = orderNote.trim();
+    const validTableUuid =
+      selectedTable &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        selectedTable.id,
+      )
+        ? selectedTable.id
+        : undefined;
     return {
-      ...(selectedTable ? { tableId: selectedTable.id, tableCode: selectedTable.code } : {}),
+      ...(selectedTable
+        ? {
+            ...(validTableUuid ? { tableId: validTableUuid } : {}),
+            tableCode: selectedTable.code,
+          }
+        : {}),
       ...(trimmedOrderNote ? { note: trimmedOrderNote } : {}),
       items: items.map(item => {
         const trimmedLineNote = item.note.trim();
