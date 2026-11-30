@@ -52,7 +52,7 @@ export default function RootLayout() {
           <View
             style={[
               styles.webBackdrop,
-              { backgroundColor: isDark ? '#080C0A' : '#DFE7E2' },
+              { backgroundColor: isDark ? '#140E0B' : '#EDE4D8' },
             ]}>
             <View
               style={[

@@ -3,50 +3,11 @@ import { useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Radius } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { resolveAssetUrl } from '@/services/api-client';
 
-/**
- * Ảnh ẩm thực chất lượng cao dùng làm minh họa mặc định theo từ khóa món / nhóm món
- * khi dữ liệu trong DB chưa được Quản lý nhà hàng cập nhật `imageUrl`.
- */
-const CURATED_FOOD_PHOTOS: { keywords: string[]; url: string }[] = [
-  {
-    keywords: ['sườn', 'ribs', 'má heo', 'heo'],
-    url: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['bò', 'brisket', 'steak', 'thăn'],
-    url: 'https://images.unsplash.com/photo-1558030006-450675393462?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['xúc xích', 'sausage', 'lạp xưởng'],
-    url: 'https://images.unsplash.com/photo-1595475207225-428b62bda831?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['gà', 'chicken', 'cánh'],
-    url: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['coca', 'coke', 'pepsi', 'nước', 'trà', 'đồ uống', 'bia', 'lon', 'chai'],
-    url: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['khoai', 'salad', 'bánh mì', 'bắp', 'kèm'],
-    url: 'https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=600&q=80',
-  },
-];
-
-const DEFAULT_CULINARY_PHOTO =
-  'https://images.unsplash.com/photo-1529193591184-b1d58069ecdd?auto=format&fit=crop&w=600&q=80';
-
-function pickFallbackPhoto(name: string, categoryName?: string): string {
-  const haystack = `${name} ${categoryName ?? ''}`.toLocaleLowerCase('vi');
-  for (const entry of CURATED_FOOD_PHOTOS) {
-    if (entry.keywords.some(kw => haystack.includes(kw))) {
-      return entry.url;
-    }
-  }
-  return DEFAULT_CULINARY_PHOTO;
+function cleanCategoryLabel(name?: string): string {
+  const cleaned = (name ?? '').replace(/^\[BBQ mẫu\]\s*/i, '').trim();
+  return cleaned || 'Thực đơn BBQ';
 }
 
 export interface DishThumbnailProps {
@@ -60,6 +21,11 @@ export interface DishThumbnailProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Khung ảnh món ăn đồng bộ với `customer-web/components/product-image.tsx`:
+ * - Hiển thị ảnh thật từ Backend (hỗ trợ cả URL tuyệt đối và đường dẫn tương đối).
+ * - Khi DB chưa có `imageUrl`, hiển thị khung minh họa tông kem ấm đặc trưng của bbqhouse.
+ */
 export function DishThumbnail({
   name,
   categoryName,
@@ -69,54 +35,78 @@ export function DishThumbnail({
   variant = 'square',
   style,
 }: DishThumbnailProps) {
-  const scheme = useColorScheme();
-  const [failedPrimaryUrl, setFailedPrimaryUrl] = useState<string | null>(null);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
+  const resolvedSrc = resolveAssetUrl(imageUrl);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  const primaryUrl = imageUrl && failedPrimaryUrl !== imageUrl ? imageUrl : null;
-  const fallbackUrl = pickFallbackPhoto(name, categoryName);
-  const resolvedUri = primaryUrl ?? (!fallbackFailed ? fallbackUrl : null);
+  const showRealImage = Boolean(resolvedSrc && failedSrc !== resolvedSrc);
+  const isCompactSquare = variant === 'square' && size <= 96;
 
   const dimensionsStyle: ViewStyle =
     variant === 'hero'
       ? { width: '100%', height: 230, borderRadius: Radius.lg }
       : variant === 'cardTop'
-        ? { width: '100%', height: 132, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg }
+        ? {
+            width: '100%',
+            height: 132,
+            borderTopLeftRadius: Radius.lg,
+            borderTopRightRadius: Radius.lg,
+          }
         : { width: size, height: size, borderRadius: Radius.md };
-
-  const placeholderBg = scheme === 'dark' ? '#1E3127' : '#E3EFE7';
-  const placeholderText = scheme === 'dark' ? '#8BD0A9' : '#23533B';
 
   return (
     <View
       style={[
         styles.container,
         dimensionsStyle,
-        { backgroundColor: placeholderBg },
         !inStock && styles.dimmed,
         style,
       ]}>
-      {resolvedUri ? (
+      {showRealImage ? (
         <Image
-          source={{ uri: resolvedUri }}
-          style={StyleSheet.absoluteFill}
+          source={{ uri: resolvedSrc! }}
+          style={styles.fullImage}
           contentFit="cover"
-          transition={220}
-          onError={() => {
-            if (primaryUrl) {
-              setFailedPrimaryUrl(primaryUrl);
-            } else {
-              setFallbackFailed(true);
-            }
-          }}
+          transition={200}
+          onError={() => setFailedSrc(resolvedSrc)}
           accessibilityLabel={name}
         />
       ) : (
-        <View style={styles.offlineFallback}>
-          <Text style={styles.offlineEmoji}>🍖</Text>
-          <Text numberOfLines={1} style={[styles.offlineCaption, { color: placeholderText }]}>
-            {categoryName || 'Món ngon'}
+        <View
+          style={styles.placeholderWrap}
+          accessibilityLabel={`Ảnh minh họa mặc định cho ${name}`}>
+          <View style={styles.decorGlow} pointerEvents="none" />
+          <View
+            style={[
+              styles.iconBadge,
+              variant === 'hero' && styles.iconBadgeLarge,
+              isCompactSquare && styles.iconBadgeCompact,
+            ]}>
+            <Text
+              style={[
+                styles.iconSymbol,
+                variant === 'hero' && styles.iconSymbolLarge,
+              ]}>
+              🔥
+            </Text>
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.categoryCaption,
+              variant === 'hero' && styles.categoryCaptionLarge,
+            ]}>
+            {cleanCategoryLabel(categoryName)}
           </Text>
+          {!isCompactSquare ? (
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.emptyHint,
+                variant === 'hero' && styles.emptyHintLarge,
+              ]}>
+              Chưa có ảnh món
+            </Text>
+          ) : null}
         </View>
       )}
 
@@ -125,7 +115,7 @@ export function DishThumbnail({
       {!inStock ? (
         <View style={styles.soldOutOverlay}>
           <View style={styles.soldOutPill}>
-            <Text style={styles.soldOutText}>Tạm hết</Text>
+            <Text style={styles.soldOutText}>Tạm hết món</Text>
           </View>
         </View>
       ) : null}
@@ -139,9 +129,89 @@ const styles = StyleSheet.create({
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#F2E5D5',
+  },
+  fullImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   dimmed: {
-    opacity: 0.72,
+    opacity: 0.75,
+  },
+  placeholderWrap: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#F4E6D6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  decorGlow: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 999,
+    backgroundColor: '#EAD4BC',
+    bottom: -36,
+    right: -28,
+    opacity: 0.65,
+  },
+  iconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.86)',
+    borderWidth: 1,
+    borderColor: '#E4CBB4',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 5,
+  },
+  iconBadgeCompact: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    marginBottom: 4,
+  },
+  iconBadgeLarge: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    marginBottom: 8,
+  },
+  iconSymbol: {
+    fontSize: 15,
+  },
+  iconSymbolLarge: {
+    fontSize: 21,
+  },
+  categoryCaption: {
+    color: '#6F4B36',
+    fontSize: 10.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    maxWidth: '100%',
+  },
+  categoryCaptionLarge: {
+    fontSize: 13,
+  },
+  emptyHint: {
+    color: '#8D6E5A',
+    fontSize: 9.5,
+    fontWeight: '500',
+    marginTop: 1,
+    textAlign: 'center',
+  },
+  emptyHintLarge: {
+    fontSize: 11.5,
+    marginTop: 2,
   },
   innerBorder: {
     position: 'absolute',
@@ -150,21 +220,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.05)',
+    borderColor: 'rgba(31, 23, 18, 0.06)',
     borderRadius: Radius.md,
-  },
-  offlineFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    padding: 8,
-  },
-  offlineEmoji: {
-    fontSize: 28,
-  },
-  offlineCaption: {
-    fontSize: 11,
-    fontWeight: '700',
   },
   soldOutOverlay: {
     position: 'absolute',
@@ -172,20 +229,20 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(15, 22, 18, 0.52)',
+    backgroundColor: 'rgba(31, 23, 18, 0.46)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 6,
   },
   soldOutPill: {
-    backgroundColor: 'rgba(20, 29, 24, 0.92)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: '#8F2D1E',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
   },
   soldOutText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 0.2,
   },

@@ -724,7 +724,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: Radius.pill,
-    backgroundColor: 'rgba(20, 32, 25, 0.72)',
+    backgroundColor: 'rgba(31, 23, 18, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -741,7 +741,7 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 13,
     borderRadius: Radius.pill,
-    backgroundColor: 'rgba(20, 32, 25, 0.78)',
+    backgroundColor: 'rgba(31, 23, 18, 0.78)',
   },
   floatingCartIcon: {
     fontSize: 15,

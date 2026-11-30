@@ -1,23 +1,7 @@
-import { useSyncExternalStore } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
-
-const emptySubscribe = () => () => {};
-
 /**
- * To support static rendering, this value needs to be re-calculated on the client side for web
+ * Đồng bộ chế độ hiển thị nền sáng ấm (`light`) với `customer-web` (`color-scheme: light`)
+ * để tránh nhảy sang nền tối khi trình duyệt bật Dark Mode và đảm bảo SSR hydration đồng nhất.
  */
-export function useColorScheme() {
-  const hasHydrated = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
-
-  const colorScheme = useRNColorScheme();
-
-  if (hasHydrated) {
-    return colorScheme;
-  }
-
+export function useColorScheme(): 'light' | 'dark' {
   return 'light';
 }

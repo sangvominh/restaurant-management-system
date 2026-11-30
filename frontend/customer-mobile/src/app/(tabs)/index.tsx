@@ -38,6 +38,54 @@ function cleanCategoryLabel(name: string): string {
   return name.replace(/^\[BBQ mẫu\]\s*/i, '');
 }
 
+/**
+ * Đồng bộ quy tắc lọc đồ uống đóng lon/chai phổ thông khỏi khu vực Best Seller giống `customer-web`.
+ */
+function isCommercialDrinkExcludedFromFeatured(product: MenuProduct): boolean {
+  const catName = product.category.name.toLowerCase();
+  const prodName = product.name.toLowerCase();
+  const unitSym = product.unit.symbol.trim().toLowerCase();
+
+  const commercialDrinkRegex =
+    /coca|pepsi|sting|sprite|7up|fanta|mirinda|nước suối|nuoc suoi|aquafina|lavie|dasani|đóng chai|dong chai|nước ngọt|nuoc ngot|soda lon/i;
+
+  if (commercialDrinkRegex.test(prodName)) {
+    return true;
+  }
+
+  const isDrinkCategory = /đồ uống|do uong|thức uống|thuc uong|nước|nuoc/i.test(catName);
+  return isDrinkCategory && (unitSym === 'lon' || unitSym === 'chai');
+}
+
+/**
+ * Xếp hạng ưu tiên món Best Seller chủ lực của bbqhouse (đồng bộ với `customer-web/app/page.tsx`).
+ */
+function scoreBestSeller(product: MenuProduct): number {
+  const catName = product.category.name.toLowerCase();
+  const prodName = product.name.toLowerCase();
+  let score = 0;
+
+  if (/hun khói|thịt|bbq|nướng|món chính/i.test(catName)) {
+    score += 100;
+  }
+  if (/brisket|ức bò/i.test(prodName)) {
+    score += 40;
+  } else if (/sườn/i.test(prodName)) {
+    score += 32;
+  } else if (/gà tây/i.test(prodName)) {
+    score += 24;
+  } else if (/heo xé/i.test(prodName)) {
+    score += 18;
+  } else if (/xúc xích/i.test(prodName)) {
+    score += 12;
+  }
+
+  if (product.imageUrl) {
+    score += 5;
+  }
+  return score;
+}
+
 const SORT_LABELS: Record<SortOption, string> = {
   default: 'Sắp xếp: Đề xuất',
   price_asc: 'Giá: Thấp → Cao',
@@ -61,6 +109,7 @@ export default function HomeScreen() {
   const [allProducts, setAllProducts] = useState<MenuProduct[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
+  const [wakingServer, setWakingServer] = useState<boolean>(false);
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -78,6 +127,12 @@ export default function HomeScreen() {
   // Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
   useEffect(() => {
     const controller = new AbortController();
+    const wakeupTimer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        setWakingServer(true);
+      }
+    }, 4000);
+
     Promise.all([
       getMenuCategories(controller.signal),
       getMenuProducts(undefined, controller.signal),
@@ -109,12 +164,17 @@ export default function HomeScreen() {
         }
       })
       .finally(() => {
+        clearTimeout(wakeupTimer);
         if (!controller.signal.aborted) {
+          setWakingServer(false);
           setInitialLoading(false);
         }
       });
 
-    return () => controller.abort();
+    return () => {
+      clearTimeout(wakeupTimer);
+      controller.abort();
+    };
   }, [syncWithMenuProducts]);
 
   // Đồng bộ tồn kho từ API Backend mỗi khi người dùng lọc/tìm kiếm (debounce 300ms) ở chế độ online
@@ -308,10 +368,19 @@ export default function HomeScreen() {
     });
   }, [allProducts, onlyInStock, searchQuery, selectedCategoryId, sortOption]);
 
-  const featuredProducts = useMemo(
-    () => allProducts.filter(p => p.inStock && parseDecimal(p.available) > 0).slice(0, 4),
-    [allProducts],
-  );
+  const featuredProducts = useMemo(() => {
+    const availableItems = allProducts.filter(
+      p => p.inStock && parseDecimal(p.available) > 0,
+    );
+    const curated = availableItems.filter(p => !isCommercialDrinkExcludedFromFeatured(p));
+    const pool = curated.length > 0 ? curated : availableItems;
+    return [...pool]
+      .sort(
+        (a, b) =>
+          scoreBestSeller(b) - scoreBestSeller(a) || a.name.localeCompare(b.name, 'vi'),
+      )
+      .slice(0, 4);
+  }, [allProducts]);
 
   const hasActiveFilter =
     Boolean(selectedCategoryId) ||
@@ -352,7 +421,7 @@ export default function HomeScreen() {
           }
           ListHeaderComponent={
             <View style={styles.headerContainer}>
-              {/* Hero Banner Xanh Rêu */}
+              {/* Hero Banner Thương Hiệu bbqhouse — Smokehouse & Grill */}
               <View style={[styles.heroBanner, { backgroundColor: theme.heroBg }]}>
                 <View
                   style={[
@@ -368,9 +437,14 @@ export default function HomeScreen() {
                 />
 
                 <View style={styles.heroTopRow}>
-                  <View style={styles.brandBadge}>
-                    <View style={styles.liveDot} />
-                    <Text style={styles.brandEyebrow}>SMOKEHOUSE & GRILL</Text>
+                  <View style={styles.brandLockup}>
+                    <View style={[styles.brandLogoBox, { backgroundColor: theme.primary }]}>
+                      <Text style={styles.brandLogoEmoji}>🔥</Text>
+                    </View>
+                    <View>
+                      <Text style={styles.brandName}>bbqhouse</Text>
+                      <Text style={styles.brandTagline}>Smokehouse & Grill</Text>
+                    </View>
                   </View>
 
                   <Pressable
@@ -391,12 +465,33 @@ export default function HomeScreen() {
                   </Pressable>
                 </View>
 
-                <Text style={styles.heroTitle}>Thưởng thức món ngon nóng hổi</Text>
+                <View style={styles.brandBadge}>
+                  <View style={styles.liveDot} />
+                  <Text style={styles.brandEyebrow}>
+                    GIỚI THIỆU BBQHOUSE • MỞ CỬA 10:00 – 22:00
+                  </Text>
+                </View>
+
+                <Text style={styles.heroTitle}>
+                  Nghệ thuật BBQ hun khói chậm từ gỗ sồi tự nhiên
+                </Text>
                 <Text style={styles.heroSubtitle}>
                   {selectedTable
                     ? `Đang đặt món cho Bàn ${selectedTable.name} · ${selectedTable.area}`
-                    : 'Chế biến chuẩn vị trong ngày · Đặt tại bàn hoặc mang đi'}
+                    : 'Ức bò, sườn heo & xúc xích hun khói gỗ sồi tươi mới theo mẻ mỗi ngày'}
                 </Text>
+
+                <View style={styles.heroHighlightsRow}>
+                  <View style={styles.heroHighlightPill}>
+                    <Text style={styles.heroHighlightText}>🔥 Gỗ sồi 8–12 giờ</Text>
+                  </View>
+                  <View style={styles.heroHighlightPill}>
+                    <Text style={styles.heroHighlightText}>🥩 Tươi theo mẻ</Text>
+                  </View>
+                  <View style={styles.heroHighlightPill}>
+                    <Text style={styles.heroHighlightText}>🥗 Sốt nhà làm</Text>
+                  </View>
+                </View>
               </View>
 
               {/* Thanh Tìm Kiếm Nổi (Hỗ trợ gõ không dấu) */}
@@ -571,15 +666,15 @@ export default function HomeScreen() {
                 ) : null}
               </View>
 
-              {/* Carousel Món Ngon Nổi Bật */}
+              {/* Carousel Best Seller chủ lực (đồng bộ với customer-web) */}
               {showFeaturedSection ? (
                 <View style={styles.featuredSection}>
                   <View style={styles.sectionHeaderRow}>
                     <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                      Gợi ý đặc sắc hôm nay
+                      Best Seller
                     </Text>
                     <Text style={[styles.sectionBadge, { color: theme.primary }]}>
-                      Phục vụ ngay
+                      Đặc trưng bbqhouse
                     </Text>
                   </View>
 
@@ -587,7 +682,7 @@ export default function HomeScreen() {
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.featuredScroll}>
-                    {featuredProducts.map(item => {
+                    {featuredProducts.map((item, idx) => {
                       const qty = getItemQuantity(item.id);
                       const low = isLowStock(item.unit.symbol, item.available);
                       return (
@@ -611,11 +706,20 @@ export default function HomeScreen() {
                               inStock={item.inStock}
                               variant="cardTop"
                             />
+                            <View
+                              style={[
+                                styles.bestSellerBadge,
+                                { backgroundColor: theme.primary },
+                              ]}>
+                              <Text style={styles.featuredTagText}>
+                                {idx === 0 ? '★ TOP 1 BEST SELLER' : 'Best Seller'}
+                              </Text>
+                            </View>
                             {low ? (
                               <View
                                 style={[
                                   styles.featuredTag,
-                                  { backgroundColor: theme.accent },
+                                  { backgroundColor: theme.warningText },
                                 ]}>
                                 <Text style={styles.featuredTagText}>Sắp hết</Text>
                               </View>
@@ -673,6 +777,21 @@ export default function HomeScreen() {
                   </Text>
                   <Text style={[styles.countMeta, { color: theme.textMuted }]}>
                     {filteredProducts.length} món
+                  </Text>
+                </View>
+              ) : null}
+
+              {initialLoading && wakingServer ? (
+                <View
+                  style={[
+                    styles.previewNotice,
+                    {
+                      backgroundColor: theme.warningBg,
+                      borderColor: theme.warningText,
+                    },
+                  ]}>
+                  <Text style={[styles.previewNoticeText, { color: theme.warningText }]}>
+                    ⏳ Đang kết nối máy chủ thực đơn bbqhouse, vui lòng đợi trong giây lát...
                   </Text>
                 </View>
               ) : null}
@@ -830,37 +949,68 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 12,
     gap: 8,
   },
-  brandBadge: {
+  brandLockup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    gap: 9,
+  },
+  brandLogoBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLogoEmoji: {
+    fontSize: 16,
+  },
+  brandName: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    lineHeight: 20,
+  },
+  brandTagline: {
+    color: '#EBD9C8',
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  brandBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 183, 142, 0.35)',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
+    marginBottom: 8,
   },
   liveDot: {
-    width: 7,
-    height: 7,
+    width: 6,
+    height: 6,
     borderRadius: 999,
-    backgroundColor: '#5EE290',
+    backgroundColor: '#F8C19D',
   },
   brandEyebrow: {
-    color: '#E5F2EA',
-    fontSize: 10.5,
+    color: '#F8C19D',
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
   tablePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: 'rgba(245, 183, 142, 0.35)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radius.pill,
@@ -874,21 +1024,40 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tableChevron: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: 'rgba(255, 248, 241, 0.85)',
     fontSize: 11,
   },
   heroTitle: {
     color: '#FFFFFF',
-    fontSize: 23,
-    lineHeight: 29,
+    fontSize: 21,
+    lineHeight: 27,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
   heroSubtitle: {
-    color: 'rgba(235, 245, 239, 0.82)',
-    fontSize: 13,
+    color: '#EBD9C8',
+    fontSize: 12.5,
     lineHeight: 18,
     marginTop: 5,
+  },
+  heroHighlightsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 12,
+  },
+  heroHighlightPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: Radius.sm,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  heroHighlightText: {
+    color: '#F3DECB',
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   searchWrapper: {
     paddingHorizontal: Spacing.three,
@@ -1030,6 +1199,14 @@ const styles = StyleSheet.create({
   },
   featuredImageWrap: {
     position: 'relative',
+  },
+  bestSellerBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
   },
   featuredTag: {
     position: 'absolute',

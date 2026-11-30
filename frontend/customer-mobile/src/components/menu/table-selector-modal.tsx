@@ -260,7 +260,7 @@ export function TableSelectorModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(12, 22, 17, 0.55)',
+    backgroundColor: 'rgba(31, 23, 18, 0.55)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.three,
