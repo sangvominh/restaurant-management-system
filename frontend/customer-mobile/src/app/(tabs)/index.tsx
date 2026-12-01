@@ -167,14 +167,9 @@ export default function HomeScreen() {
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setSelectedTable({
-            id: `qr-${tableParam.toUpperCase()}`,
-            code: tableParam.toUpperCase(),
-            name: tableParam.toUpperCase(),
-            area: 'Tại bàn',
-            status: 'ACTIVE',
-          });
-          setToast(`Đang chọn Bàn ${tableParam.toUpperCase()}`);
+            setSelectedTable(null);
+            setTableModalVisible(true);
+            setToast('Không xác thực được bàn từ QR. Vui lòng quét lại hoặc nhập mã bàn.');
         }
       });
 

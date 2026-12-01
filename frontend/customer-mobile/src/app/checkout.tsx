@@ -1,147 +1,68 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { Radius, Shadows, Spacing } from '@/constants/theme';
+import { useRef, useState } from 'react';
+import { Action, Field, Label, Page } from '@/components/customer-ui';
 import { useCart } from '@/context/cart-context';
-import { useTheme } from '@/hooks/use-theme';
-import { formatQuantity, formatVnd } from '@/utils/format';
+import { useCustomer } from '@/context/customer-context';
+import { createOrder } from '@/services/customer-api';
+import { ApiError } from '@/services/api-client';
+import { getMenuProducts } from '@/services/menu-api';
+import { writeStorage } from '@/services/device-storage';
+import { formatVnd } from '@/utils/format';
 
-/**
- * Màn hình điểm bàn giao dữ liệu giỏ hàng (`toOrderDraftPayload()`)
- * dành cho phần việc Ordering & Account (@Phát Tấn) tích hợp API `POST /api/public/orders`.
- */
-export default function CheckoutHandoffScreen() {
-  const theme = useTheme();
-  const { items, selectedTable, subtotal, toOrderDraftPayload } = useCart();
-  const draftPayload = toOrderDraftPayload();
-
-  return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/cart'))}
-          style={[styles.backBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.backText, { color: theme.text }]}>← Quay lại giỏ hàng</Text>
-        </Pressable>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content}>
-        <View
-          style={[
-            styles.card,
-            Shadows.card,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-          ]}>
-          <View style={[styles.badge, { backgroundColor: theme.primarySoft }]}>
-            <Text style={[styles.badgeText, { color: theme.primary }]}>
-              ĐIỂM NỐI ORDERING (@PHÁT TẤN)
-            </Text>
-          </View>
-
-          <Text style={[styles.title, { color: theme.text }]}>
-            Xác nhận đặt món
-          </Text>
-          <Text style={[styles.desc, { color: theme.textSecondary }]}>
-            Dữ liệu Giỏ hàng từ phần Menu & Cart đã sẵn sàng chuẩn định dạng API{' '}
-            POST /api/public/orders:
-          </Text>
-
-          <View style={[styles.summaryBox, { backgroundColor: theme.background }]}>
-            <Text style={[styles.metaLine, { color: theme.text }]}>
-              • Hình thức:{' '}
-              {selectedTable ? `Tại bàn (${selectedTable.code})` : 'Mang đi'}
-            </Text>
-            <Text style={[styles.metaLine, { color: theme.text }]}>
-              • Tổng tạm tính: {formatVnd(subtotal)}
-            </Text>
-            {items.map(line => (
-              <Text
-                key={line.productId}
-                style={[styles.itemLine, { color: theme.textSecondary }]}>
-                - {line.name}: {formatQuantity(line.quantity)} {line.unitSymbol}
-                {line.note ? ` (${line.note})` : ''}
-              </Text>
-            ))}
-          </View>
-
-          <View style={[styles.codeBlock, { backgroundColor: theme.backgroundElement }]}>
-            <Text style={[styles.codeText, { color: theme.textSecondary }]}>
-              {JSON.stringify(draftPayload, null, 2)}
-            </Text>
-          </View>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
+export default function CheckoutScreen() {
+  const cart = useCart();
+  const { session, ready } = useCustomer();
+  const [name, setName] = useState(session?.customer.name ?? '');
+  const [phone, setPhone] = useState(session?.customer.phone ?? '');
+  const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [error, setError] = useState('');
+  const sending = useRef(false);
+  async function submit() {
+    if (sending.current || !cart.items.length || uncertain) return;
+    if (!cart.selectedTable && !name.trim() && !phone.trim() && !session) {
+      setError('Vui lòng nhập tên hoặc số điện thoại cho đơn mang đi.'); return;
+    }
+    sending.current = true; setBusy(true); setError('');
+    let posting = false;
+    try {
+      const products = await getMenuProducts();
+      const priceChanged = cart.items.some(item => {
+        const live = products.find(p => p.id === item.productId);
+        return live && Number(live.sellingPrice) !== Number(item.unitPrice);
+      });
+      const issues = cart.syncWithMenuProducts(products);
+      if (issues.length) throw new Error('Tồn kho đã thay đổi. Quay lại giỏ hàng để điều chỉnh số lượng.');
+      if (priceChanged) throw new Error('Giá món vừa thay đổi. Vui lòng xem lại tổng tiền trước khi gửi.');
+      posting = true;
+      const order = await createOrder({ ...cart.toOrderDraftPayload(),
+        ...(name.trim() ? { customerName: name.trim() } : {}),
+        ...(phone.trim() ? { customerPhone: phone.trim() } : {}),
+      }, session?.token);
+      // Once accepted, never treat a local persistence failure as a failed order.
+      await writeStorage('restaurant_last_order', order.code).catch(() => {});
+      cart.clearCart();
+      router.replace({ pathname: '/order', params: { code: order.code } });
+    } catch (e) {
+      if (posting && e instanceof ApiError && (e.isNetworkError || e.statusCode >= 500)) {
+        setUncertain(true);
+        setError('Chưa xác định được nhà hàng đã nhận đơn hay chưa. Hãy kiểm tra lịch sử hoặc hỏi nhân viên trước khi tạo đơn mới để tránh trùng đơn.');
+      } else setError(e instanceof Error ? e.message : 'Không gửi được đơn.');
+    } finally { sending.current = false; setBusy(false); }
+  }
+  return <Page title="Xác nhận đặt món">
+    <Action title="← Giỏ hàng" disabled={busy} onPress={() => router.back()} />
+    <Label>{cart.selectedTable ? `Tại bàn ${cart.selectedTable.name} · ${cart.selectedTable.area}` : 'Mang đi'}</Label>
+    {cart.items.map(item => <Label key={item.productId}>{item.name} × {item.quantity} {item.unitSymbol}{item.note ? ` — ${item.note}` : ''}</Label>)}
+    <Label>Ghi chú: {cart.orderNote || 'Không có'}</Label>
+    <Label>Tổng tạm tính: {formatVnd(cart.subtotal)}</Label>
+    <Field placeholder="Tên khách hàng" value={name} onChangeText={setName} maxLength={100} editable={!busy} />
+    <Field placeholder="Số điện thoại" value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={20} editable={!busy} />
+    <Label>{session ? `Đơn được lưu vào tài khoản ${session.customer.name}.` : 'Bạn đang đặt với tư cách khách. Đăng nhập trước khi gửi để lưu lịch sử vào tài khoản.'}</Label>
+    {!session && <Action title="Đăng nhập / đăng ký" disabled={busy} onPress={() => router.push('/explore')} />}
+    <Label>Nhà hàng sẽ kiểm tra và xác nhận đơn. Gửi yêu cầu chưa phải thanh toán.</Label>
+    {!!error && <Label error>{error}</Label>}
+    <Action title={busy ? 'Đang gửi…' : 'Gửi đơn hàng'} disabled={busy || !ready || !cart.items.length || uncertain} onPress={() => void submit()} />
+    {uncertain && <Action title="Kiểm tra lịch sử đơn" onPress={() => router.push('/explore')} />}
+  </Page>;
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  header: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 10,
-    flexDirection: 'row',
-  },
-  backBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-  },
-  backText: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  content: {
-    padding: Spacing.three,
-  },
-  card: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    padding: 18,
-    gap: 12,
-  },
-  badge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  title: {
-    fontSize: 21,
-    fontWeight: '800',
-  },
-  desc: {
-    fontSize: 13.5,
-    lineHeight: 20,
-  },
-  summaryBox: {
-    padding: 12,
-    borderRadius: Radius.md,
-    gap: 5,
-  },
-  metaLine: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  itemLine: {
-    fontSize: 13,
-    paddingLeft: 8,
-  },
-  codeBlock: {
-    padding: 12,
-    borderRadius: Radius.md,
-  },
-  codeText: {
-    fontSize: 11.5,
-    fontFamily: 'monospace',
-  },
-});

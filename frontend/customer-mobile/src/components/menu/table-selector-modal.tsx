@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { router } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -128,6 +129,9 @@ export function TableSelectorModal({
             },
           ]}>
           <View style={styles.sheetHeader}>
+            <Pressable accessibilityRole="button" onPress={() => { onClose(); router.push('/scan'); }} style={{ padding: 12 }}>
+              <Text style={{ color: theme.primary, fontWeight: '700' }}>Quét QR trên bàn</Text>
+            </Pressable>
             <View>
               <Text style={[styles.sheetTitle, { color: theme.text }]}>
                 Hình thức dùng bữa

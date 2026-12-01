@@ -1,56 +1,72 @@
-# Welcome to your Expo app 👋
+# Customer Mobile — đặt món tại bàn
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Ứng dụng Expo SDK 58 / React Native. Backend dùng chung với web nhà hàng.
 
-## Get started
+## Chạy trên điện thoại
 
-1. Install dependencies
+Bật PostgreSQL và backend theo [hướng dẫn gốc](../../README.md). Trong thư mục này:
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```powershell
+npm install
+npx expo login
+npx expo start --clear
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Expo Go trên iPhone phải đăng nhập cùng tài khoản Expo CLI. Máy tính và điện thoại dùng cùng Wi-Fi.
+Tạo `.env` với IP LAN của máy chạy backend (không dùng localhost trên điện thoại):
 
-### Other setup steps
+```dotenv
+EXPO_PUBLIC_API_URL=http://192.168.1.10:3000
+EXPO_PUBLIC_ENABLE_MOCK_FALLBACK=false
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Camera và SecureStore đã được thêm bằng Expo CLI. Khi dùng development build riêng, cần build lại binary sau khi thêm module native.
 
-## Learn more
+## QR / mã bàn
 
-To learn more about developing your project with Expo, look at the following resources:
+Trong thực đơn, mở chọn bàn → **Quét QR trên bàn**; hoặc mở tab **Đơn & Tài khoản** → **Quét QR / nhập mã bàn**.
+Cho phép camera, quét QR đã in trên bàn. App gọi API xác thực bàn, lưu bàn vào giỏ và chuyển về thực đơn.
+Có thể nhập mã bàn thủ công nếu không cấp quyền camera.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Nội dung QR hỗ trợ:
 
-## Join the community
+- Mã bàn thực tế: `BBQ-A01`.
+- Link menu: `https://dia-chi-web-khach/?table=BBQ-A01`.
+- Deep link cho app đã cài riêng: `customermobile:///?table=BBQ-A01`.
 
-Join our community of developers creating universal apps.
+Mã phải khớp tên bàn đang hoạt động trong web nhà hàng. App chỉ đọc tham số bàn, không mở website bất kỳ từ QR.
+Quét QR bên trong app hoạt động với Expo Go. Quét bằng Camera hệ thống để mở thẳng app cần development/production build có scheme; link HTTPS mở web nếu chưa cấu hình universal links.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Luồng đặt món
+
+1. Đăng ký/đăng nhập trong **Đơn & Tài khoản** nếu muốn lưu lịch sử theo tài khoản.
+2. Quét QR hoặc nhập bàn → chọn món → mở giỏ hàng.
+3. Xem món, ghi chú và tổng tạm tính → **Tiếp tục đặt món**.
+4. Xác nhận thông tin → **Gửi đơn hàng**. App kiểm tra lại tồn và giá trước khi gửi.
+5. Thành công: giỏ được xóa (giữ bàn để gọi thêm), mở mã đơn và trạng thái.
+6. Nhân viên duyệt/từ chối đơn khách trên web nhà hàng. Duyệt mới giữ hàng; hoàn tất thanh toán cập nhật trạng thái hoàn tất.
+
+Trạng thái lấy từ backend: chờ xác nhận, đã xác nhận/đang phục vụ, từ chối, đã hủy, hoàn tất. App kiểm tra mỗi 8 giây khi đang xem đơn, dừng khi rời màn hình hoặc đơn kết thúc.
+Khách vãng lai có thể tra mã đơn và mở lại đơn gần nhất trên thiết bị. Lịch sử tài khoản chỉ gồm đơn gửi khi đã đăng nhập, không tự gắn đơn khách vãng lai vào tài khoản sau đó.
+Token lưu bằng SecureStore trên native; web dùng sessionStorage. Backend khởi động lại sẽ làm phiên hết hạn; đăng xuất/đăng nhập lại khi gặp thông báo này.
+Nếu gửi đơn bị mất mạng hoặc lỗi máy chủ không rõ kết quả, kiểm tra lịch sử/nhờ nhân viên kiểm tra trước khi đặt lại. Backend hiện chưa có khóa idempotency để bảo đảm chống trùng khi retry qua nhiều phiên.
+
+## Kiểm tra
+
+```powershell
+npx tsc --noEmit
+npm run lint
+node --test tests/table-code.test.mjs
+```
+
+Checklist trên điện thoại:
+
+- Cấp/từ chối quyền camera; QR hợp lệ, QR sai, bàn ngừng phục vụ; nhập mã thủ công.
+- Quét thành công mở thực đơn và hiển thị đúng bàn; đặt món giữ đúng bàn đến checkout.
+- Giỏ trống, hết hàng, đổi giá, mất mạng; bấm gửi nhiều lần không tạo nhiều yêu cầu đồng thời.
+- Đăng ký, sai mật khẩu, đăng nhập, đóng/mở app, hết phiên, đăng xuất.
+- Gửi đơn đã đăng nhập → thấy trong lịch sử; tài khoản khác không thấy lịch sử đó.
+- Nhân viên duyệt/từ chối và thanh toán → theo dõi tự cập nhật, hiển thị lý do từ chối.
+- Đóng app → mở lại đơn gần nhất bằng mã; thử tra mã không tồn tại.
+
+Giỏ native hiện vẫn lưu trong RAM; đóng app có thể mất giỏ chưa gửi. Đơn đã gửi được lưu ở backend.

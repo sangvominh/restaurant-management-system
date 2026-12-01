@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 
 import { Colors, MaxContentWidth } from '@/constants/theme';
 import { CartProvider } from '@/context/cart-context';
+import { CustomerProvider } from '@/context/customer-context';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -47,7 +48,7 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
-      <CartProvider>
+      <CustomerProvider><CartProvider>
         {Platform.OS === 'web' ? (
           <View
             style={[
@@ -68,7 +69,7 @@ export default function RootLayout() {
         ) : (
           navigator
         )}
-      </CartProvider>
+      </CartProvider></CustomerProvider>
     </ThemeProvider>
   );
 }

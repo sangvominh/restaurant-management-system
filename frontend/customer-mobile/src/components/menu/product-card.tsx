@@ -7,7 +7,6 @@ import { formatQuantity, formatVnd, isWeightOrVolumeUnit } from '@/utils/format'
 
 import { DishThumbnail } from './dish-thumbnail';
 import { QuantityStepper } from './quantity-stepper';
-import { StockBadge } from './stock-badge';
 
 export interface ProductCardProps {
   product: MenuProduct;
@@ -68,12 +67,6 @@ export function ProductCard({
             style={[styles.categoryTag, { color: theme.textMuted }]}>
             {product.category.name.replace(/^\[BBQ mẫu\]\s*/i, '')}
           </Text>
-          <StockBadge
-            available={product.available}
-            unitSymbol={product.unit.symbol}
-            inStock={product.inStock}
-            compact
-          />
         </View>
 
         <Text numberOfLines={2} style={[styles.title, { color: theme.text }]}>
