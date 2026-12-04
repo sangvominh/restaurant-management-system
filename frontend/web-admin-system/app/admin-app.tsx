@@ -1,23 +1,54 @@
 'use client';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, type CoreSection, type Entry, type Permission, type Section, type AdminUser, type CustomerAdminDto, type PayrollSheetDto } from './admin-api';
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import {
+  api,
+  type CoreSection,
+  type Entry,
+  type Permission,
+  type Section,
+  type AdminUser,
+  type CustomerAdminDto,
+  type PayrollSheetDto,
+} from './admin-api';
 import { Pagination, usePagination } from './list-pagination';
 import { Drawer, Icon } from './admin-ui';
+import LookupPickerModal, {
+  AutocompleteLookupField,
+  normalizeVi,
+  type LookupOption,
+} from './lookup-picker-modal';
 import RoleTemplateManager from './role-template-manager';
 import RolePermissions, { permissionAreas, type RolePreset } from './role-permissions';
 import PayrollManager from './payroll-manager';
 import CustomersManager from './customers-manager';
 import AdminRecords from './admin-records';
 import AdminReports from './admin-reports';
+import { Check, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import './admin-extra.css';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-const shellContainer = "tw:mx-auto tw:w-full tw:max-w-[1440px] tw:px-3 tw:sm:px-6";
+const shellContainer = 'tw:mx-auto tw:w-full tw:max-w-[1440px] tw:px-3 tw:sm:px-6';
 
 const titles: Record<Section, string> = {
   accounts: 'Tài khoản',
@@ -27,25 +58,42 @@ const titles: Record<Section, string> = {
   customers: 'Khách thành viên',
   reports: 'Báo cáo thống kê',
 };
-const states: Record<string, string> = { ACTIVE: 'Hoạt động', LOCKED: 'Đã khóa', INACTIVE: 'Ngừng hoạt động' };
+
+const states: Record<string, string> = {
+  ACTIVE: 'Hoạt động',
+  LOCKED: 'Đã khóa',
+  INACTIVE: 'Ngừng hoạt động',
+};
+
 type Data = Record<CoreSection, Entry[]>;
 
-export default function AdminApp({ user, logout, logoutBusy }: { user: AdminUser; logout: () => Promise<void>; logoutBusy: boolean }) {
+export default function AdminApp({
+  user,
+  logout,
+  logoutBusy,
+}: {
+  user: AdminUser;
+  logout: () => Promise<void>;
+  logoutBusy: boolean;
+}) {
   const fullAccess = user.permissions.includes('*');
-  const sections = (Object.keys(titles) as Section[]).filter((key) => fullAccess
-    || (key === 'payrolls' && user.permissions.includes('payroll:manage'))
-    || (key === 'customers' && user.permissions.includes('customer:manage'))
-    || (key === 'reports' && (
-      user.permissions.includes('report:sales')
-      || user.permissions.includes('report:stock')
-      || user.permissions.includes('payroll:manage')
-      || user.permissions.includes('customer:manage')
-    )));
+  const sections = (Object.keys(titles) as Section[]).filter(
+    (key) =>
+      fullAccess ||
+      (key === 'payrolls' && user.permissions.includes('payroll:manage')) ||
+      (key === 'customers' && user.permissions.includes('customer:manage')) ||
+      (key === 'reports' &&
+        (user.permissions.includes('report:sales') ||
+          user.permissions.includes('report:stock') ||
+          user.permissions.includes('payroll:manage') ||
+          user.permissions.includes('customer:manage'))),
+  );
   const [section, setSection] = useState<Section>(sections[0]);
   const [counts, setCounts] = useState<Partial<Record<CoreSection, number>>>({});
+
   return (
-    <div className="admin-shell tw:min-h-screen tw:max-w-none tw:font-sans tw:bg-[#fafafa]">
-      <header className="tw:sticky tw:top-0 tw:z-20 tw:h-14 tw:border-b tw:border-solid tw:border-neutral-200 tw:bg-white/90 tw:backdrop-blur-md tw:font-sans tw:text-neutral-950 tw:tabular-nums">
+    <div className="admin-shell tw:min-h-screen tw:max-w-none tw:bg-[#fafafa] tw:font-sans">
+      <header className="tw:sticky tw:top-0 tw:z-20 tw:h-14 tw:border-0 tw:border-b tw:border-solid tw:border-neutral-200 tw:bg-white/90 tw:font-sans tw:text-neutral-950 tw:tabular-nums tw:backdrop-blur-md">
         <div className={`${shellContainer} tw:flex tw:h-14 tw:items-center`}>
           <div className="tw:flex tw:shrink-0 tw:items-center">
             <span className="tw:mr-2 tw:flex tw:h-[26px] tw:w-[26px] tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[7px] tw:bg-neutral-950 tw:text-white tw:shadow-xs">
@@ -54,29 +102,55 @@ export default function AdminApp({ user, logout, logoutBusy }: { user: AdminUser
                 <path fill="#a3a3a3" d="M7.4 7.5c.2 1.2 1.4 1.7 1.4 2.8a1.8 1.8 0 0 1-3.6 0c0-.9.8-1.4 1.3-2 .1.4.2.6.4.8.3-.5.5-1 .5-1.6Z" />
               </svg>
             </span>
-            <span className="tw:text-[15px] tw:leading-none tw:font-semibold tw:tracking-[-0.03em] tw:whitespace-nowrap tw:text-neutral-950">bbqHouse</span>
-            <span aria-hidden="true" className="tw:mx-1.5 tw:text-base tw:font-light tw:text-neutral-300 tw:select-none">/</span>
-            <span className="tw:rounded-md tw:border tw:border-solid tw:border-neutral-200/80 tw:bg-neutral-100 tw:px-2 tw:py-0.5 tw:text-xs tw:font-medium tw:whitespace-nowrap tw:text-neutral-600">Hệ thống</span>
+            <span className="tw:text-[15px] tw:leading-none tw:font-semibold tw:tracking-[-0.03em] tw:whitespace-nowrap tw:text-neutral-950">
+              bbqHouse
+            </span>
+            <span aria-hidden="true" className="tw:mx-1.5 tw:text-base tw:font-light tw:text-neutral-300 tw:select-none">
+              /
+            </span>
+            <span className="tw:rounded-md tw:border tw:border-solid tw:border-neutral-200/80 tw:bg-neutral-100 tw:px-2 tw:py-0.5 tw:text-xs tw:font-medium tw:whitespace-nowrap tw:text-neutral-600">
+              Hệ thống
+            </span>
           </div>
-          <span aria-hidden="true" className="tw:h-5 tw:w-px tw:bg-neutral-200 tw:mx-3 tw:shrink-0" />
-          <nav className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:gap-5 tw:overflow-x-auto tw:[scrollbar-width:none]" aria-label="Quản trị">
+          <span aria-hidden="true" className="tw:mx-3 tw:h-5 tw:w-px tw:shrink-0 tw:bg-neutral-200" />
+          <nav
+            className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:gap-5 tw:overflow-x-auto tw:[scrollbar-width:none]"
+            aria-label="Quản trị"
+          >
             {sections.map((key) => (
-              <button key={key} type="button" aria-current={section === key ? 'page' : undefined}
-                className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-2 tw:rounded-none tw:border-0 tw:border-b-2 tw:border-solid tw:border-transparent tw:bg-transparent tw:p-0 tw:text-sm tw:font-normal tw:whitespace-nowrap tw:text-neutral-500 tw:hover:text-neutral-950 tw:aria-[current=page]:text-neutral-950 tw:aria-[current=page]:font-medium tw:focus-visible:outline-offset-[-2px] tw:focus-visible:outline-ring tw:aria-[current=page]:border-neutral-950" onClick={() => setSection(key)}>
+              <button
+                key={key}
+                type="button"
+                aria-current={section === key ? 'page' : undefined}
+                className="tw:inline-flex tw:shrink-0 tw:items-center tw:gap-2 tw:rounded-none tw:border-0 tw:border-b-2 tw:border-solid tw:border-transparent tw:bg-transparent tw:p-0 tw:text-sm tw:font-normal tw:whitespace-nowrap tw:text-neutral-500 tw:hover:text-neutral-950 tw:focus-visible:outline-offset-[-2px] tw:focus-visible:outline-ring tw:aria-[current=page]:border-neutral-950 tw:aria-[current=page]:font-medium tw:aria-[current=page]:text-neutral-950"
+                onClick={() => setSection(key)}
+              >
                 <Icon name={key} />
                 <span>{titles[key]}</span>
                 {key !== 'payrolls' && key !== 'customers' && key !== 'reports' && (
-                  <Badge variant="outline" className="tw:bg-card tw:tabular-nums">{counts[key] ?? '…'}</Badge>
+                  <Badge variant="outline" className="tw:bg-card tw:tabular-nums">
+                    {counts[key] ?? '…'}
+                  </Badge>
                 )}
               </button>
             ))}
           </nav>
-          <div className="tw:flex tw:ml-3 tw:shrink-0 tw:items-center tw:gap-3">
+          <div className="tw:ml-3 tw:flex tw:shrink-0 tw:items-center tw:gap-3">
             <div className="tw:hidden tw:max-w-36 tw:text-right tw:md:block">
               <strong className="tw:block tw:truncate tw:text-label-sm">{user.name}</strong>
-              <span className="tw:block tw:truncate tw:text-xs tw:text-muted-foreground">{user.username}</span>
+              <span className="tw:block tw:truncate tw:text-xs tw:text-muted-foreground">
+                {user.username}
+              </span>
             </div>
-            <Button type="button" variant="outline" size="sm" disabled={logoutBusy} onClick={() => void logout()} aria-label="Đăng xuất" title="Đăng xuất">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={logoutBusy}
+              onClick={() => void logout()}
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+            >
               Đăng xuất
             </Button>
           </div>
@@ -102,7 +176,28 @@ export default function AdminApp({ user, logout, logoutBusy }: { user: AdminUser
   );
 }
 
-function CoreAdmin({ user, section, navigate, onCounts }: {
+function Status({ value }: { value?: string }) {
+  const isActive = value === 'ACTIVE';
+  return (
+    <Badge
+      variant="outline"
+      className={
+        isActive
+          ? 'tw:border-[#dddddd] tw:bg-white tw:text-[#171717]'
+          : 'tw:border-[#ebebeb] tw:bg-[#f2f2f2] tw:text-[#6a6a6a]'
+      }
+    >
+      {states[value || ''] || value || '—'}
+    </Badge>
+  );
+}
+
+function CoreAdmin({
+  user,
+  section,
+  navigate,
+  onCounts,
+}: {
   user: AdminUser;
   section: CoreSection;
   navigate: (key: CoreSection) => void;
@@ -115,116 +210,1248 @@ function CoreAdmin({ user, section, navigate, onCounts }: {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
-  const [editing, setEditing] = useState<Entry | null | undefined>();
+
+  // Cho Main–Sub Form (Tài khoản & Người sử dụng)
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [isCreating, setIsCreating] = useState<boolean>(false);
+
+  // Cho Drawer Vai trò (do bảng quyền 2 cột rộng)
+  const [roleEditing, setRoleEditing] = useState<Entry | null | undefined>();
   const [deleting, setDeleting] = useState<string>();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const load = useCallback(async () => {
-    setLoading(true); setError('');
+    setLoading(true);
+    setError('');
     try {
       const [accounts, roles, employees, definitions] = await Promise.all([
-        api<Entry[]>('accounts'), api<Entry[]>('roles'), api<Entry[]>('employees'), api<Permission[]>('permissions'),
+        api<Entry[]>('accounts'),
+        api<Entry[]>('roles'),
+        api<Entry[]>('employees'),
+        api<Permission[]>('permissions'),
       ]);
       setData({ accounts, roles, employees });
       setPermissions(definitions);
-      onCounts({ accounts: accounts.length, roles: roles.length, employees: employees.length });
-    } catch (err) { setError(err instanceof Error ? err.message : 'Không kết nối được backend'); }
-    finally { setLoading(false); }
+      onCounts({
+        accounts: accounts.length,
+        roles: roles.length,
+        employees: employees.length,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không kết nối được backend');
+    } finally {
+      setLoading(false);
+    }
   }, [onCounts]);
-  useEffect(() => { const initial = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(initial); }, [load]);
+
+  useEffect(() => {
+    const initial = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(initial);
+  }, [load]);
+
+  useEffect(() => {
+    function handleShortcut(event: globalThis.KeyboardEvent) {
+      if (roleEditing !== undefined) return;
+      const target = event.target;
+      const typing =
+        target instanceof HTMLElement &&
+        target.matches(
+          'input, select, textarea, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"]',
+        );
+      if ((event.ctrlKey && event.key.toLowerCase() === 'k') || (!typing && event.key === '/')) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [roleEditing]);
+
   async function remove(row: Entry) {
     const label = row.username || row.name || row.code || '';
-    if (!window.confirm(`Xóa “${label}”?${section === 'accounts' ? ' Thông tin người sử dụng và giao dịch được giữ lại.' : ''}`)) return;
-    setDeleting(row.id); setError('');
-    try { await api(`${section}/${row.id}`, 'DELETE'); await load(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Không thể xóa'); }
-    finally { setDeleting(undefined); }
+    if (
+      !window.confirm(
+        `Xóa “${label}”?${section === 'accounts' ? ' Thông tin người sử dụng và giao dịch được giữ lại.' : ''}`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(row.id);
+    setError('');
+    try {
+      await api(`${section}/${row.id}`, 'DELETE');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xóa');
+    } finally {
+      setDeleting(undefined);
+    }
   }
-  const rows = data[section].filter(row => {
-    const text = [row.username, row.name, row.code, row.email, row.phone, row.role?.name, row.employee?.code, row.employee?.name, row.description].filter(Boolean).join(' ').toLocaleLowerCase('vi');
-    return text.includes(search.trim().toLocaleLowerCase('vi')) && (!filter || row.status === filter);
-  });
+
+  // [REUSE-LIST-SEARCH]: Lọc nhanh danh sách trên RAM
+  const rows = useMemo(() => {
+    return data[section].filter((row) => {
+      const text = [
+        row.username,
+        row.name,
+        row.code,
+        row.email,
+        row.phone,
+        row.role?.name,
+        row.employee?.code,
+        row.employee?.name,
+        row.description,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('vi');
+      return text.includes(search.trim().toLocaleLowerCase('vi')) && (!filter || row.status === filter);
+    });
+  }, [data, filter, search, section]);
+
   const pager = usePagination(rows, JSON.stringify([section, search, filter]));
+
+  const activeEntry = useMemo(() => {
+    return (
+      rows.find((item) => item.id === selectedId) ??
+      pager.rows[0] ??
+      rows[0] ??
+      null
+    );
+  }, [pager.rows, rows, selectedId]);
+
+  function handleMainTableKeyDown(event: ReactKeyboardEvent<HTMLTableElement>) {
+    if (!pager.rows.length) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') {
+      return;
+    }
+    event.preventDefault();
+    if (event.key === 'Enter' && activeEntry) {
+      setIsCreating(false);
+      return;
+    }
+    const idx = pager.rows.findIndex((item) => item.id === activeEntry?.id);
+    const nextIdx =
+      event.key === 'ArrowDown'
+        ? Math.min(pager.rows.length - 1, idx + 1)
+        : Math.max(0, idx - 1);
+    const nextRow = pager.rows[nextIdx];
+    if (nextRow) {
+      setIsCreating(false);
+      setSelectedId(nextRow.id);
+      event.currentTarget.rows[nextIdx + 1]?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   function roleSummary(row: Entry) {
-    const codes = row.permissions?.map(p => p.permission.code) || [];
+    const codes = row.permissions?.map((p) => p.permission.code) || [];
     if (codes.includes('*')) return <Badge variant="outline">Toàn hệ thống</Badge>;
     const groups = permissionAreas(codes);
-    return <div className="permission-summary">{groups.slice(0, 3).map(group => <span className="group-chip" key={group}>{group}</span>)}{groups.length > 3 && <span className="group-chip" title={groups.slice(3).join(', ')}>+{groups.length - 3} nhóm</span>}<small>{codes.length ? `${codes.length} quyền được cấp` : 'Chưa cấp quyền'}</small></div>;
+    return (
+      <div className="permission-summary">
+        {groups.slice(0, 3).map((group) => (
+          <span className="group-chip" key={group}>
+            {group}
+          </span>
+        ))}
+        {groups.length > 3 && (
+          <span className="group-chip" title={groups.slice(3).join(', ')}>
+            +{groups.length - 3} nhóm
+          </span>
+        )}
+        <small>{codes.length ? `${codes.length} quyền được cấp` : 'Chưa cấp quyền'}</small>
+      </div>
+    );
   }
-  const list = (
-    <section aria-label={titles[section]} className="panel admin-monochrome">
-        <Card className="admin-table-card tw:bg-white tw:border tw:border-neutral-200 tw:rounded-xl tw:overflow-hidden tw:gap-0 tw:py-0">
-        <div className="tw:p-4 tw:border-b tw:border-solid tw:border-neutral-200">
-        {section === 'roles' && <p className="hint tw:mt-0">Tạo vai trò theo vị trí: Quản lý kho, Trưởng bếp, Nhân viên chế biến, Phục vụ, Thu ngân… Chọn mẫu sẽ điền sẵn quyền phù hợp; không cần tự tích từng ô.</p>}
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3"><div className="search-field"><Icon name="search" /><Input className="tw:pl-10" aria-label={`Tìm ${titles[section].toLocaleLowerCase('vi')}`} placeholder={section === 'accounts' ? 'Tìm tên đăng nhập, người sử dụng, vai trò…' : section === 'roles' ? 'Tìm vai trò…' : 'Tìm mã, họ tên, email, điện thoại…'} value={search} onChange={e => setSearch(e.target.value)} /></div>
-        {section !== 'roles' && <Select value={filter || 'all'} onValueChange={value => setFilter(value === 'all' ? '' : value)}>
-          <SelectTrigger aria-label="Lọc trạng thái"><SelectValue /></SelectTrigger>
-          <SelectContent position="popper"><SelectItem value="all">Mọi trạng thái</SelectItem><SelectItem value="ACTIVE">Hoạt động</SelectItem><SelectItem value={section === 'accounts' ? 'LOCKED' : 'INACTIVE'}>{section === 'accounts' ? 'Đã khóa' : 'Ngừng hoạt động'}</SelectItem></SelectContent>
-        </Select>}
-        <Button type="button" className="tw:bg-neutral-950 tw:text-white tw:hover:bg-neutral-800 tw:rounded-md" disabled={loading || !!error || !!deleting || (section === 'accounts' && !data.roles.length)} onClick={() => setEditing(null)}><Icon name="plus" />{section === 'accounts' ? 'Thêm tài khoản' : section === 'roles' ? 'Tạo vai trò từ mẫu' : 'Thêm người sử dụng'}</Button></div>
-        {section === 'accounts' && !data.roles.length && !loading && !error && <p className="hint">Cần tạo vai trò trước khi cấp tài khoản. <button className="text-button" onClick={() => navigate('roles')}>Tạo vai trò</button></p>}
-        {error && <div className="error" role="alert">{error} <button className="text-button" disabled={loading || !!deleting} onClick={() => void load()}>Thử lại</button></div>}
-        </div>
-        {loading ? <p role="status" className="empty">Đang tải dữ liệu…</p> : <div className="table-wrap"><table><thead><tr>{(section === 'accounts' ? ['Tên đăng nhập', 'Người sử dụng', 'Vai trò', 'Trạng thái'] : section === 'roles' ? ['Vai trò', 'Phạm vi truy cập', 'Tài khoản'] : ['Người sử dụng', 'Liên hệ', 'Tài khoản', 'Trạng thái']).map(name => <th scope="col" key={name}>{name}</th>)}<th scope="col" className="action-cell"><span className="sr-only">Thao tác</span></th></tr></thead><tbody>
-        {pager.rows.map(row => <tr key={row.id}>{section === 'accounts' ? <><td><div className="identity"><span className="avatar" aria-hidden="true">{(row.username || '?').slice(0, 1).toUpperCase()}</span><div><strong>{row.username}</strong>{row.id === user.id && <small className="self-label">Tài khoản của bạn</small>}</div></div></td><td>{row.employee ? <><span>{row.employee.name}</span><small>{row.employee.code}</small></> : <span className="muted">Chưa liên kết</span>}</td><td><span className="role-name">{row.role?.name || '—'}</span></td><td><Status value={row.status} /></td></> : section === 'roles' ? <><td><strong>{row.name}</strong>{row.description && <small className="row-description">{row.description}</small>}</td><td>{roleSummary(row)}</td><td><span className="number">{row._count?.accounts || 0}</span></td></> : <><td><div className="identity"><span className="avatar" aria-hidden="true">{(row.name || '?').slice(0, 1).toUpperCase()}</span><div><strong>{row.name}</strong><small>{row.code}</small></div></div></td><td>{row.email || <span className="muted">Chưa có email</span>}{row.phone && <small>{row.phone}</small>}</td><td>{data.accounts.find(a => a.id === row.accountId)?.username || <span className="muted">Chưa có tài khoản</span>}</td><td><Status value={row.status} /></td></>}
-          <td className="action-cell"><div className="actions"><Button type="button" size="sm" variant="outline" className="tw:whitespace-nowrap" disabled={!!deleting} onClick={() => setEditing(row)}><Icon name="edit" />Chỉnh sửa</Button><Button type="button" size="icon-sm" variant="outline" disabled={!!deleting || (section === 'accounts' && row.id === user.id)} onClick={() => void remove(row)} aria-label={`Xóa ${row.username || row.name || row.code}`} title={section === 'accounts' && row.id === user.id ? 'Không thể xóa tài khoản đang đăng nhập' : 'Xóa'}><Icon name="trash" /></Button></div></td></tr>)}
-        {!rows.length && <tr><td className="empty" colSpan={section === 'roles' ? 4 : 5}><Icon name={section} /><strong>{error ? 'Không tải được danh sách' : search || filter ? 'Không tìm thấy kết quả' : 'Chưa có dữ liệu'}</strong>{search || filter ? <button className="text-button" onClick={() => { setSearch(''); setFilter(''); }}>Bỏ tìm kiếm và bộ lọc</button> : <span>{section === 'accounts' ? 'Thêm tài khoản để cấp quyền truy cập hệ thống.' : section === 'roles' ? 'Tạo vai trò và chọn các quyền cần thiết.' : 'Thêm hồ sơ để liên kết tài khoản và giao việc.'}</span>}</td></tr>}
-        </tbody></table></div>}
-        {!loading && <Pagination pager={pager} disabled={!!deleting} />}
+
+  // Giao diện riêng cho tab Vai trò (giữ Tabs + RoleTemplateManager)
+  if (section === 'roles') {
+    const rolesList = (
+      <section aria-label={titles.roles} className="panel admin-monochrome">
+        <Card className="admin-table-card tw:gap-0 tw:overflow-hidden tw:rounded-xl tw:border tw:border-neutral-200 tw:bg-white tw:py-0">
+          <div className="tw:border-0 tw:border-b tw:border-solid tw:border-neutral-200 tw:p-4">
+            <p className="hint tw:mt-0">
+              Tạo vai trò theo vị trí: Quản lý kho, Trưởng bếp, Nhân viên chế biến, Phục vụ, Thu ngân… Chọn mẫu sẽ điền sẵn quyền phù hợp; không cần tự tích từng ô.
+            </p>
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
+              <div className="search-field">
+                <Icon name="search" />
+                <Input
+                  ref={searchInputRef}
+                  className="tw:pl-10"
+                  aria-label="Tìm vai trò và quyền"
+                  placeholder="Tìm vai trò…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                className="tw:rounded-md tw:bg-[#171717] tw:text-white tw:hover:bg-neutral-800"
+                disabled={loading || !!error || !!deleting}
+                onClick={() => setRoleEditing(null)}
+              >
+                <Icon name="plus" /> Tạo vai trò từ mẫu
+              </Button>
+            </div>
+            {error && (
+              <div className="error" role="alert">
+                {error}{' '}
+                <button className="text-button" disabled={loading || !!deleting} onClick={() => void load()}>
+                  Thử lại
+                </button>
+              </div>
+            )}
+          </div>
+          {loading ? (
+            <p role="status" className="empty">
+              Đang tải dữ liệu…
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Vai trò</th>
+                    <th scope="col">Phạm vi truy cập</th>
+                    <th scope="col">Tài khoản</th>
+                    <th scope="col" className="action-cell">
+                      <span className="sr-only">Thao tác</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pager.rows.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <strong>{row.name}</strong>
+                        {row.description && <small className="row-description">{row.description}</small>}
+                      </td>
+                      <td>{roleSummary(row)}</td>
+                      <td>
+                        <span className="number">{row._count?.accounts || 0}</span>
+                      </td>
+                      <td className="action-cell">
+                        <div className="actions">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="tw:whitespace-nowrap"
+                            disabled={!!deleting}
+                            onClick={() => setRoleEditing(row)}
+                          >
+                            <Icon name="edit" /> Chỉnh sửa
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            disabled={!!deleting}
+                            onClick={() => void remove(row)}
+                            aria-label={`Xóa ${row.name}`}
+                            title="Xóa"
+                          >
+                            <Icon name="trash" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {!rows.length && (
+                    <tr>
+                      <td className="empty" colSpan={4}>
+                        <Icon name="roles" />
+                        <strong>
+                          {error
+                            ? 'Không tải được danh sách'
+                            : search
+                              ? 'Không tìm thấy kết quả'
+                              : 'Chưa có dữ liệu'}
+                        </strong>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {!loading && <Pagination pager={pager} disabled={!!deleting} />}
         </Card>
       </section>
+    );
+
+    return (
+      <>
+        <Tabs
+          value={roleMode}
+          onValueChange={(value) => setRoleMode(value === 'templates' ? 'templates' : 'roles')}
+          className="tw:gap-4"
+        >
+          <TabsList
+            aria-label="Quản lý vai trò"
+            variant="line"
+            className="tw:border-0 tw:border-b tw:border-solid tw:border-neutral-200"
+          >
+            <TabsTrigger value="roles" disabled={loading || !!error}>
+              Vai trò đang sử dụng
+            </TabsTrigger>
+            <TabsTrigger value="templates" disabled={loading || !!error}>
+              Mẫu vai trò
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="roles">{rolesList}</TabsContent>
+          <TabsContent value="templates">
+            <RoleTemplateManager permissions={permissions} />
+          </TabsContent>
+        </Tabs>
+
+        {roleEditing !== undefined && (
+          <RoleEditorDrawer
+            key={`roles:${roleEditing?.id || 'new'}`}
+            entry={roleEditing}
+            permissions={permissions}
+            close={() => setRoleEditing(undefined)}
+            saved={load}
+          />
+        )}
+      </>
+    );
+  }
+
+  // Bố cục Main–Sub Form chuẩn 2/3 (Trái) – 1/3 (Phải) cho Tài khoản & Người sử dụng (Nhân viên)
+  return (
+    <section aria-label={titles[section]} className="panel admin-monochrome tw:space-y-4">
+      <Card className="tw:gap-0 tw:overflow-hidden tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:p-4">
+        <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-3">
+          <div className="search-field">
+            <Icon name="search" />
+            <Input
+              ref={searchInputRef}
+              className="tw:pl-10"
+              aria-label={`Tìm ${titles[section].toLocaleLowerCase('vi')}`}
+              placeholder={
+                section === 'accounts'
+                  ? 'Tìm tên đăng nhập, người sử dụng, vai trò…'
+                  : 'Tìm mã nhân viên, họ tên, email, điện thoại…'
+              }
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <Select value={filter || 'all'} onValueChange={(value) => setFilter(value === 'all' ? '' : value)}>
+            <SelectTrigger
+              aria-label="Lọc trạng thái"
+              className="tw:h-9 tw:min-w-[165px] tw:rounded-lg tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:font-medium tw:text-[#171717]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="all">Mọi trạng thái</SelectItem>
+              <SelectItem value="ACTIVE">Hoạt động</SelectItem>
+              <SelectItem value={section === 'accounts' ? 'LOCKED' : 'INACTIVE'}>
+                {section === 'accounts' ? 'Đã khóa' : 'Ngừng hoạt động'}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Button
+            type="button"
+            className="tw:ml-auto tw:rounded-md tw:bg-[#171717] tw:text-white tw:hover:bg-neutral-800"
+            disabled={loading || !!error || !!deleting || (section === 'accounts' && !data.roles.length)}
+            onClick={() => setIsCreating(true)}
+          >
+            <Icon name="plus" />
+            {section === 'accounts' ? 'Thêm tài khoản' : 'Thêm người sử dụng'}
+          </Button>
+        </div>
+
+        {section === 'accounts' && !data.roles.length && !loading && !error && (
+          <p className="hint tw:mt-3 tw:mb-0">
+            Cần tạo vai trò trước khi cấp tài khoản.{' '}
+            <button className="text-button" onClick={() => navigate('roles')}>
+              Tạo vai trò
+            </button>
+          </p>
+        )}
+        {error && (
+          <div className="error tw:mt-3" role="alert">
+            {error}{' '}
+            <button className="text-button" disabled={loading || !!deleting} onClick={() => void load()}>
+              Thử lại
+            </button>
+          </div>
+        )}
+      </Card>
+
+      <div className="tw:grid tw:grid-cols-1 tw:items-start tw:gap-5 tw:xl:grid-cols-[minmax(0,2fr)_minmax(360px,1fr)]">
+        {/* MAIN FORM (TRÁI — 2/3) */}
+        <Card className="admin-table-card tw:min-w-0 tw:gap-0 tw:overflow-hidden tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:py-0">
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:border-0 tw:border-b tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:px-4 tw:py-3">
+            <div>
+              <h2 className="tw:text-sm tw:font-semibold tw:text-[#171717]">
+                Danh sách {titles[section].toLocaleLowerCase('vi')} ({rows.length})
+              </h2>
+              <span className="tw:text-xs tw:text-[#6a6a6a]">
+                Click bất kỳ dòng nào để xem chi tiết &amp; cập nhật ở khung bên phải
+              </span>
+            </div>
+            <span className="tw:rounded-md tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:px-2 tw:py-1 tw:font-mono tw:text-[11px] tw:text-[#6a6a6a]">
+              ↑ / ↓ · Enter
+            </span>
+          </div>
+
+          {loading ? (
+            <p role="status" className="empty">
+              Đang tải dữ liệu…
+            </p>
+          ) : (
+            <div className="tw:overflow-x-auto">
+              <table
+                tabIndex={0}
+                onKeyDown={handleMainTableKeyDown}
+                aria-label={`Bảng ${titles[section].toLocaleLowerCase('vi')}`}
+                className="tw:w-full tw:border-collapse tw:text-left tw:text-sm"
+              >
+                <thead>
+                  <tr className="tw:border-0 tw:border-b tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa]">
+                    {(section === 'accounts'
+                      ? ['Tên đăng nhập', 'Người sử dụng', 'Vai trò', 'Trạng thái']
+                      : ['Người sử dụng', 'Liên hệ', 'Tài khoản gắn kết', 'Trạng thái']
+                    ).map((col) => (
+                      <th
+                        scope="col"
+                        key={col}
+                        className="tw:min-w-0 tw:px-4 tw:py-3 tw:text-xs tw:font-semibold tw:text-[#6a6a6a]"
+                      >
+                        {col}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pager.rows.map((row) => {
+                    const selected = !isCreating && row.id === activeEntry?.id;
+                    return (
+                      <tr
+                        key={row.id}
+                        aria-selected={selected}
+                        onClick={() => {
+                          setIsCreating(false);
+                          setSelectedId(row.id);
+                        }}
+                        className={`tw:cursor-pointer tw:border-0 tw:border-b tw:border-solid tw:border-[#f2f2f2] tw:transition-colors ${
+                          selected ? 'tw:bg-[#f5f5f5]' : 'tw:bg-white tw:hover:bg-[#fafafa]'
+                        }`}
+                      >
+                        {section === 'accounts' ? (
+                          <>
+                            <td
+                              className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5"
+                              style={selected ? { boxShadow: 'inset 3px 0 0 #171717' } : undefined}
+                            >
+                              <div className="tw:flex tw:items-center tw:gap-2.5">
+                                <span
+                                  aria-hidden="true"
+                                  className="tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:text-xs tw:font-semibold tw:text-[#171717]"
+                                >
+                                  {(row.username || '?').slice(0, 1).toUpperCase()}
+                                </span>
+                                <div className="tw:min-w-0">
+                                  <strong className="tw:block tw:truncate tw:font-semibold tw:text-[#171717]">
+                                    {row.username}
+                                  </strong>
+                                  {row.id === user.id && (
+                                    <span className="tw:block tw:text-[11px] tw:font-medium tw:text-[#6a6a6a]">
+                                      Tài khoản của bạn
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5">
+                              {row.employee ? (
+                                <div>
+                                  <span className="tw:block tw:font-medium tw:text-[#171717]">
+                                    {row.employee.name}
+                                  </span>
+                                  <span className="tw:block tw:font-mono tw:text-xs tw:text-[#6a6a6a]">
+                                    {row.employee.code}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="tw:text-xs tw:text-[#8f8f8f]">Chưa liên kết</span>
+                              )}
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5 tw:font-medium tw:text-[#3f3f3f]">
+                              {row.role?.name || '—'}
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5">
+                              <Status value={row.status} />
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td
+                              className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5"
+                              style={selected ? { boxShadow: 'inset 3px 0 0 #171717' } : undefined}
+                            >
+                              <div className="tw:flex tw:items-center tw:gap-2.5">
+                                <span
+                                  aria-hidden="true"
+                                  className="tw:flex tw:size-8 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:text-xs tw:font-semibold tw:text-[#171717]"
+                                >
+                                  {(row.name || '?').slice(0, 1).toUpperCase()}
+                                </span>
+                                <div className="tw:min-w-0">
+                                  <strong className="tw:block tw:truncate tw:font-semibold tw:text-[#171717]">
+                                    {row.name}
+                                  </strong>
+                                  <span className="tw:block tw:font-mono tw:text-xs tw:text-[#6a6a6a]">
+                                    {row.code}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5">
+                              <span className="tw:block tw:text-sm tw:text-[#3f3f3f]">
+                                {row.email || <span className="tw:text-xs tw:text-[#8f8f8f]">Chưa có email</span>}
+                              </span>
+                              {row.phone && (
+                                <span className="tw:mt-0.5 tw:block tw:font-mono tw:text-xs tw:text-[#6a6a6a]">
+                                  {row.phone}
+                                </span>
+                              )}
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5">
+                              {data.accounts.find((a) => a.id === row.accountId)?.username ? (
+                                <span className="tw:rounded tw:bg-[#f2f2f2] tw:px-2 tw:py-0.5 tw:font-mono tw:text-xs tw:font-medium tw:text-[#171717]">
+                                  {data.accounts.find((a) => a.id === row.accountId)?.username}
+                                </span>
+                              ) : (
+                                <span className="tw:text-xs tw:text-[#8f8f8f]">Chưa có tài khoản</span>
+                              )}
+                            </td>
+                            <td className="tw:min-w-0 tw:bg-transparent tw:px-4 tw:py-3.5">
+                              <Status value={row.status} />
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    );
+                  })}
+
+                  {!rows.length && (
+                    <tr>
+                      <td className="empty" colSpan={4}>
+                        <Icon name={section} />
+                        <strong>
+                          {error
+                            ? 'Không tải được danh sách'
+                            : search || filter
+                              ? 'Không tìm thấy kết quả'
+                              : 'Chưa có dữ liệu'}
+                        </strong>
+                        {search || filter ? (
+                          <button
+                            className="text-button"
+                            onClick={() => {
+                              setSearch('');
+                              setFilter('');
+                            }}
+                          >
+                            Bỏ tìm kiếm và bộ lọc
+                          </button>
+                        ) : (
+                          <span>
+                            {section === 'accounts'
+                              ? 'Thêm tài khoản để cấp quyền truy cập hệ thống.'
+                              : 'Thêm hồ sơ để liên kết tài khoản và giao việc.'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {!loading && (
+            <div className="tw:px-4">
+              <Pagination pager={pager} disabled={!!deleting} />
+            </div>
+          )}
+        </Card>
+
+        {/* SUB-FORM (PHẢI — 1/3) */}
+        <CoreSubform
+          key={`${section}:${isCreating ? 'create' : activeEntry?.id || 'empty'}`}
+          section={section}
+          entry={isCreating ? null : activeEntry}
+          isCreating={isCreating}
+          currentUser={user}
+          data={data}
+          deleting={!!deleting}
+          onStartCreate={() => setIsCreating(true)}
+          onCancelCreate={() => setIsCreating(false)}
+          onRemove={remove}
+          saved={async (savedEntry) => {
+            await load();
+            if (savedEntry?.id) {
+              setSelectedId(savedEntry.id);
+            }
+            setIsCreating(false);
+          }}
+        />
+      </div>
+    </section>
   );
-  return <>
-    {section === 'roles' ? (
-      <Tabs value={roleMode} onValueChange={value => setRoleMode(value === 'templates' ? 'templates' : 'roles')} className="tw:gap-4">
-        <TabsList aria-label="Quản lý vai trò" variant="line" className="tw:border-b tw:border-solid tw:border-neutral-200">
-          <TabsTrigger value="roles" disabled={loading || !!error}>Vai trò đang sử dụng</TabsTrigger>
-          <TabsTrigger value="templates" disabled={loading || !!error}>Mẫu vai trò</TabsTrigger>
-        </TabsList>
-        <TabsContent value="roles">{list}</TabsContent>
-        <TabsContent value="templates"><RoleTemplateManager permissions={permissions} /></TabsContent>
-      </Tabs>
-    ) : list}
-    {editing !== undefined && <Editor key={section + ':' + (editing?.id || 'new')} section={section} entry={editing} data={data} permissions={permissions} close={() => setEditing(undefined)} saved={load} />}
-  </>;
-}
-function Status({ value }: { value?: string }) {
-  return <Badge variant="outline" className={value === 'ACTIVE' ? 'tw:bg-neutral-100' : undefined}>{states[value || ''] || value || '—'}</Badge>;
 }
 
-function Editor({ section, entry, data, permissions, close, saved }: {
-  section: CoreSection; entry: Entry | null; data: Data; permissions: Permission[]; close: () => void; saved: () => Promise<void>;
+function CoreSubform({
+  section,
+  entry,
+  isCreating,
+  currentUser,
+  data,
+  deleting,
+  onStartCreate,
+  onCancelCreate,
+  onRemove,
+  saved,
+}: {
+  section: 'accounts' | 'employees';
+  entry: Entry | null;
+  isCreating: boolean;
+  currentUser: AdminUser;
+  data: Data;
+  deleting: boolean;
+  onStartCreate: () => void;
+  onCancelCreate: () => void;
+  onRemove: (row: Entry) => Promise<void>;
+  saved: (savedEntry?: Entry) => Promise<void>;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({
-    username: entry?.username || '', password: '', roleId: entry?.roleId || '', employeeId: entry?.employee?.id || '',
-    status: entry?.status || 'ACTIVE', code: entry?.code || '', name: entry?.name || '',
-    email: entry?.email || '', phone: entry?.phone || '', description: entry?.description || '',
-  });
-  const [selected, setSelected] = useState(entry?.permissions?.map(p => p.permission.code).filter(code => permissions.some(p => p.code === code)) || []);
-  function applyPreset(preset: RolePreset) {
-    setValues(v => ({ ...v, name: entry ? v.name : preset.name, description: preset.description }));
-  }
-  const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  function field(name: string, title: string, options?: { value: string; label: string }[], optional = false, type = 'text') {
-    return <div className="field" key={name}><label htmlFor={name}>{title}{optional ? ' (không bắt buộc)' : ''}</label>{options ? <Select value={values[name] || (optional ? 'none' : '')} required={!optional} disabled={busy} onValueChange={value => setValues({ ...values, [name]: value === 'none' ? '' : value })}>
-      <SelectTrigger id={name} className="tw:w-full"><SelectValue placeholder="Chọn…" /></SelectTrigger>
-      <SelectContent position="popper">{optional && <SelectItem value="none">Chọn…</SelectItem>}{options.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
-    </Select> : <Input id={name} type={type} autoComplete={name === 'password' ? 'new-password' : undefined} minLength={name === 'password' ? 8 : undefined} maxLength={name === 'password' ? 128 : undefined} required={!optional} value={values[name]} onChange={e => setValues({ ...values, [name]: e.target.value })} />}</div>;
-  }
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError('');
-    const payload = section === 'accounts' ? { username: values.username, password: values.password, roleId: values.roleId, employeeId: values.employeeId || null, status: values.status }
-      : section === 'roles' ? { name: values.name, description: values.description, permissions: selected }
-      : { code: values.code, name: values.name, email: values.email, phone: values.phone, status: values.status };
-    try { await api(entry ? `${section}/${entry.id}` : section, entry ? 'PUT' : 'POST', payload); await saved(); close(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Không lưu được dữ liệu'); }
-    finally { setBusy(false); }
-  }
-  return <Drawer title={`${entry ? 'Cập nhật' : 'Thêm'} ${titles[section].toLocaleLowerCase('vi')}`} onClose={close} locked={busy}><form className="admin-monochrome" onSubmit={submit}><fieldset disabled={busy}><div className="form-grid">
-    {section === 'accounts' ? <>{field('username', 'Tên đăng nhập')}{field('password', entry ? 'Mật khẩu mới' : 'Mật khẩu', undefined, !!entry, 'password')}{field('roleId', 'Vai trò', data.roles.map(r => ({ value: r.id, label: r.name || '' })))}{field('employeeId', 'Người sử dụng', data.employees.filter(e => !e.accountId || e.accountId === entry?.id).map(e => ({ value: e.id, label: `${e.code} · ${e.name}` })), true)}</> : section === 'roles' ? <>{field('name', 'Tên vai trò')}{field('description', 'Mô tả', undefined, true)}</> : <>{field('code', 'Mã người sử dụng')}{field('name', 'Họ tên')}{field('email', 'Email', undefined, true, 'email')}{field('phone', 'Điện thoại', undefined, true)}</>}
-    {section !== 'roles' && field('status', 'Trạng thái', [{ value: 'ACTIVE', label: 'Hoạt động' }, { value: section === 'accounts' ? 'LOCKED' : 'INACTIVE', label: section === 'accounts' ? 'Đã khóa' : 'Ngừng hoạt động' }])}</div>
-    {section === 'accounts' && <p className="hint">Mật khẩu tối thiểu 8 ký tự. Khi cập nhật, để trống để giữ mật khẩu hiện tại.</p>}
-    {section === 'accounts' && values.roleId && (() => { const role = data.roles.find(r => r.id === values.roleId); const codes = role?.permissions?.map(p => p.permission.code) || []; return <div className="hint"><strong>Vai trò: {role?.name}</strong><small>{role?.description}</small><small>{codes.includes('*') ? 'Toàn hệ thống' : permissionAreas(codes).join(' · ') || 'Chưa cấp quyền'}</small></div>; })()}
+  const eligibleEmployees = useMemo(
+    () => data.employees.filter((e) => !e.accountId || e.accountId === entry?.id),
+    [data.employees, entry?.id],
+  );
 
-    {section === 'roles' && <RolePermissions permissions={permissions} selected={selected} onChange={setSelected} onApply={applyPreset} />}
-    {error && <p className="error" role="alert">{error}</p>}<div className="dialog-actions"><Button type="button" variant="outline" onClick={close}>Hủy</Button><Button className="tw:bg-neutral-950 tw:text-white tw:hover:bg-neutral-800 tw:rounded-md" type="submit">{busy ? 'Đang lưu…' : 'Lưu'}</Button></div>
-  </fieldset></form></Drawer>;
+  const initialRoleName =
+    data.roles.find((r) => r.id === entry?.roleId)?.name ?? entry?.role?.name ?? '';
+  const initialEmpObj =
+    eligibleEmployees.find((e) => e.id === entry?.employee?.id) ??
+    (entry?.employee?.id ? data.employees.find((e) => e.id === entry.employee?.id) : null) ??
+    null;
+
+  const [username, setUsername] = useState(entry?.username ?? '');
+  const [password, setPassword] = useState('');
+  const [roleId, setRoleId] = useState(entry?.roleId ?? '');
+  const [roleInput, setRoleInput] = useState(initialRoleName);
+  const [employeeId, setEmployeeId] = useState(entry?.employee?.id ?? '');
+  const [employeeInput, setEmployeeInput] = useState(
+    initialEmpObj
+      ? initialEmpObj.code
+        ? `${initialEmpObj.code} · ${initialEmpObj.name || ''}`
+        : initialEmpObj.name || ''
+      : '',
+  );
+  const [status, setStatus] = useState(entry?.status ?? 'ACTIVE');
+
+  const [code, setCode] = useState(entry?.code ?? '');
+  const [name, setName] = useState(entry?.name ?? '');
+  const [email, setEmail] = useState(entry?.email ?? '');
+  const [phone, setPhone] = useState(entry?.phone ?? '');
+
+  const [pickerMode, setPickerMode] = useState<'role' | 'employee' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  function handleRoleTyping(value: string) {
+    setRoleInput(value);
+    const q = normalizeVi(value);
+    if (!q) {
+      setRoleId('');
+      return;
+    }
+    const exact = data.roles.find((r) => normalizeVi(r.name || '') === q);
+    if (exact) {
+      setRoleId(exact.id);
+      return;
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const partial = data.roles.filter((r) => {
+      const hay = normalizeVi(`${r.name || ''} ${r.description || ''}`);
+      return tokens.every((t) => hay.includes(t));
+    });
+    setRoleId(partial.length === 1 ? partial[0].id : '');
+  }
+
+  function formatEmployeeLabel(emp: Entry): string {
+    return emp.code ? `${emp.code} · ${emp.name || ''}` : emp.name || '';
+  }
+
+  function handleEmployeeTyping(value: string) {
+    setEmployeeInput(value);
+    const q = normalizeVi(value);
+    if (!q) {
+      setEmployeeId('');
+      return;
+    }
+    const exact = eligibleEmployees.find(
+      (e) =>
+        normalizeVi(e.code || '') === q ||
+        normalizeVi(e.phone || '') === q ||
+        normalizeVi(e.name || '') === q ||
+        normalizeVi(formatEmployeeLabel(e)) === q,
+    );
+    if (exact) {
+      setEmployeeId(exact.id);
+      return;
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const partial = eligibleEmployees.filter((e) => {
+      const hay = normalizeVi(
+        [e.code, e.name, e.phone, e.email].filter(Boolean).join(' '),
+      );
+      return tokens.every((t) => hay.includes(t));
+    });
+    setEmployeeId(partial.length === 1 ? partial[0].id : '');
+  }
+
+  const roleLookupOptions = useMemo<LookupOption[]>(() => {
+    return data.roles.map((r) => {
+      const codes = r.permissions?.map((p) => p.permission.code) || [];
+      const scopeText = codes.includes('*')
+        ? 'Toàn quyền hệ thống'
+        : permissionAreas(codes).join(' · ') || 'Chưa cấp quyền';
+      return {
+        id: r.id,
+        title: r.name || 'Vai trò',
+        subtitle: r.description ? `${r.description} · ${scopeText}` : scopeText,
+        badge: codes.includes('*') ? 'Toàn quyền' : `${codes.length} quyền`,
+      };
+    });
+  }, [data.roles]);
+
+  const employeeLookupOptions = useMemo<LookupOption[]>(() => {
+    return eligibleEmployees.map((e) => ({
+      id: e.id,
+      code: e.code || undefined,
+      title: e.name || 'Nhân viên',
+      subtitle: [e.phone, e.email].filter(Boolean).join(' · ') || 'Chưa cập nhật SĐT / Email',
+      badge: e.status === 'ACTIVE' ? 'Hoạt động' : 'Ngừng HĐ',
+    }));
+  }, [eligibleEmployees]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (section === 'accounts') {
+      if (!roleId) {
+        setError('Vai trò chưa khớp trong hệ thống. Vui lòng gõ đúng tên vai trò hoặc bấm nút "..." để chọn.');
+        return;
+      }
+      if (employeeInput.trim() && !employeeId) {
+        setError('Nhân viên nhập tay chưa khớp hồ sơ nào. Vui lòng xóa trống, chọn gợi ý hoặc bấm nút "..." để tra cứu.');
+        return;
+      }
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const payload =
+      section === 'accounts'
+        ? {
+            username: username.trim(),
+            password,
+            roleId,
+            employeeId: employeeId || null,
+            status,
+          }
+        : {
+            code: code.trim(),
+            name: name.trim(),
+            email: email.trim(),
+            phone: phone.trim(),
+            status,
+          };
+
+    try {
+      const res = await api<Entry>(
+        entry ? `${section}/${entry.id}` : section,
+        entry ? 'PUT' : 'POST',
+        payload,
+      );
+      setPassword('');
+      await saved(res);
+      setNotice(
+        entry
+          ? `Đã lưu cập nhật ${titles[section].toLocaleLowerCase('vi')}.`
+          : `Đã thêm ${titles[section].toLocaleLowerCase('vi')} mới.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không lưu được dữ liệu');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!isCreating && !entry) {
+    return (
+      <Card className="tw:min-w-0 tw:gap-3 tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:p-6 tw:text-center tw:xl:sticky tw:xl:top-20">
+        <div className="tw:mx-auto tw:flex tw:size-10 tw:items-center tw:justify-center tw:rounded-full tw:bg-[#f2f2f2] tw:text-[#4d4d4d]">
+          <Icon name={section} />
+        </div>
+        <div>
+          <strong className="tw:block tw:text-sm tw:font-semibold tw:text-[#171717]">
+            Chưa chọn {titles[section].toLocaleLowerCase('vi')}
+          </strong>
+          <span className="tw:mt-1 tw:block tw:text-xs tw:text-[#6a6a6a]">
+            Click vào một dòng ở bảng bên trái để xem chi tiết hoặc bấm nút bên dưới để tạo mới.
+          </span>
+        </div>
+        <Button
+          type="button"
+          className="tw:mx-auto tw:mt-1 tw:rounded-lg tw:bg-[#171717] tw:text-white tw:hover:bg-neutral-800"
+          onClick={onStartCreate}
+        >
+          <Icon name="plus" /> Thêm {titles[section].toLocaleLowerCase('vi')}
+        </Button>
+      </Card>
+    );
+  }
+
+  const linkedAccountForEmployee =
+    section === 'employees' && entry
+      ? data.accounts.find((a) => a.id === entry.accountId)
+      : undefined;
+
+  return (
+    <>
+      <Card className="tw:min-w-0 tw:gap-0 tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:py-0 tw:xl:sticky tw:xl:top-20">
+        {/* Header Sub-Form */}
+        <div className="tw:flex tw:items-start tw:justify-between tw:gap-3 tw:rounded-t-xl tw:border-0 tw:border-b tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:px-5 tw:py-4">
+          <div className="tw:min-w-0">
+            <span className="tw:block tw:font-mono tw:text-[11px] tw:font-medium tw:tracking-wider tw:text-[#8f8f8f] tw:uppercase">
+              {isCreating ? 'TẠO MỚI HỒ SƠ' : 'CHI TIẾT & CẬP NHẬT (SUB-FORM)'}
+            </span>
+            <h3 className="tw:mt-0.5 tw:truncate tw:text-base tw:font-semibold tw:tracking-[-0.02em] tw:text-[#171717]">
+              {isCreating
+                ? `Thêm ${titles[section].toLocaleLowerCase('vi')}`
+                : section === 'accounts'
+                  ? entry?.username
+                  : entry?.name}
+            </h3>
+          </div>
+          {entry ? (
+            <Status value={entry.status} />
+          ) : (
+            <Badge variant="outline" className="tw:border-[#dddddd] tw:bg-white tw:text-[#4d4d4d]">
+              Tạo mới
+            </Badge>
+          )}
+        </div>
+
+        <div className="tw:p-5">
+          {section === 'employees' && entry && (
+            <div className="tw:mb-4 tw:flex tw:items-center tw:justify-between tw:gap-2 tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:px-3.5 tw:py-2.5">
+              <div>
+                <span className="tw:block tw:text-[11px] tw:font-medium tw:text-[#6a6a6a]">
+                  Tài khoản hệ thống liên kết
+                </span>
+                <strong className="tw:mt-0.5 tw:block tw:font-mono tw:text-xs tw:font-semibold tw:text-[#171717]">
+                  {linkedAccountForEmployee
+                    ? `${linkedAccountForEmployee.username} (${linkedAccountForEmployee.role?.name || 'Chưa gán vai trò'})`
+                    : 'Chưa cấp tài khoản đăng nhập'}
+                </strong>
+              </div>
+              <span className="tw:rounded tw:bg-white tw:px-2 tw:py-0.5 tw:font-mono tw:text-xs tw:text-[#4d4d4d] tw:border tw:border-solid tw:border-[#ebebeb]">
+                {entry.code}
+              </span>
+            </div>
+          )}
+
+          <form onSubmit={submit} className="tw:space-y-3.5">
+            <fieldset disabled={busy || deleting} className="tw:space-y-3.5">
+              {section === 'accounts' ? (
+                <>
+                  <div className="tw:flex tw:flex-col tw:gap-1.5">
+                    <label htmlFor="sub-acc-username" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                      Tên đăng nhập <span className="tw:text-[#c13515]">*</span>
+                    </label>
+                    <Input
+                      id="sub-acc-username"
+                      required
+                      maxLength={100}
+                      placeholder="Nhập tên đăng nhập…"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:text-[#171717]"
+                    />
+                  </div>
+
+                  <div className="tw:flex tw:flex-col tw:gap-1.5">
+                    <label htmlFor="sub-acc-password" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                      {entry ? 'Mật khẩu mới (để trống nếu giữ nguyên)' : 'Mật khẩu *'}
+                    </label>
+                    <Input
+                      id="sub-acc-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required={!entry}
+                      minLength={8}
+                      maxLength={128}
+                      placeholder="Tối thiểu 8 ký tự…"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:text-[#171717]"
+                    />
+                  </div>
+
+                  <AutocompleteLookupField
+                    id="sub-acc-role-input"
+                    label="Vai trò hệ thống"
+                    required
+                    placeholder="Gõ tên vai trò (VD: Thu ngân) hoặc bấm ..."
+                    options={roleLookupOptions}
+                    selectedId={roleId}
+                    inputValue={roleInput}
+                    onInputChange={handleRoleTyping}
+                    onSelectOption={(chosen) => {
+                      setRoleId(chosen ? chosen.id : '');
+                      setRoleInput(chosen ? chosen.title : '');
+                    }}
+                    onOpenModal={() => setPickerMode('role')}
+                    modalAriaLabel="Mở bảng tra cứu & chọn Vai trò (...)"
+                  />
+
+                  <AutocompleteLookupField
+                    id="sub-acc-emp-input"
+                    label="Người sử dụng (Nhân viên liên kết)"
+                    placeholder="Gõ mã NV, tên, SĐT hoặc bấm ... (tùy chọn)"
+                    options={employeeLookupOptions}
+                    selectedId={employeeId}
+                    inputValue={employeeInput}
+                    onInputChange={handleEmployeeTyping}
+                    onSelectOption={(chosen) => {
+                      setEmployeeId(chosen ? chosen.id : '');
+                      setEmployeeInput(
+                        chosen
+                          ? chosen.code
+                            ? `${chosen.code} · ${chosen.title}`
+                            : chosen.title
+                          : '',
+                      );
+                    }}
+                    onOpenModal={() => setPickerMode('employee')}
+                    modalAriaLabel="Mở bảng tra cứu & chọn Nhân viên (...)"
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="tw:grid tw:grid-cols-1 tw:gap-3 tw:sm:grid-cols-2">
+                    <div className="tw:flex tw:flex-col tw:gap-1.5">
+                      <label htmlFor="sub-emp-code" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                        Mã nhân viên <span className="tw:text-[#c13515]">*</span>
+                      </label>
+                      <Input
+                        id="sub-emp-code"
+                        required
+                        maxLength={50}
+                        placeholder="VD: NV001"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:font-mono tw:text-sm tw:text-[#171717]"
+                      />
+                    </div>
+
+                    <div className="tw:flex tw:flex-col tw:gap-1.5">
+                      <label htmlFor="sub-emp-phone" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                        Số điện thoại
+                      </label>
+                      <Input
+                        id="sub-emp-phone"
+                        type="tel"
+                        maxLength={20}
+                        placeholder="VD: 0901234567"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:text-[#171717]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="tw:flex tw:flex-col tw:gap-1.5">
+                    <label htmlFor="sub-emp-name" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                      Họ và tên <span className="tw:text-[#c13515]">*</span>
+                    </label>
+                    <Input
+                      id="sub-emp-name"
+                      required
+                      maxLength={100}
+                      placeholder="Nhập họ tên nhân viên…"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:text-[#171717]"
+                    />
+                  </div>
+
+                  <div className="tw:flex tw:flex-col tw:gap-1.5">
+                    <label htmlFor="sub-emp-email" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                      Email công việc
+                    </label>
+                    <Input
+                      id="sub-emp-email"
+                      type="email"
+                      maxLength={120}
+                      placeholder="ten.nv@bbqhouse.vn"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:text-[#171717]"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="tw:flex tw:flex-col tw:gap-1.5">
+                <label htmlFor="sub-core-status" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
+                  Trạng thái hoạt động
+                </label>
+                <Select value={status} onValueChange={setStatus} disabled={busy}>
+                  <SelectTrigger
+                    id="sub-core-status"
+                    aria-label="Trạng thái"
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:font-medium tw:text-[#171717]"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value="ACTIVE">Hoạt động</SelectItem>
+                    <SelectItem value={section === 'accounts' ? 'LOCKED' : 'INACTIVE'}>
+                      {section === 'accounts' ? 'Đã khóa' : 'Ngừng hoạt động'}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {error && (
+                <p
+                  role="alert"
+                  className="tw:rounded-md tw:border tw:border-solid tw:border-[#f0dcd4] tw:bg-[#fff3f0] tw:px-3 tw:py-2 tw:text-xs tw:font-medium tw:text-[#c13515]"
+                >
+                  {error}
+                </p>
+              )}
+              {notice && (
+                <p
+                  role="status"
+                  className="tw:rounded-md tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-[#fafafa] tw:px-3 tw:py-2 tw:text-xs tw:font-medium tw:text-[#171717]"
+                >
+                  ✓ {notice}
+                </p>
+              )}
+
+              <Separator className="tw:my-4 tw:bg-[#ebebeb]" />
+
+              {isCreating ? (
+                <div className="tw:grid tw:grid-cols-2 tw:gap-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onCancelCreate}
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:text-sm tw:font-medium tw:text-[#171717] tw:hover:bg-[#f5f5f5]"
+                  >
+                    Hủy tạo mới
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:bg-[#171717] tw:px-3 tw:text-sm tw:font-medium tw:text-white tw:hover:bg-neutral-800"
+                  >
+                    <Plus className="tw:size-4" />
+                    <span>
+                      {busy
+                        ? 'Đang lưu…'
+                        : section === 'accounts'
+                          ? 'Tạo tài khoản'
+                          : 'Thêm nhân viên'}
+                    </span>
+                  </Button>
+                </div>
+              ) : (
+                <div className="tw:grid tw:grid-cols-3 tw:gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={onStartCreate}
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-2.5 tw:text-sm tw:font-medium tw:text-[#171717] tw:hover:bg-[#f5f5f5]"
+                  >
+                    <Plus className="tw:size-4" />
+                    <span>Tạo mới</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!entry || (section === 'accounts' && entry.id === currentUser.id)}
+                    title={
+                      section === 'accounts' && entry?.id === currentUser.id
+                        ? 'Không thể xóa tài khoản đang đăng nhập'
+                        : 'Xóa hồ sơ này'
+                    }
+                    onClick={() => entry && void onRemove(entry)}
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:border-[#f0dcd4] tw:bg-white tw:px-2.5 tw:text-sm tw:font-medium tw:text-[#c13515] tw:hover:bg-[#fff3f0]"
+                  >
+                    <Trash2 className="tw:size-4" />
+                    <span>Xóa</span>
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="tw:h-9 tw:w-full tw:rounded-md tw:bg-[#171717] tw:px-2.5 tw:text-sm tw:font-medium tw:text-white tw:hover:bg-neutral-800"
+                  >
+                    <Check className="tw:size-4" />
+                    <span>{busy ? 'Đang lưu…' : 'Lưu lại'}</span>
+                  </Button>
+                </div>
+              )}
+            </fieldset>
+          </form>
+        </div>
+      </Card>
+
+      {pickerMode === 'role' && (
+        <LookupPickerModal
+          title="Chọn Vai trò hệ thống"
+          eyebrow="PHÂN QUYỀN TÀI KHOẢN · LIKE '%KEYWORD%'"
+          placeholder="Gõ tên vai trò hoặc nhóm quyền (không dấu)…"
+          options={roleLookupOptions}
+          selectedId={roleId}
+          onChoose={(chosen) => {
+            if (chosen) {
+              setRoleId(chosen.id);
+              setRoleInput(chosen.title);
+            }
+            setPickerMode(null);
+          }}
+          onClose={() => setPickerMode(null)}
+        />
+      )}
+
+      {pickerMode === 'employee' && (
+        <LookupPickerModal
+          title="Chọn Người sử dụng (Nhân viên)"
+          eyebrow="LIÊN KẾT HỒ SƠ NHÂN SỰ · AUTO-FILL"
+          placeholder="Gõ mã NV, họ tên hoặc SĐT (có dấu hoặc không dấu)…"
+          options={employeeLookupOptions}
+          selectedId={employeeId}
+          allowClear
+          clearLabel="Bỏ liên kết nhân viên (Tài khoản độc lập)"
+          onChoose={(chosen) => {
+            setEmployeeId(chosen ? chosen.id : '');
+            setEmployeeInput(
+              chosen ? (chosen.code ? `${chosen.code} · ${chosen.title}` : chosen.title) : '',
+            );
+            setPickerMode(null);
+          }}
+          onClose={() => setPickerMode(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function RoleEditorDrawer({
+  entry,
+  permissions,
+  close,
+  saved,
+}: {
+  entry: Entry | null;
+  permissions: Permission[];
+  close: () => void;
+  saved: () => Promise<void>;
+}) {
+  const [name, setName] = useState(entry?.name || '');
+  const [description, setDescription] = useState(entry?.description || '');
+  const [selected, setSelected] = useState(
+    entry?.permissions
+      ?.map((p) => p.permission.code)
+      .filter((code) => permissions.some((p) => p.code === code)) || [],
+  );
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function applyPreset(preset: RolePreset) {
+    if (!entry) setName(preset.name);
+    setDescription(preset.description || '');
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(entry ? `roles/${entry.id}` : 'roles', entry ? 'PUT' : 'POST', {
+        name,
+        description,
+        permissions: selected,
+      });
+      await saved();
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không lưu được vai trò');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Drawer title={`${entry ? 'Cập nhật' : 'Thêm'} vai trò và quyền`} onClose={close} locked={busy}>
+      <form className="admin-monochrome" onSubmit={submit}>
+        <fieldset disabled={busy}>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="role-name">Tên vai trò</label>
+              <Input
+                id="role-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="role-desc">Mô tả (không bắt buộc)</label>
+              <Input
+                id="role-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+          </div>
+          <RolePermissions
+            permissions={permissions}
+            selected={selected}
+            onChange={setSelected}
+            onApply={applyPreset}
+          />
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <Button type="button" variant="outline" onClick={close}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              className="tw:rounded-md tw:bg-[#171717] tw:text-white tw:hover:bg-neutral-800"
+            >
+              {busy ? 'Đang lưu…' : 'Lưu'}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </Drawer>
+  );
 }

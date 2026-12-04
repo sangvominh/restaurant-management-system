@@ -52,9 +52,18 @@ export default function PayrollLines({ lines, readOnly, busy, totalNet, update, 
                       {column.field === 'workDays' ? line.workDays : formatVnd(line[column.field])}
                     </Button>
                   ) : (
-                    <Input autoFocus onFocus={event => event.target.select()} onBlur={() => setEditing(undefined)}
-                      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-                      className={column.field === 'workDays' ? 'days-input' : undefined}
+                    <Input
+                      autoFocus
+                      onFocus={(event) => event.target.select()}
+                      onBlur={() => setEditing(undefined)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') event.currentTarget.blur();
+                      }}
+                      className={
+                        column.field === 'workDays'
+                          ? 'tw:ml-auto tw:h-8 tw:w-24 tw:min-w-[96px] tw:rounded-md tw:border-[#171717] tw:bg-white tw:px-2.5 tw:text-right tw:text-sm tw:font-medium tw:tabular-nums'
+                          : 'tw:ml-auto tw:h-8 tw:w-32 tw:min-w-[128px] tw:rounded-md tw:border-[#171717] tw:bg-white tw:px-2.5 tw:text-right tw:text-sm tw:font-medium tw:tabular-nums'
+                      }
                       type="number"
                       step={column.step}
                       min={0}

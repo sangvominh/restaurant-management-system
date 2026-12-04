@@ -118,11 +118,22 @@ export default function AdminReports() {
 
   useEffect(() => {
     const nextAt = snapshot?.nextRefreshAt ? Date.parse(snapshot.nextRefreshAt) : 0;
-    if (!nextAt) { setCooldownLeft(0); return; }
-    const tick = () => setCooldownLeft(Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)));
-    tick();
+    const tick = () => {
+      if (!nextAt) {
+        setCooldownLeft(0);
+        return;
+      }
+      setCooldownLeft(Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)));
+    };
+    const initTimer = window.setTimeout(tick, 0);
+    if (!nextAt) {
+      return () => window.clearTimeout(initTimer);
+    }
     const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(id);
+    };
   }, [snapshot?.nextRefreshAt]);
 
   const load = useCallback(async (forceRefresh = false) => {
@@ -140,7 +151,10 @@ export default function AdminReports() {
     }
   }, [year]);
 
-  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(false), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   function exportExcel() {
     if (!data) return;
