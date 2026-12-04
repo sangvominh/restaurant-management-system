@@ -172,7 +172,7 @@ export default function ReceiptWorkspace({ kind, user }: { kind: ReceiptKind; us
         {canCreate && <button className="primary" disabled={loading || busy || !catalog.length || !refs.suppliers.length} onClick={() => setEditing(null)}>Lập phiếu nhập</button>}
       </div>
     </div>
-    <div className="tw:mb-3 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-solid tw:border-border tw:bg-card tw:p-3 tw:text-xs" aria-label="Tìm kiếm nâng cao phiếu nhập">
+    <div className="receipt-advanced-filters tw:mb-3 tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:border tw:border-solid tw:border-border tw:bg-card tw:p-3 tw:text-xs" aria-label="Tìm kiếm nâng cao phiếu nhập">
       <strong className="tw:text-foreground">Lọc nâng cao:</strong>
       <select aria-label="Toán tử tổng tiền" className="tw:h-8 tw:rounded tw:border tw:border-border tw:bg-background tw:px-2" value={totalOp} onChange={e => setTotalOp(e.target.value as typeof totalOp)}>
         <option value="gte">Tổng tiền ≥</option>
