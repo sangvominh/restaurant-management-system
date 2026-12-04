@@ -28,7 +28,7 @@ export default function OrderMenu({
     .filter(
       (p) =>
         (!onlyReady || Number(p.available) > 0) &&
-        (!category || category === p.category.name) &&
+        (query !== '' || !category || category === p.category.name) &&
         normalizeVi(`${p.name} ${p.code}`).includes(query),
     )
     .sort(
@@ -44,7 +44,7 @@ export default function OrderMenu({
           type="search"
           autoComplete="off"
           aria-label="Tìm món"
-          placeholder="Tìm tên hoặc mã món (hỗ trợ không dấu)…"
+          placeholder="Tìm tên hoặc mã món trong mọi danh mục…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />

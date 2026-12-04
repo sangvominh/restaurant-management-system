@@ -304,7 +304,8 @@ export class PromotionsService {
   }
 
   /** Tải các chương trình còn hiệu lực để POS/Khách tra cứu; lọc ẩn voucher khách đã dùng */
-  async listAvailable(customerId?: string) {
+  async listAvailable(customerId?: string, includeUsage = false, saleId?: string) {
+    const currentSaleId = includeUsage && saleId ? asUuid(saleId, 'Hóa đơn') : undefined;
     const now = new Date();
     // [QUERY-DB]: Tải các chương trình còn hiệu lực để POS tra cứu trên danh sách đã tải.
     const promotions = await this.db.promotion.findMany({
@@ -312,26 +313,32 @@ export class PromotionsService {
       orderBy: { code: 'asc' },
     });
 
-    let usedVoucherIds = new Set<string>();
-    if (customerId && /^[0-9a-f-]{36}$/i.test(customerId.trim())) {
+    const usedVouchers = new Map<string, string>();
+    if (customerId && UUID_REGEX.test(customerId.trim())) {
       const usedSales = await this.db.sale.findMany({
         where: {
           customerId: customerId.trim(),
-          promotionId: { not: null },
+          promotion: { is: { category: 'VOUCHER' } },
           status: { not: 'CANCELLED' },
+          ...(currentSaleId ? {
+            NOT: { id: currentSaleId, status: { in: ['DRAFT', 'CONFIRMED'] } },
+          } : {}),
         },
-        select: { promotionId: true },
+        select: { promotion: { select: { id: true, code: true } } },
       });
-      usedVoucherIds = new Set(
-        usedSales.map((s) => s.promotionId).filter((id): id is string => Boolean(id)),
-      );
+      for (const { promotion } of usedSales) {
+        if (promotion) usedVouchers.set(promotion.id, promotion.code);
+      }
     }
 
-    return promotions.filter(
+    const available = promotions.filter(
       (promotion) =>
         (promotion.usageLimit === null || promotion.usedCount < promotion.usageLimit) &&
-        !(promotion.category === 'VOUCHER' && usedVoucherIds.has(promotion.id)),
+        !usedVouchers.has(promotion.id),
     );
+    return includeUsage
+      ? { promotions: available, usedVoucherCodes: [...usedVouchers.values()] }
+      : available;
   }
 
   private parseInput(input: unknown, fallbackDates = false) {

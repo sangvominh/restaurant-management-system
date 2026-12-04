@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { exportRowsToXlsx, readObjectsFromXlsx } from './excel-utils';
 import { normalizeVi } from './lookup-picker-modal';
 import PromotionForm, { type ManagedPromotion } from './promotion-form';
+import VoucherBatchForm from './voucher-batch-form';
 import { api, money, type Product, type PromotionCategory } from './sales-api';
 import { dayVN, shiftDay, todayVN } from './sales-dates';
 
@@ -12,6 +13,25 @@ const categories: Record<PromotionCategory, string> = {
   PRODUCT: 'Theo sản phẩm',
   VOUCHER: 'Mã voucher',
 };
+
+function promotionStatus(row: ManagedPromotion, now: number) {
+  if (row.status !== 'ACTIVE') return 'Ngừng áp dụng';
+  if (now < Date.parse(row.startAt)) return 'Chưa bắt đầu';
+  if (now > Date.parse(row.endAt)) return 'Hết hạn';
+  if (row.usageLimit !== null && row.usedCount >= row.usageLimit) return 'Hết lượt';
+  return 'Đang áp dụng';
+}
+
+function promotionConditions(row: ManagedPromotion) {
+  const conditions: string[] = [];
+  if (row.category === 'PRODUCT') {
+    conditions.push(row.product ? `Có món: ${row.product.name}` : 'Chưa có món áp dụng');
+  }
+  if (Number(row.minOrderAmount) > 0) conditions.push(`Đơn từ ${money(row.minOrderAmount)}`);
+  if (row.maxDiscountAmount !== null) conditions.push(`Giảm tối đa ${money(row.maxDiscountAmount)}`);
+  if (row.category === 'VOUCHER') conditions.push('Mỗi thành viên dùng mã một lần');
+  return conditions.length ? conditions : ['Không yêu cầu tiền đơn tối thiểu'];
+}
 
 const excelFields = {
   code: 'Mã',
@@ -37,6 +57,7 @@ export default function PromotionsManager({ products }: { products: Product[] })
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(true);
+  const [batchOpen, setBatchOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLDivElement>(null);
@@ -86,6 +107,7 @@ export default function PromotionsManager({ products }: { products: Product[] })
     ).includes(keyword));
   }, [promotions, category, search]);
   const active = promotions.find(promotion => promotion.id === selected);
+  const now = Date.now();
 
   function template() {
     exportRowsToXlsx('mau-khuyen-mai', 'Khuyến mãi', Object.values(excelFields), [
@@ -123,7 +145,10 @@ export default function PromotionsManager({ products }: { products: Product[] })
   return (
     <div className={`sales-master-detail promotions-workspace ${active || selected === null ? 'has-peek' : ''}`}>
       <section className="panel sales-orders sales-main-pane" aria-label="Danh sách khuyến mãi">
-        <div className="tw:mb-3 tw:flex tw:justify-end">
+        <div className="tw:mb-3 tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
+          {category === 'VOUCHER' && (
+            <button type="button" disabled={busy} onClick={() => setBatchOpen(true)}>Phát hành lô mã</button>
+          )}
           <button type="button" className="primary" disabled={busy} onClick={() => setSelected(null)}>Tạo khuyến mãi</button>
         </div>
         <div className="sales-view-tabs">
@@ -167,7 +192,7 @@ export default function PromotionsManager({ products }: { products: Product[] })
           table.current?.querySelectorAll('tbody tr')[next]?.scrollIntoView({ block: 'nearest' });
         }}>
           <table>
-            <thead><tr><th>Chương trình</th><th>Giảm</th><th>Thời hạn</th><th>Lượt dùng</th></tr></thead>
+            <thead><tr><th>Chương trình</th><th>Giảm</th><th>Thời hạn</th><th>Trạng thái</th><th>Điều kiện áp dụng</th><th>Lượt dùng</th></tr></thead>
             <tbody>
               {rows.map(row => (
                 <tr key={row.id} className={`sales-row-clickable ${selected === row.id ? 'selected-row' : ''}`} aria-selected={row.id === selected} onClick={() => {
@@ -176,7 +201,11 @@ export default function PromotionsManager({ products }: { products: Product[] })
                 }}>
                   <td><button type="button" className="tw:border-0 tw:bg-transparent tw:p-0 tw:text-left" onClick={event => { event.stopPropagation(); setSelected(row.id); }}>{row.name}</button><small>{row.code}{row.product && ` · ${row.product.name}`}</small></td>
                   <td>{row.discountType === 'PERCENT' ? row.discountValue + '%' : money(row.discountValue)}</td>
-                  <td>{dayVN(row.startAt)} – {dayVN(row.endAt)}<small>{row.status === 'ACTIVE' ? 'Đang áp dụng' : 'Ngừng áp dụng'}</small></td>
+                  <td>{dayVN(row.startAt)} – {dayVN(row.endAt)}</td>
+                  <td>{promotionStatus(row, now)}</td>
+                  <td><ul className="tw:m-0 tw:list-none tw:space-y-1 tw:p-0">
+                    {promotionConditions(row).map(condition => <li key={condition}>{condition}</li>)}
+                  </ul></td>
                   <td>{row.usedCount}{row.usageLimit !== null && ` / ${row.usageLimit}`}</td>
                 </tr>
               ))}
@@ -185,6 +214,17 @@ export default function PromotionsManager({ products }: { products: Product[] })
         </div>
         {!rows.length && <p className="empty">{busy ? 'Đang tải khuyến mãi…' : 'Không có khuyến mãi phù hợp.'}</p>}
       </section>
+      {batchOpen && (
+        <VoucherBatchForm
+          onClose={() => setBatchOpen(false)}
+          onIssued={({ created, prefix }) => {
+            setBatchOpen(false);
+            setSearch(prefix + '-');
+            setNotice(`Đã phát hành ${created} mã voucher đợt ${prefix}.`);
+            void refresh();
+          }}
+        />
+      )}
       {(active || selected === null) && (
         <PromotionForm
           key={active?.id || `new-${category}`}

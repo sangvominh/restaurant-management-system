@@ -4,7 +4,7 @@ import { api, money, fmt, can, type User, type Product, type Sale, type DiningTa
 import ConfirmedItems from './confirmed-items';
 import OrderMenu from './order-menu';
 import BillReceipt from './bill-receipt';
-import SaleMemberFields, { cleanCode, cleanPhone, discountPreview, useSaleLookups } from './sale-member-fields';
+import SaleMemberFields, { cleanCode, cleanPhone, discountPreview, useMemberPromotions, useSaleLookups } from './sale-member-fields';
 import { Drawer } from './document-ui';
 import './order-entry.css';
 
@@ -60,7 +60,13 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   const editable = can(user, 'sale:create') && (!current || ['DRAFT', 'CONFIRMED'].includes(current.status));
   const { members, promotions, lookupError, setMembers } = useSaleLookups(editable, current);
   const member = members.find(item => item.phone === cleanPhone(phone));
-  const promotion = promotions.find(item => item.code === cleanCode(code));
+  const memberPromotions = useMemberPromotions(editable ? member?.id : undefined, current?.id);
+  const promotionCode = cleanCode(code);
+  const voucherError = memberPromotions.data?.usedVoucherCodes.includes(promotionCode)
+    ? `Khách hàng này đã sử dụng mã ${promotionCode}. Vui lòng chọn mã khác.`
+    : '';
+  const availablePromotions = editable && member ? memberPromotions.data?.promotions ?? [] : promotions;
+  const promotion = availablePromotions.find(item => item.code === promotionCode);
   const legacy = !!current?.exports.some(e => ['PENDING', 'APPROVED'].includes(e.status));
   const locked = busy || remoteChange || !editable || legacy;
   const confirmed = current?.lines.filter(l => l.sentAt && Number(l.quantity) > 0) || [];
@@ -77,7 +83,7 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   const roomFor = (l: Line) => Math.max(0, round(Number(product(l.productId)?.available || 0) - (selected[l.productId] || 0) + (positive(l.quantity) ? Number(l.quantity) : 0)));
   const problems = lines.map(l => !positive(l.quantity) ? 'Nhập số lượng lớn hơn 0, tối đa 3 chữ số lẻ.' : !product(l.productId) ? 'Món đã ngừng bán; bỏ khỏi phần đang chọn.' : Number(l.quantity) > roomFor(l) ? 'Chỉ còn chọn được ' + fmt(roomFor(l)) + ' ' + product(l.productId)!.unit.symbol + ' cho dòng này.' : '');
   const title = current?.table?.name || tables.find(t => t.id === tableId)?.name || 'Mang đi';
-  const payable = !!current && current.status === 'CONFIRMED' && !current.payment && !legacy && !dirty && !current.lines.some(l => !l.sentAt) && Number(current.subtotalAmount) > 0;
+  const payable = !!current && current.status === 'CONFIRMED' && !current.payment && !legacy && !dirty && !voucherError && !current.lines.some(l => !l.sentAt) && Number(current.subtotalAmount) > 0;
   useEffect(() => { if (!editable) setView('bill'); }, [editable]);
 
   // Discard polling responses that started before a write; preserve the local cart.
@@ -134,7 +140,7 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   }
   async function submit(confirm: boolean) {
     if (locked || !lines.length && !confirmed.length || confirm && !lines.length) return;
-    const invalid = problems.find(Boolean);
+    const invalid = voucherError || problems.find(Boolean);
     if (invalid) { setError(invalid); return; }
     if (cleanPhone(phone) && !member) {
       setError('SĐT chưa khớp thành viên. Chọn hoặc tạo thành viên, hoặc xóa SĐT để bán cho khách lẻ.');
@@ -310,7 +316,10 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
               setPhone={setPhone}
               setCode={setCode}
               members={members}
-              promotions={promotions}
+              promotions={availablePromotions}
+              voucherError={voucherError}
+              voucherLookupError={memberPromotions.error}
+              voucherLookupPending={memberPromotions.pending}
               addMember={item => setMembers(previous => [item, ...previous.filter(member => member.id !== item.id)])}
               disabled={locked}
               lookupError={lookupError}

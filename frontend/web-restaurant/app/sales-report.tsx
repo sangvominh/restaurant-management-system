@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Clock, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
 import { api, money } from './sales-api';
+import { normalizeVi } from './lookup-picker-modal';
 import { CustomersContributionChart, EmployeesBarChart, OverviewProfitChart, ProductsRankedChart } from './report-charts';
 import {
   buildDirectorReportQuery,
@@ -48,8 +49,8 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     return { table, chart: <OverviewProfitChart rows={overview.rows} />, period: overview.heading };
   }
 
-  const q = search.trim().toLocaleLowerCase('vi');
-  const matchText = (text: string) => !q || text.toLocaleLowerCase('vi').includes(q);
+  const keyword = normalizeVi(search.trim());
+  const matchText = (text: string) => normalizeVi(text).includes(keyword);
   const productRows = matrix.productsMatrix.rows
     .filter(r => matchText(`${r.name} ${r.code} ${r.category}`))
     .slice(0, top === 'top5' ? 5 : top === 'top10' ? 10 : undefined);
@@ -71,7 +72,7 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     ? <ProductsRankedChart rows={productRows} columns={columns} grandTotal={grandTotal} />
     : tab === 'employees'
       ? <EmployeesBarChart rows={employeeRows} columns={columns} grandTotal={grandTotal} />
-      : <CustomersContributionChart rows={customerRows} byCity={matrix.customersMatrix.byCity} grandTotal={grandTotal} />;
+      : <CustomersContributionChart rows={customerRows} grandTotal={grandTotal} />;
   return { table, chart, period: matrix.heading };
 }
 
@@ -138,6 +139,7 @@ export default function SalesReport() {
 
   function patch<K extends keyof DirectorReportFilter>(key: K, value: DirectorReportFilter[K]) {
     setFilter(previous => ({ ...previous, [key]: value }));
+    setSelectedRowIndex(null);
     setPrintError('');
   }
 
@@ -234,7 +236,7 @@ export default function SalesReport() {
                 options={[1, 2, 3, 4].map(quarter => [quarter, quarter])} />
             )}
             {tab === 'products' && (
-              <ReportSelect label="Xếp hạng" value={top} onChange={value => setTop(value as TopSliceOption)}
+              <ReportSelect label="Xếp hạng" value={top} onChange={value => { setTop(value as TopSliceOption); setSelectedRowIndex(null); }}
                 options={[[ 'top5', 'Top 5' ], [ 'top10', 'Top 10' ], [ 'all', 'Tất cả' ]]} />
             )}
             <ReportSelect label="Thanh toán" value={filter.method || 'all'}
@@ -242,8 +244,13 @@ export default function SalesReport() {
               options={[[ 'all', 'Tất cả' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} />
             {tab !== 'overview' && (
               <label className={`${fieldClass} tw:min-w-48`}>
-                Tìm nhanh
-                <Input type="search" placeholder="Tên, mã, SĐT, tỉnh/TP…" value={search} onChange={e => setSearch(e.target.value)} />
+                {tab === 'products' ? 'Tìm sản phẩm' : tab === 'employees' ? 'Tìm nhân viên' : 'Tìm khách thành viên'}
+                <Input type="search"
+                  placeholder={tab === 'products' ? 'Tên, mã hoặc nhóm món…'
+                    : tab === 'employees' ? 'Tên hoặc mã nhân viên…' : 'Tên, SĐT hoặc tỉnh/TP…'}
+                  value={search}
+                  onChange={e => { setSearch(e.target.value); setSelectedRowIndex(null); }}
+                />
               </label>
             )}
           </div>

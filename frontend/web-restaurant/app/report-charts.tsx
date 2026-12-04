@@ -25,7 +25,6 @@ import {
 import {
   cleanLabel,
   formatShortMoney,
-  type CityContributionRow,
   type CustomerMatrixRow,
   type EmployeeMatrixRow,
   type MatrixColumnDef,
@@ -201,11 +200,11 @@ export function ProductsRankedChart({
     return <EmptyChart>Chưa có doanh thu sản phẩm trong kỳ này.</EmptyChart>;
   }
   let running = 0;
-  const paretoData = rows.slice(0, 10).map(r => {
+  const paretoData = rows.map(r => {
     const val = Number(r.total);
     running += val;
     return {
-      name: cleanLabel(r.name).slice(0, 14),
+      name: cleanLabel(r.name),
       total: val,
       cumPct: grandTotal > 0 ? Math.min(100, Math.round((running / grandTotal) * 1000) / 10) : 0,
     };
@@ -218,8 +217,7 @@ export function ProductsRankedChart({
   }
   const catData = [...catMap.entries()]
     .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 6);
+    .sort((a, b) => b.value - a.value);
 
   return (
     <div className={chartGridClass}>
@@ -230,7 +228,7 @@ export function ProductsRankedChart({
       >
         <ComposedChart data={paretoData} margin={{ top: 10, right: 12, left: 0, bottom: 10 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} vertical={false} />
-          <XAxis dataKey="name" tick={axisTick} axisLine={axisLine} tickLine={false} />
+          <XAxis dataKey="name" tickFormatter={name => String(name).slice(0, 14)} tick={axisTick} axisLine={axisLine} tickLine={false} />
           <YAxis yAxisId="left" tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={false} tickLine={false} />
           <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tickFormatter={v => `${v}%`} tick={axisTick} axisLine={false} tickLine={false} />
           <ReferenceLine yAxisId="right" y={80} stroke={chartColors.muted} strokeDasharray="4 4" />
@@ -273,7 +271,7 @@ export function EmployeesBarChart({
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu theo nhân viên trong kỳ này.</EmptyChart>;
   }
-  const chartData = rows.slice(0, 10).map(r => {
+  const chartData = rows.map(r => {
     const total = Number(r.total);
     return {
       name: cleanLabel(r.name),
@@ -326,22 +324,22 @@ export function EmployeesBarChart({
  * ============================================================================ */
 export function CustomersContributionChart({
   rows,
-  byCity,
   grandTotal,
 }: {
   rows: CustomerMatrixRow[];
-  byCity: CityContributionRow[];
   grandTotal: number;
 }) {
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu khách thành viên trong kỳ này.</EmptyChart>;
   }
-  const pieData = byCity.slice(0, 6).map(c => ({
-    name: c.city || 'Chưa cập nhật',
-    value: Number(c.revenue),
-  }));
-  const vipData = rows.slice(0, 7).map(r => ({
-    name: r.name.slice(0, 16),
+  const cityRevenue = new Map<string, number>();
+  for (const row of rows) {
+    const city = row.city || 'Chưa cập nhật';
+    cityRevenue.set(city, (cityRevenue.get(city) ?? 0) + Number(row.total));
+  }
+  const pieData = [...cityRevenue].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+  const customerData = rows.map(r => ({
+    name: r.name,
     total: Number(r.total),
   }));
 
@@ -362,14 +360,14 @@ export function CustomersContributionChart({
       </ChartCard>
 
       <ChartCard
-        title="Top Khách hàng Chi tiêu cao nhất"
-        description="Xếp hạng khách thành viên dẫn đầu trong kỳ"
-        height={Math.max(200, vipData.length * 34)}
+        title="Chi tiêu theo khách thành viên"
+        description="Doanh thu của các khách đang hiển thị trong bảng"
+        height={Math.max(200, customerData.length * 34)}
       >
-        <BarChart data={vipData} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 4 }}>
+        <BarChart data={customerData} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} horizontal={false} />
           <XAxis type="number" tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={axisLine} tickLine={false} />
-          <YAxis type="category" dataKey="name" width={115} tick={axisTick} axisLine={false} tickLine={false} />
+          <YAxis type="category" dataKey="name" tickFormatter={name => String(name).slice(0, 16)} width={115} tick={axisTick} axisLine={false} tickLine={false} />
           <Tooltip content={ChartTooltip} cursor={{ fill: chartColors.hairline, fillOpacity: 0.5, stroke: chartColors.hairline }} />
           <Bar dataKey="total" name="Chi tiêu" fill={chartColors.primary} radius={[0, 5, 5, 0]} maxBarSize={18} />
         </BarChart>

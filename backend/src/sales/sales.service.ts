@@ -522,17 +522,34 @@ export class SalesService {
       }
     }
 
-    const q = query?.q?.trim();
+    const q = query?.q?.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd');
     if (q) {
+      // Chuẩn hóa tên ngay trong PostgreSQL; Prisma vẫn kết hợp các điều kiện trước khi phân trang.
+      const matches = await this.db.$queryRaw<{ field: 'table' | 'employee' | 'customer' | 'product'; value: string }[]>`
+        WITH names(field, value) AS (
+          SELECT 'table', name FROM "DiningTable"
+          UNION ALL SELECT 'employee', name FROM "Employee"
+          UNION ALL SELECT 'customer', name FROM "Customer" GROUP BY name
+          UNION ALL SELECT 'product', "productName" FROM "SaleLine" GROUP BY "productName"
+        )
+        SELECT field, value FROM names
+        WHERE strpos(
+          replace(regexp_replace(normalize(lower(value), NFD) COLLATE "C", '[\u0300-\u036f]', '', 'g'), 'đ', 'd'),
+          ${q}
+        ) > 0
+      `;
+      const values = (field: typeof matches[number]['field']) =>
+        matches.filter(match => match.field === field).map(match => match.value);
+      const literal = q.replace(/[%_\\]/g, '\\$&');
       andFilters.push({
         OR: [
-          { code: { contains: q, mode: 'insensitive' } },
-          { voucherCode: { contains: q, mode: 'insensitive' } },
-          { table: { name: { contains: q, mode: 'insensitive' } } },
-          { createdBy: { name: { contains: q, mode: 'insensitive' } } },
-          { customer: { name: { contains: q, mode: 'insensitive' } } },
-          { customer: { phone: { contains: q, mode: 'insensitive' } } },
-          { lines: { some: { productName: { contains: q, mode: 'insensitive' } } } },
+          { code: { contains: literal, mode: 'insensitive' } },
+          { voucherCode: { contains: literal, mode: 'insensitive' } },
+          { table: { name: { in: values('table') } } },
+          { createdBy: { name: { in: values('employee') } } },
+          { customer: { name: { in: values('customer') } } },
+          { customer: { phone: { contains: literal, mode: 'insensitive' } } },
+          { lines: { some: { productName: { in: values('product') } } } },
         ],
       });
     }
@@ -551,15 +568,13 @@ export class SalesService {
             ? [{ subtotalAmount: 'asc' }, { createdAt: 'desc' }]
             : [{ createdAt: 'desc' }, { id: 'desc' }];
 
-    const [rows, total, employees, tables] = await Promise.all([
-      this.db.sale.findMany({
-        where,
-        include: saleSummaryInclude,
-        orderBy,
-        skip,
-        take: pageSize,
-      }),
-      this.db.sale.count({ where }),
+    const [result, employees, tables] = await Promise.all([
+      sort === 'employee_name_asc'
+        ? this.pageSalesByEmployeeName(where, skip, pageSize)
+        : Promise.all([
+            this.db.sale.findMany({ where, include: saleSummaryInclude, orderBy, skip, take: pageSize }),
+            this.db.sale.count({ where }),
+          ]).then(([rows, total]) => ({ rows, total })),
       this.db.employee.findMany({
         where: { status: 'ACTIVE' },
         select: { id: true, name: true },
@@ -571,6 +586,7 @@ export class SalesService {
       }),
     ]);
 
+    const { rows, total } = result;
     return {
       items: rows.map(serializeSale),
       total,
@@ -582,6 +598,50 @@ export class SalesService {
         tables: [...new Set(tables.map((t) => t.name))],
       },
     };
+  }
+
+  private pageSalesByEmployeeName(where: Prisma.SaleWhereInput, skip: number, pageSize: number) {
+    return this.db.$transaction(async tx => {
+      // Xếp các nhóm tên trước, rồi chỉ tải hóa đơn thuộc trang cần hiển thị.
+      const groups = await tx.sale.groupBy({ by: ['createdById'], where, _count: { _all: true } });
+      const people = await tx.employee.findMany({
+        where: { createdSales: { some: where } },
+        select: { id: true, name: true },
+      });
+      const names = new Map(people.map(person => [person.id, person.name.trim()]));
+      const buckets = new Map<string, { givenName: string; ids: string[]; count: number }>();
+      for (const group of groups) {
+        const name = names.get(group.createdById) ?? '';
+        const bucket = buckets.get(name) ?? { givenName: name.split(/\s+/).at(-1) ?? '', ids: [], count: 0 };
+        bucket.ids.push(group.createdById);
+        bucket.count += group._count._all;
+        buckets.set(name, bucket);
+      }
+      const ordered = [...buckets.entries()].sort(([aName, a], [bName, b]) =>
+        Number(!aName) - Number(!bName)
+        || a.givenName.localeCompare(b.givenName, 'vi')
+        || aName.localeCompare(bName, 'vi'),
+      );
+      const total = groups.reduce((sum, group) => sum + group._count._all, 0);
+      let offset = skip;
+      let remaining = pageSize;
+      const rows: SummarySale[] = [];
+      for (const [, bucket] of ordered) {
+        if (offset >= bucket.count) { offset -= bucket.count; continue; }
+        const take = Math.min(bucket.count - offset, remaining);
+        rows.push(...await tx.sale.findMany({
+          where: { AND: [where, { createdById: { in: bucket.ids } }] },
+          include: saleSummaryInclude,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: offset,
+          take,
+        }));
+        offset = 0;
+        remaining -= take;
+        if (!remaining) break;
+      }
+      return { rows, total };
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   /**
