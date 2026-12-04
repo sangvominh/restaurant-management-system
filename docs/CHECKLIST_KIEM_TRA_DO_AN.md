@@ -66,20 +66,20 @@
 
 ## 📦 PHẦN 3: GIAO DIỆN KHO & CHẾ BIẾN (`frontend/web-warehouse` — Port 3001)
 
-- [ ] **3.1. Phiếu nhập NVL & Phiếu nhập TP (Main-Sub Form):**
-  - [ ] Thứ tự cột bảng trái: `Số phiếu` → **`Tổng tiền`** → `Nhà cung cấp` → `Trạng thái`.
-  - [ ] Click dòng bên trái hiện ngay chi tiết bên phải theo tỷ lệ **Trái 2/3 – Phải 1/3** (`2fr : 1fr`), không có nút "Chi tiết".
-  - [ ] **Nhập hàng cộng dồn real-time, không lặp dòng:** Trong form lập phiếu, thêm 2 lần cùng 1 mặt hàng + cùng HSD + cùng đơn giá → Tự cộng dồn số lượng vào 1 dòng duy nhất; bấm **Ghi sổ** → Tồn kho tăng ngay lập tức.
-  - [ ] **Nút 3 chấm (`...`) Auto-fill:** Bấm `...` chọn Nhà cung cấp / Mặt hàng → Tìm không dấu, chọn bằng phím mũi tên/`Enter` → Tự điền ĐVT, giá nhập gần nhất, mã lô.
-- [ ] **3.2. Tìm kiếm nâng cao Phiếu nhập:**
-  - [ ] Lọc theo Tổng tiền (`≥`, `>`, `≤`, `<`, `=`), `Từ ngày – Đến ngày`, sắp xếp `Tổng tiền cao/thấp`, `NCC A → Z` mượt trên RAM, không đè giao diện.
-- [ ] **3.3. Báo cáo Kho (`Thống kê & kế hoạch`):**
-  - [ ] Bố cục **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ** ở tất cả các tab.
-  - [ ] Xuất Excel `.xlsx` có đủ **5 sheet** (gồm cả `NhapXuatTon`).
-- [ ] **3.4. Đọc/Ghi Excel & In PDF Kho:**
-  - [ ] Tải file mẫu Excel 3 sheets & **Nhập phiếu từ Excel (`.xlsx`)** cộng dồn chính xác.
-  - [ ] Xuất Excel danh sách phiếu nhập, 1 phiếu nhập, tồn kho.
-  - [ ] In PDF A4 + Mã vạch `CODE128` cho Phiếu nhập, Phiếu xuất, Lệnh chế biến, Tem lô.
+- [x] **3.1. Phiếu nhập NVL & Phiếu nhập TP (Main-Sub Form):**
+  - [x] Thứ tự cột bảng trái: `Số phiếu` → **`Tổng tiền`** → `Nhà cung cấp` → `Trạng thái`.
+  - [x] Click dòng bên trái hiện ngay chi tiết bên phải theo tỷ lệ **Trái 2/3 – Phải 1/3** (`2fr : 1fr`), không có nút "Chi tiết".
+  - [x] **Nhập hàng cộng dồn real-time, không lặp dòng:** Trong form lập phiếu, thêm 2 lần cùng 1 mặt hàng + cùng HSD + cùng đơn giá → Tự cộng dồn số lượng vào 1 dòng duy nhất; bấm **Ghi sổ** → Tồn kho tăng ngay lập tức.
+  - [x] **Nút 3 chấm (`...`) Auto-fill:** Bấm `...` chọn Nhà cung cấp / Mặt hàng → Tìm không dấu, chọn bằng phím mũi tên/`Enter` → Tự điền ĐVT, giá nhập gần nhất, mã lô.
+- [x] **3.2. Tìm kiếm nâng cao Phiếu nhập:**
+  - [x] Lọc theo Tổng tiền (`≥`, `>`, `≤`, `<`, `=`), `Từ ngày – Đến ngày`, sắp xếp `Tổng tiền cao/thấp`, `NCC A → Z` mượt trên RAM, không đè giao diện.
+- [x] **3.3. Báo cáo Kho (`Thống kê & kế hoạch`):**
+  - [x] Bố cục **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ** ở tất cả các tab.
+  - [x] Xuất Excel `.xlsx` có đủ **5 sheet** (gồm cả `NhapXuatTon`).
+- [x] **3.4. Đọc/Ghi Excel & In PDF Kho:**
+  - [x] Tải file mẫu Excel 3 sheets & **Nhập phiếu từ Excel (`.xlsx`)** cộng dồn chính xác.
+  - [x] Xuất Excel danh sách phiếu nhập, 1 phiếu nhập, tồn kho.
+  - [x] In PDF A4 + Mã vạch `CODE128` cho Phiếu nhập, Phiếu xuất, Lệnh chế biến, Tem lô.
 - [ ] *(Cần kiểm tra/vibe thêm nếu muốn nâng cấp tiếp)*:
   - [ ] Chuyển trang *Xuất TP sang cửa hàng* (`finished-app.tsx`) từ Card Grid + Modal sang Main-Sub Form.
   - [ ] Hiển thị thêm cột **Tồn kho hiện tại** trên bảng Danh mục NVL/TP và trong popup nút `...`.
