@@ -1,0 +1,36 @@
+/// BANG_LUONG — Kỳ lương tháng/năm
+model PayrollSheet {
+  id          String        @id @default(uuid()) @db.Uuid
+  code        String        @unique
+  month       Int
+  year        Int
+  status      String        @default("DRAFT")
+  note        String        @default("")
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  finalizedAt DateTime?     @db.Timestamptz(3)
+  createdById String        @db.Uuid
+  createdBy   Employee      @relation("PayrollCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  lines       PayrollLine[]
+
+  @@unique([year, month])
+  @@index([createdById])
+}
+
+/// CT_BANG_LUONG — Dòng lương từng nhân viên trong tháng
+model PayrollLine {
+  id          String       @id @default(uuid()) @db.Uuid
+  sheetId     String       @db.Uuid
+  sheet       PayrollSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  employeeId  String       @db.Uuid
+  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  workDays    Decimal      @default(26) @db.Decimal(5, 1)
+  baseSalary  Decimal      @default(0) @db.Decimal(18, 2)
+  allowance   Decimal      @default(0) @db.Decimal(18, 2)
+  salesBonus  Decimal      @default(0) @db.Decimal(18, 2)
+  deduction   Decimal      @default(0) @db.Decimal(18, 2)
+  netSalary   Decimal      @default(0) @db.Decimal(18, 2)
+  note        String       @default("")
+
+  @@unique([sheetId, employeeId])
+  @@index([employeeId])
+}

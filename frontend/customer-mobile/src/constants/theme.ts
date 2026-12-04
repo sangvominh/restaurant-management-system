@@ -1,63 +1,73 @@
 import '@/global.css';
 
-import { Platform, type ViewStyle } from 'react-native';
+import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#16211B',
-    textSecondary: '#58675E',
-    textMuted: '#88968D',
-    background: '#F5F6F2',
-    backgroundElement: '#EAEee9',
-    backgroundSelected: '#DAE5DD',
-    surface: '#FFFFFF',
-    border: '#E2E8E3',
-    heroBg: '#1B3F2D',
-    heroSurface: '#25523B',
-    primary: '#23533B',
-    primaryPressed: '#193D2B',
-    primarySoft: '#E6F0EA',
-    accent: '#D47A27',
-    accentSoft: '#FFF2E2',
-    onPrimary: '#FFFFFF',
-    successBg: '#E6F4EC',
-    successText: '#1E6B41',
-    warningBg: '#FFF3DF',
-    warningText: '#9A5B0A',
-    dangerBg: '#FDECE9',
-    dangerText: '#B43C32',
-    mutedBg: '#ECEFED',
-    mutedText: '#738078',
-  },
-  dark: {
-    text: '#EFF4F0',
-    textSecondary: '#A2B2A8',
-    textMuted: '#728278',
-    background: '#0F1512',
-    backgroundElement: '#18211C',
-    backgroundSelected: '#23322A',
-    surface: '#17201B',
-    border: '#26342C',
-    heroBg: '#152E22',
-    heroSurface: '#1E4030',
-    primary: '#4C9570',
-    primaryPressed: '#3B7A5A',
-    primarySoft: '#1D3328',
-    accent: '#E89543',
-    accentSoft: '#332415',
-    onPrimary: '#FFFFFF',
-    successBg: '#173023',
-    successText: '#6AD095',
-    warningBg: '#332612',
-    warningText: '#F3BA52',
-    dangerBg: '#361C1A',
-    dangerText: '#F2847B',
-    mutedBg: '#222A25',
-    mutedText: '#8A968E',
-  },
+export const AirbnbColors = {
+  primary: '#ff385c',
+  primaryActive: '#e00b41',
+  primaryDisabled: '#ffd1da',
+  primaryErrorText: '#c13515',
+  primaryErrorTextHover: '#b32505',
+  luxe: '#460479',
+  plus: '#92174d',
+  ink: '#222222',
+  body: '#3f3f3f',
+  muted: '#6a6a6a',
+  mutedSoft: '#929292',
+  hairline: '#dddddd',
+  hairlineSoft: '#ebebeb',
+  borderStrong: '#c1c1c1',
+  canvas: '#ffffff',
+  surfaceSoft: '#f7f7f7',
+  surfaceCard: '#ffffff',
+  surfaceStrong: '#f2f2f2',
+  onPrimary: '#ffffff',
+  onDark: '#ffffff',
+  legalLink: '#428bff',
+  starRating: '#222222',
+  scrim: '#000000',
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export const BbqColors = {
+  background: '#F5F5F7',
+  surface: '#FFFFFF',
+  sidebarBg: '#F5F5F7',
+  ink: '#1D1D1F',
+  muted: '#68686D',
+  border: '#E8E8ED',
+  primary: '#EA580C',
+  searchBg: '#F3F4F6',
+} as const;
+
+const light = {
+  ...BbqColors,
+  text: BbqColors.ink,
+  textSecondary: AirbnbColors.body,
+  textMuted: BbqColors.muted,
+  backgroundElement: BbqColors.sidebarBg,
+  backgroundSelected: AirbnbColors.surfaceStrong,
+  heroBg: AirbnbColors.ink,
+  heroSurface: AirbnbColors.body,
+  primaryPressed: '#C2410C',
+  primaryDisabled: '#ffedd5',
+  primarySoft: '#fff1e8',
+  accent: '#9a3412',
+  accentSoft: '#fff1e8',
+  onPrimary: AirbnbColors.onPrimary,
+  successBg: AirbnbColors.surfaceSoft,
+  successText: AirbnbColors.ink,
+  warningBg: '#fff1e8',
+  warningText: AirbnbColors.primaryErrorText,
+  dangerBg: '#fff1e8',
+  dangerText: AirbnbColors.primaryErrorText,
+  mutedBg: AirbnbColors.surfaceStrong,
+  mutedText: AirbnbColors.muted,
+  translucentSurface: 'rgba(255, 255, 255, 0.92)',
+} as const;
+
+export const Colors = { light, dark: light } as const;
+
+export type ThemeColor = keyof typeof light;
 
 export const Fonts = Platform.select({
   ios: {
@@ -81,67 +91,78 @@ export const Fonts = Platform.select({
 });
 
 export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
+  xxs: 2,
+  xs: 4,
+  sm: 8,
+  md: 12,
+  base: 16,
+  lg: 24,
+  xl: 32,
+  xxl: 48,
+  section: 64,
 } as const;
 
 export const Radius = {
+  none: 0,
+  xs: 4,
   sm: 8,
   md: 14,
-  lg: 18,
-  xl: 24,
-  pill: 999,
+  lg: 20,
+  xl: 32,
+  full: 9999,
 } as const;
 
-export const Shadows: Record<'card' | 'elevated' | 'floating', ViewStyle> = {
-  card: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#10241A',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.05,
-      shadowRadius: 12,
-    },
-    android: {
-      elevation: 2,
-    },
-    default: {
-      boxShadow: '0 2px 10px rgba(20, 45, 32, 0.05)',
-    } as ViewStyle,
-  }),
-  elevated: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#10241A',
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.1,
-      shadowRadius: 18,
-    },
-    android: {
-      elevation: 5,
-    },
-    default: {
-      boxShadow: '0 8px 24px rgba(18, 42, 30, 0.10)',
-    } as ViewStyle,
-  }),
-  floating: Platform.select<ViewStyle>({
-    ios: {
-      shadowColor: '#0B1C14',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.24,
-      shadowRadius: 20,
-    },
-    android: {
-      elevation: 10,
-    },
-    default: {
-      boxShadow: '0 12px 28px rgba(12, 32, 22, 0.26)',
-    } as ViewStyle,
-  }),
+// Airbnb Cereal VF is unbundled. Use the native system font with the reference metrics.
+export const Typography = {
+  displayXl: { fontSize: 28, fontWeight: '700', lineHeight: 40.04, letterSpacing: 0 },
+  displayLg: { fontSize: 22, fontWeight: '500', lineHeight: 25.96, letterSpacing: -0.44 },
+  displayMd: { fontSize: 21, fontWeight: '700', lineHeight: 30.03, letterSpacing: 0 },
+  displaySm: { fontSize: 20, fontWeight: '600', lineHeight: 24, letterSpacing: -0.18 },
+  titleMd: { fontSize: 16, fontWeight: '600', lineHeight: 20, letterSpacing: 0 },
+  titleSm: { fontSize: 16, fontWeight: '500', lineHeight: 20, letterSpacing: 0 },
+  ratingDisplay: { fontSize: 64, fontWeight: '700', lineHeight: 70.4, letterSpacing: -1 },
+  bodyMd: { fontSize: 16, fontWeight: '400', lineHeight: 24, letterSpacing: 0 },
+  bodySm: { fontSize: 14, fontWeight: '400', lineHeight: 20.02, letterSpacing: 0 },
+  caption: { fontSize: 14, fontWeight: '500', lineHeight: 18.06, letterSpacing: 0 },
+  captionSm: { fontSize: 13, fontWeight: '400', lineHeight: 15.99, letterSpacing: 0 },
+  badge: { fontSize: 11, fontWeight: '600', lineHeight: 12.98, letterSpacing: 0 },
+  microLabel: { fontSize: 12, fontWeight: '700', lineHeight: 15.96, letterSpacing: 0 },
+  uppercaseTag: { fontSize: 8, fontWeight: '700', lineHeight: 10, letterSpacing: 0.32, textTransform: 'uppercase' },
+  buttonMd: { fontSize: 16, fontWeight: '500', lineHeight: 20, letterSpacing: 0 },
+  buttonSm: { fontSize: 14, fontWeight: '500', lineHeight: 18.06, letterSpacing: 0 },
+  link: { fontSize: 14, fontWeight: '400', lineHeight: 20.02, letterSpacing: 0 },
+  navLink: { fontSize: 16, fontWeight: '600', lineHeight: 20, letterSpacing: 0 },
+} as const satisfies Record<string, TextStyle>;
+
+export const Shadows = {
+  raised: {
+    boxShadow: '0 0 0 1px rgba(0,0,0,0.02), 0 2px 6px rgba(0,0,0,0.04), 0 4px 8px rgba(0,0,0,0.1)',
+  } satisfies ViewStyle,
 };
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 76, default: 68 }) ?? 68;
-export const MaxContentWidth = 460;
+export const Overlay = {
+  scrim: 'rgba(0, 0, 0, 0.50)',
+  photoControl: 'rgba(0, 0, 0, 0.68)',
+  photoLabel: 'rgba(0, 0, 0, 0.72)',
+  photoUnavailable: 'rgba(0, 0, 0, 0.48)',
+  photoBadge: 'rgba(0, 0, 0, 0.88)',
+  photoBorder: 'rgba(0, 0, 0, 0.08)',
+  lightText: 'rgba(255, 255, 255, 0.85)',
+} as const;
+
+export const ControlSize = {
+  touch: 44,
+  button: 48,
+  input: 56,
+  search: 64,
+} as const;
+
+export const MaxContentWidth = 430;
+export const SheetCornerRadius = 24;
+
+// The floating tab bar and its gaps above and below the pill.
+export const TabBar = {
+  height: 60,
+  gap: Spacing.sm,
+  space: 60 + Spacing.sm * 2,
+} as const;

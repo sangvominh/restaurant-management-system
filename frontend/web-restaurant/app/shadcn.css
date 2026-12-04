@@ -1,0 +1,148 @@
+@layer theme, utilities;
+
+/* Prefixed utilities are opt-in. Preflight would reset the legacy pages. */
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw) source(none) important;
+@import "tw-animate-css";
+
+@source "../app";
+@source "../components";
+
+/* Vercel design tokens are namespaced away from the legacy variables. */
+:root {
+  --shadcn-background: #fafafa;
+  --shadcn-foreground: #171717;
+  --shadcn-card: #ffffff;
+  --shadcn-card-foreground: #171717;
+  --shadcn-popover: #ffffff;
+  --shadcn-popover-foreground: #171717;
+  --shadcn-primary: #171717;
+  --shadcn-primary-foreground: #ffffff;
+  --shadcn-secondary: #ffffff;
+  --shadcn-secondary-foreground: #171717;
+  --shadcn-muted: #f2f2f2;
+  --shadcn-muted-foreground: #4d4d4d;
+  --shadcn-accent: #f2f2f2;
+  --shadcn-accent-foreground: #171717;
+  --shadcn-destructive: #ee0000;
+  --shadcn-destructive-foreground: #ffffff;
+  --shadcn-border: #ebebeb;
+  --shadcn-input: #ebebeb;
+  --shadcn-ring: #0070f3;
+  --shadcn-link: #0070f3;
+  --shadcn-link-hover: #0761d1;
+  --shadcn-text-subtle: #8f8f8f;
+  --shadcn-placeholder: #a1a1a1;
+  --shadcn-warning: #f5a623;
+  --shadcn-warning-foreground: #ab570a;
+  --shadcn-warning-background: #ffefcf;
+}
+
+@theme inline {
+  --color-background: var(--shadcn-background);
+  --color-foreground: var(--shadcn-foreground);
+  --color-card: var(--shadcn-card);
+  --color-card-foreground: var(--shadcn-card-foreground);
+  --color-popover: var(--shadcn-popover);
+  --color-popover-foreground: var(--shadcn-popover-foreground);
+  --color-primary: var(--shadcn-primary);
+  --color-primary-foreground: var(--shadcn-primary-foreground);
+  --color-secondary: var(--shadcn-secondary);
+  --color-secondary-foreground: var(--shadcn-secondary-foreground);
+  --color-muted: var(--shadcn-muted);
+  --color-muted-foreground: var(--shadcn-muted-foreground);
+  --color-accent: var(--shadcn-accent);
+  --color-accent-foreground: var(--shadcn-accent-foreground);
+  --color-destructive: var(--shadcn-destructive);
+  --color-destructive-foreground: var(--shadcn-destructive-foreground);
+  --color-border: var(--shadcn-border);
+  --color-input: var(--shadcn-input);
+  --color-ring: var(--shadcn-ring);
+  --color-link: var(--shadcn-link);
+  --color-link-hover: var(--shadcn-link-hover);
+  --color-text-subtle: var(--shadcn-text-subtle);
+  --color-placeholder: var(--shadcn-placeholder);
+  --color-warning: var(--shadcn-warning);
+  --color-warning-foreground: var(--shadcn-warning-foreground);
+  --color-warning-background: var(--shadcn-warning-background);
+
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-category: 64px;
+  --radius-cta: 100px;
+  --shadow-whisper: 0 1px 1px rgb(0 0 0 / 4%);
+  --shadow-floating: 0 2px 2px rgb(0 0 0 / 4%), 0 8px 16px -4px rgb(0 0 0 / 8%), inset 0 0 0 1px #ebebeb;
+
+  --font-sans: var(--font-geist-sans, Inter), Arial, sans-serif;
+  --font-mono: var(--font-geist-mono, ui-monospace), SFMono-Regular, Menlo, monospace;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-display-xl: 48px;
+  --text-display-xl--line-height: 48px;
+  --text-display-xl--letter-spacing: -2.4px;
+  --text-display-xl--font-weight: 600;
+  --text-heading-lg: 32px;
+  --text-heading-lg--line-height: 40px;
+  --text-heading-lg--letter-spacing: -1.28px;
+  --text-heading-lg--font-weight: 600;
+  --text-heading-md: 20px;
+  --text-heading-md--line-height: 28px;
+  --text-heading-md--letter-spacing: -0.4px;
+  --text-heading-md--font-weight: 600;
+  --text-label-sm: 14px;
+  --text-label-sm--line-height: 20px;
+  --text-label-sm--letter-spacing: -0.28px;
+  --text-label-sm--font-weight: 500;
+  --text-mono-eyebrow: 12px;
+  --text-mono-eyebrow--line-height: 16px;
+  --text-mono-eyebrow--letter-spacing: 0px;
+  --text-mono-eyebrow--font-weight: 500;
+  --text-button-lg: 16px;
+  --text-button-lg--line-height: 20px;
+  --text-button-lg--letter-spacing: 0px;
+  --text-button-lg--font-weight: 500;
+  --text-button-md: 14px;
+  --text-button-md--line-height: 20px;
+  --text-button-md--letter-spacing: 0px;
+  --text-button-md--font-weight: 500;
+  --text-code: 14px;
+  --text-code--line-height: 20px;
+  --text-code--letter-spacing: 0px;
+  --text-code--font-weight: 400;
+}
+
+/* Normalize only shadcn elements that inherit legacy element styles. */
+:is(button, a)[data-slot="button"],
+button:is([data-slot="select-trigger"], [data-slot="tabs-trigger"]) {
+  background: transparent;
+  color: var(--shadcn-foreground);
+  padding: 0;
+  cursor: pointer;
+}
+
+:is(button, a)[data-slot="button"]:hover,
+button:is([data-slot="select-trigger"], [data-slot="tabs-trigger"]):hover {
+  background: transparent;
+}
+
+button:is([data-slot="button"], [data-slot="select-trigger"], [data-slot="tabs-trigger"]):active {
+  transform: none;
+}
+
+:is(button, a)[data-slot="button"]:focus-visible,
+button:is([data-slot="select-trigger"], [data-slot="tabs-trigger"]):focus-visible {
+  outline-color: var(--shadcn-ring);
+}
+
+:is(th[data-slot="table-head"], td[data-slot="table-cell"]) {
+  background: transparent;
+  border: 0;
+  min-width: 0;
+  line-height: inherit;
+}

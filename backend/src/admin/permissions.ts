@@ -27,4 +27,7 @@ export const PERMISSIONS = [
   { code: 'payment:create', name: 'Ghi nhận thanh toán', group: 'Bán hàng' },
   { code: 'report:stock', name: 'Xem báo cáo kho', group: 'Báo cáo' },
   { code: 'report:sales', name: 'Xem báo cáo bán hàng', group: 'Báo cáo' },
+  { code: 'promotion:manage', name: 'Quản lý chương trình khuyến mãi và voucher', group: 'Bán hàng' },
+  { code: 'payroll:manage', name: 'Quản lý bảng lương và in bảng lương', group: 'Hệ thống' },
+  { code: 'customer:manage', name: 'Quản lý khách hàng thành viên', group: 'Hệ thống' },
 ];

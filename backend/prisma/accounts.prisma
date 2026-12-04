@@ -90,4 +90,6 @@ model Employee {
   reviewedWastes Waste[] @relation("Waste_reviewedBy")
   reviewedExports ProductExport[] @relation("ProductExport_reviewedBy")
   reviewedCustomerOrders CustomerOrder[] @relation("CustomerOrderReviewer")
+  createdPayrolls PayrollSheet[] @relation("PayrollCreator")
+  payrollLines PayrollLine[]
 }

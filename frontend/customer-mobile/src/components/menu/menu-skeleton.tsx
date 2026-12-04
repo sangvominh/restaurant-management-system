@@ -28,55 +28,17 @@ export function MenuSkeleton() {
   }, [pulse]);
 
   return (
-    <View style={styles.wrapper}>
-      {[0, 1, 2].map(index => (
+    <View style={styles.wrapper} accessible={false}>
+      {[0, 1, 2, 3].map(index => (
         <Animated.View
           key={index}
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              opacity: pulse,
-            },
-          ]}>
-          <View
-            style={[styles.thumb, { backgroundColor: theme.backgroundElement }]}
-          />
-          <View style={styles.lines}>
-            <View
-              style={[
-                styles.lineShort,
-                { backgroundColor: theme.backgroundElement },
-              ]}
-            />
-            <View
-              style={[
-                styles.lineLong,
-                { backgroundColor: theme.backgroundElement },
-              ]}
-            />
-            <View
-              style={[
-                styles.lineMedium,
-                { backgroundColor: theme.backgroundElement },
-              ]}
-            />
-            <View style={styles.bottomRow}>
-              <View
-                style={[
-                  styles.priceBlock,
-                  { backgroundColor: theme.backgroundElement },
-                ]}
-              />
-              <View
-                style={[
-                  styles.circleBlock,
-                  { backgroundColor: theme.backgroundElement },
-                ]}
-              />
-            </View>
+          style={[styles.card, { opacity: pulse, borderColor: theme.border }]}>
+          <View style={[styles.photo, { backgroundColor: theme.backgroundElement }]} />
+          <View style={styles.details}>
+            <View style={[styles.title, { backgroundColor: theme.backgroundElement }]} />
+            <View style={[styles.price, { backgroundColor: theme.backgroundElement }]} />
           </View>
+          <View style={[styles.button, { backgroundColor: theme.backgroundElement }]} />
         </Animated.View>
       ))}
     </View>
@@ -85,56 +47,37 @@ export function MenuSkeleton() {
 
 const styles = StyleSheet.create({
   wrapper: {
-    paddingHorizontal: Spacing.three,
-    gap: 12,
-    paddingTop: 8,
+    paddingHorizontal: Spacing.sm,
   },
   card: {
     flexDirection: 'row',
-    padding: 12,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    gap: 14,
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  thumb: {
-    width: 104,
-    height: 104,
+  photo: {
+    width: 72,
+    height: 72,
     borderRadius: Radius.md,
   },
-  lines: {
+  details: {
     flex: 1,
-    justifyContent: 'space-between',
-    paddingVertical: 2,
+    gap: Spacing.sm,
   },
-  lineShort: {
-    width: '42%',
-    height: 11,
-    borderRadius: Radius.pill,
+  title: {
+    width: '100%',
+    height: Spacing.md,
+    borderRadius: Radius.xs,
   },
-  lineLong: {
-    width: '86%',
-    height: 16,
-    borderRadius: Radius.sm,
+  price: {
+    width: '65%',
+    height: Spacing.md,
+    borderRadius: Radius.xs,
   },
-  lineMedium: {
-    width: '68%',
-    height: 12,
-    borderRadius: Radius.sm,
-  },
-  bottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  priceBlock: {
-    width: 84,
-    height: 18,
-    borderRadius: Radius.sm,
-  },
-  circleBlock: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.pill,
+  button: {
+    width: Spacing.xl,
+    height: Spacing.xl,
+    borderRadius: Radius.full,
   },
 });

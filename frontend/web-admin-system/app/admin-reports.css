@@ -1,0 +1,331 @@
+/* === Modern SaaS Analytics Layout (Clean Bento Grid, Zero AI Clutter) === */
+.sys-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: #101828;
+  background: #f8f9fb;
+  padding: 4px 0 24px;
+}
+
+.sys-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sys-topbar-title h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #101828;
+  letter-spacing: -0.025em;
+}
+
+.sys-topbar-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  font-size: 13px;
+  color: #667085;
+}
+
+.sys-snapshot-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5b5ce6;
+  background: #f0f1fe;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.sys-snapshot-tag.fresh {
+  color: #059669;
+  background: #ecfdf5;
+}
+
+.sys-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sys-select {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #d0d5dd;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  color: #344054;
+}
+
+.sys-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #d0d5dd;
+  background: #ffffff;
+  color: #344054;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sys-btn:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #98a2b3;
+}
+
+.sys-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sys-btn-primary {
+  background: #5b5ce6;
+  border-color: #5b5ce6;
+  color: #ffffff;
+}
+
+.sys-btn-primary:hover:not(:disabled) {
+  background: #4b4cd4;
+  border-color: #4b4cd4;
+}
+
+/* Segmented Tabs */
+.sys-tabs-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sys-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #eef0f5;
+}
+
+.sys-tab {
+  border: 0;
+  background: transparent;
+  padding: 7px 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #667085;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sys-tab.active {
+  background: #ffffff;
+  color: #101828;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+
+/* Bento Grid */
+.bento-grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.col-8 { grid-column: span 8; }
+.col-6 { grid-column: span 6; }
+.col-4 { grid-column: span 4; }
+.col-12 { grid-column: span 12; }
+
+.bento-card {
+  background: #ffffff;
+  border: 1px solid #eaecf0;
+  border-radius: 14px;
+  padding: 20px 22px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bento-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bento-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #101828;
+}
+
+.bento-card-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #667085;
+}
+
+/* Integrated Metric Footer inside Chart Card (RevenuePulse style) */
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #f2f4f7;
+}
+
+.metric-item small {
+  display: block;
+  font-size: 11.5px;
+  color: #667085;
+  margin-bottom: 3px;
+}
+
+.metric-item strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: #101828;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-item strong.accent {
+  color: #5b5ce6;
+}
+
+/* Ranked Progress List (RevenuePulse right panel style) */
+.rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.rank-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rank-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+  gap: 8px;
+}
+
+.rank-row-top strong {
+  color: #344054;
+  font-weight: 600;
+}
+
+.rank-row-top span {
+  color: #101828;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+
+.rank-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #f2f4f7;
+  overflow: hidden;
+}
+
+.rank-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* Clean Table */
+.sys-search {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  font-size: 13px;
+  min-width: 240px;
+}
+
+.sys-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.sys-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sys-table th {
+  text-align: left;
+  padding: 10px 12px;
+  color: #667085;
+  font-weight: 600;
+  font-size: 12px;
+  border-bottom: 1px solid #eaecf0;
+  background: #f9fafb;
+}
+
+.sys-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #f2f4f7;
+  color: #344054;
+  font-variant-numeric: tabular-nums;
+}
+
+.sys-table tbody tr:hover {
+  background: #f9fafb;
+}
+
+.sys-table .num {
+  text-align: right;
+}
+
+.sys-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sys-badge.ok { background: #ecfdf5; color: #059669; }
+.sys-badge.warn { background: #fffbeb; color: #d97706; }
+.sys-badge.muted { background: #f2f4f7; color: #667085; }
+
+.sys-error {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 13px;
+}
+
+@media (max-width: 1024px) {
+  .col-8, .col-6, .col-4 { grid-column: span 12; }
+  .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

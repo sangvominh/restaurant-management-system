@@ -14,15 +14,50 @@ export function lotDates(manufactured: unknown, expiry: unknown) {
   return { manufacturedAt, expiryDate };
 }
 export async function lotStocks(tx: Prisma.TransactionClient, productId: string) {
-  const lots = await tx.productLot.findMany({ where: { productId }, include: { ledger: true, dispatchAllocations: { where: { dispatchLine: { dispatch: { status: 'PENDING' } } } }, adjustments: { where: { status: 'PENDING' } }, disposals: { include: { createdBy: { select: { name: true } } }, orderBy: { postedAt: 'desc' } } }, orderBy: [{ expiryDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] });
-  return lots.map(({ ledger, dispatchAllocations, adjustments, ...lot }) => {
+  const map = await lotStocksBatch(tx, [productId]);
+  return map.get(productId) ?? [];
+}
+
+export async function lotStocksBatch(tx: Prisma.TransactionClient, productIds: string[]) {
+  const lots = productIds.length === 0
+    ? []
+    : await tx.productLot.findMany({
+        where: { productId: { in: productIds } },
+        include: {
+          ledger: true,
+          dispatchAllocations: { where: { dispatchLine: { dispatch: { status: 'PENDING' } } } },
+          adjustments: { where: { status: 'PENDING' } },
+          disposals: { include: { createdBy: { select: { name: true } } }, orderBy: { postedAt: 'desc' } },
+        },
+        orderBy: [{ expiryDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      });
+  const mapped = lots.map(({ ledger, dispatchAllocations, adjustments, ...lot }) => {
     const sum = (location: string) => Prisma.Decimal.sum(0, ...ledger.filter(m => m.location === location).map(m => m.quantity));
     const warehouse = sum('WAREHOUSE'), store = sum('STORE');
     const warehouseHeld = Prisma.Decimal.sum(0, ...dispatchAllocations.map(a => a.quantity));
     const storeHeld = Prisma.Decimal.sum(0, ...adjustments.map(a => a.quantity));
     const days = daysRemaining(lot.expiryDate.toISOString().slice(0, 10))!;
-    return { ...lot, seenInStore: ledger.some(m => m.location === 'STORE'), warehouse, store, warehouseHeld, storeHeld, daysRemaining: days, expired: days < 0, soon: days >= 0 && days <= 7, warehouseAvailable: days < 0 ? new Prisma.Decimal(0) : Prisma.Decimal.max(0, warehouse.minus(warehouseHeld)), storeAvailable: days < 0 ? new Prisma.Decimal(0) : Prisma.Decimal.max(0, store.minus(storeHeld)) };
+    return {
+      ...lot,
+      seenInStore: ledger.some(m => m.location === 'STORE'),
+      warehouse,
+      store,
+      warehouseHeld,
+      storeHeld,
+      daysRemaining: days,
+      expired: days < 0,
+      soon: days >= 0 && days <= 7,
+      warehouseAvailable: days < 0 ? new Prisma.Decimal(0) : Prisma.Decimal.max(0, warehouse.minus(warehouseHeld)),
+      storeAvailable: days < 0 ? new Prisma.Decimal(0) : Prisma.Decimal.max(0, store.minus(storeHeld)),
+    };
   });
+  const grouped = new Map<string, typeof mapped>();
+  for (const item of mapped) {
+    const list = grouped.get(item.productId);
+    if (list) list.push(item);
+    else grouped.set(item.productId, [item]);
+  }
+  return grouped;
 }
 export function takeLots<T extends { id: string }>(lots: T[], quantity: Prisma.Decimal, available: (lot: T) => Prisma.Decimal) {
   let left = quantity;

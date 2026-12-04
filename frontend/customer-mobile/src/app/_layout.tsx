@@ -1,18 +1,15 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
-import { Colors, MaxContentWidth } from '@/constants/theme';
+import { Colors, MaxContentWidth, SheetCornerRadius } from '@/constants/theme';
 import { CartProvider } from '@/context/cart-context';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
-  const themeColors = Colors[isDark ? 'dark' : 'light'];
+  const themeColors = Colors.light;
 
   useEffect(() => {
     void SplashScreen.hideAsync();
@@ -24,15 +21,21 @@ export default function RootLayout() {
       <Stack.Screen
         name="product/[id]"
         options={{
-          presentation: 'card',
-          animation: 'slide_from_right',
+          presentation: Platform.OS === 'web' ? 'card' : 'formSheet',
+          animation: 'slide_from_bottom',
+          sheetAllowedDetents: [0.94],
+          sheetCornerRadius: SheetCornerRadius,
+          contentStyle: { backgroundColor: themeColors.surface },
         }}
       />
       <Stack.Screen
         name="cart"
         options={{
-          presentation: 'card',
+          presentation: Platform.OS === 'web' ? 'card' : 'formSheet',
           animation: 'slide_from_bottom',
+          sheetAllowedDetents: [0.94],
+          sheetCornerRadius: SheetCornerRadius,
+          contentStyle: { backgroundColor: themeColors.surface },
         }}
       />
       <Stack.Screen
@@ -46,13 +49,13 @@ export default function RootLayout() {
   );
 
   return (
-    <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={DefaultTheme}>
       <CartProvider>
         {Platform.OS === 'web' ? (
           <View
             style={[
               styles.webBackdrop,
-              { backgroundColor: isDark ? '#080C0A' : '#DFE7E2' },
+              { backgroundColor: themeColors.backgroundElement },
             ]}>
             <View
               style={[

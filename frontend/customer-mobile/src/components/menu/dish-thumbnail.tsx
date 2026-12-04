@@ -1,52 +1,24 @@
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Radius } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { AirbnbColors, Overlay, Radius, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
-/**
- * Ảnh ẩm thực chất lượng cao dùng làm minh họa mặc định theo từ khóa món / nhóm món
- * khi dữ liệu trong DB chưa được Quản lý nhà hàng cập nhật `imageUrl`.
- */
-const CURATED_FOOD_PHOTOS: { keywords: string[]; url: string }[] = [
-  {
-    keywords: ['sườn', 'ribs', 'má heo', 'heo'],
-    url: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['bò', 'brisket', 'steak', 'thăn'],
-    url: 'https://images.unsplash.com/photo-1558030006-450675393462?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['xúc xích', 'sausage', 'lạp xưởng'],
-    url: 'https://images.unsplash.com/photo-1595475207225-428b62bda831?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['gà', 'chicken', 'cánh'],
-    url: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['coca', 'coke', 'pepsi', 'nước', 'trà', 'đồ uống', 'bia', 'lon', 'chai'],
-    url: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80',
-  },
-  {
-    keywords: ['khoai', 'salad', 'bánh mì', 'bắp', 'kèm'],
-    url: 'https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=600&q=80',
-  },
+const fallbackPhotos = [
+  { pattern: /sườn|ribs|heo/, source: require('../../../assets/images/bbq/ribs.jpg') },
+  { pattern: /hun khói|brisket/, source: require('../../../assets/images/bbq/brisket.jpg') },
+  { pattern: /bò|beef|steak/, source: require('../../../assets/images/bbq/beef.jpg') },
+  { pattern: /xúc xích|sausage/, source: require('../../../assets/images/bbq/sausage.jpg') },
+  { pattern: /pudding|tráng miệng/, source: require('../../../assets/images/bbq/dessert.jpg') },
+  { pattern: /trà|nước|đồ uống/, source: require('../../../assets/images/bbq/tea.jpg') },
 ];
 
-const DEFAULT_CULINARY_PHOTO =
-  'https://images.unsplash.com/photo-1529193591184-b1d58069ecdd?auto=format&fit=crop&w=600&q=80';
-
-function pickFallbackPhoto(name: string, categoryName?: string): string {
-  const haystack = `${name} ${categoryName ?? ''}`.toLocaleLowerCase('vi');
-  for (const entry of CURATED_FOOD_PHOTOS) {
-    if (entry.keywords.some(kw => haystack.includes(kw))) {
-      return entry.url;
-    }
-  }
-  return DEFAULT_CULINARY_PHOTO;
+function pickFallbackPhoto(name: string, categoryName?: string) {
+  const text = (name + ' ' + (categoryName ?? '')).toLocaleLowerCase('vi');
+  return fallbackPhotos.find(({ pattern }) => pattern.test(text))?.source
+    ?? require('../../../assets/images/bbq/bbq-feast.jpg');
 }
 
 export interface DishThumbnailProps {
@@ -65,27 +37,27 @@ export function DishThumbnail({
   categoryName,
   imageUrl,
   inStock = true,
-  size = 104,
+  size = 88,
   variant = 'square',
   style,
 }: DishThumbnailProps) {
-  const scheme = useColorScheme();
+  const theme = useTheme();
   const [failedPrimaryUrl, setFailedPrimaryUrl] = useState<string | null>(null);
   const [fallbackFailed, setFallbackFailed] = useState(false);
 
   const primaryUrl = imageUrl && failedPrimaryUrl !== imageUrl ? imageUrl : null;
   const fallbackUrl = pickFallbackPhoto(name, categoryName);
-  const resolvedUri = primaryUrl ?? (!fallbackFailed ? fallbackUrl : null);
+  const imageSource = (primaryUrl ? { uri: primaryUrl } : null) ?? (!fallbackFailed ? fallbackUrl : null);
 
   const dimensionsStyle: ViewStyle =
     variant === 'hero'
-      ? { width: '100%', height: 230, borderRadius: Radius.lg }
+      ? { width: '100%', height: 210, borderRadius: Radius.md }
       : variant === 'cardTop'
-        ? { width: '100%', height: 132, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg }
+        ? { width: '100%', aspectRatio: 4 / 3, borderTopLeftRadius: Radius.md, borderTopRightRadius: Radius.md }
         : { width: size, height: size, borderRadius: Radius.md };
 
-  const placeholderBg = scheme === 'dark' ? '#1E3127' : '#E3EFE7';
-  const placeholderText = scheme === 'dark' ? '#8BD0A9' : '#23533B';
+  const placeholderBg = theme.backgroundElement;
+  const placeholderText = theme.textMuted;
 
   return (
     <View
@@ -96,12 +68,12 @@ export function DishThumbnail({
         !inStock && styles.dimmed,
         style,
       ]}>
-      {resolvedUri ? (
+      {imageSource ? (
         <Image
-          source={{ uri: resolvedUri }}
+          source={imageSource}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          transition={220}
+          transition={200}
           onError={() => {
             if (primaryUrl) {
               setFailedPrimaryUrl(primaryUrl);
@@ -113,14 +85,18 @@ export function DishThumbnail({
         />
       ) : (
         <View style={styles.offlineFallback}>
-          <Text style={styles.offlineEmoji}>🍖</Text>
+          <SymbolView
+            name={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }}
+            size={variant === 'hero' ? 32 : 22}
+            tintColor={placeholderText}
+          />
           <Text numberOfLines={1} style={[styles.offlineCaption, { color: placeholderText }]}>
-            {categoryName || 'Món ngon'}
+            {categoryName?.replace(/^\[BBQ mẫu\]\s*/i, '') || 'Món ăn'}
           </Text>
         </View>
       )}
 
-      <View style={styles.innerBorder} pointerEvents="none" />
+      {variant === 'square' ? <View style={styles.innerBorder} pointerEvents="none" /> : null}
 
       {!inStock ? (
         <View style={styles.soldOutOverlay}>
@@ -149,22 +125,18 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.05)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Overlay.photoBorder,
     borderRadius: Radius.md,
   },
   offlineFallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    padding: 8,
-  },
-  offlineEmoji: {
-    fontSize: 28,
+    gap: Spacing.xs,
+    padding: Spacing.sm,
   },
   offlineCaption: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...Typography.badge,
   },
   soldOutOverlay: {
     position: 'absolute',
@@ -172,21 +144,19 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(15, 22, 18, 0.52)',
+    backgroundColor: Overlay.photoUnavailable,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 6,
+    padding: Spacing.xs,
   },
   soldOutPill: {
-    backgroundColor: 'rgba(20, 29, 24, 0.92)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.pill,
+    backgroundColor: Overlay.photoBadge,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radius.full,
   },
   soldOutText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    ...Typography.badge,
+    color: AirbnbColors.onPrimary,
   },
 });

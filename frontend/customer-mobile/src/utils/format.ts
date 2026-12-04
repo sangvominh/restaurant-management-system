@@ -2,6 +2,16 @@ export const MAX_CART_LINES = 50;
 export const MAX_ITEM_NOTE_LENGTH = 300;
 export const MAX_ORDER_NOTE_LENGTH = 500;
 
+/**
+ * Loại bỏ tiền tố dữ liệu mẫu `[BBQ mẫu]` khỏi tên danh mục, tên bàn hoặc khu vực.
+ */
+export function cleanDisplayLabel(value: string | null | undefined): string {
+  if (!value) {
+    return '';
+  }
+  return value.replace(/^\[BBQ mẫu\]\s*/i, '').trim();
+}
+
 const WEIGHT_OR_VOLUME_SYMBOLS = new Set(['kg', 'kilogam', 'kilôgam', 'l', 'lit', 'lít']);
 
 /**

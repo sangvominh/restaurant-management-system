@@ -1,0 +1,763 @@
+/* ============================================================================
+ * SALES ANALYTICS & DIRECTOR REPORTS (sales-analytics.css)
+ * Apple HIG refactor — every colour, size, radius and space comes from the
+ * :root tokens in restaurant.css (apple.design.md). No hardcoded hex values.
+ * Layout: left = charts, right = matrix table. No horizontal page scroll.
+ * Glass is reserved for the sticky period filter bar; everything else is a
+ * solid neutral surface with a 1px hairline border and no shadow.
+ * ============================================================================ */
+
+.director-analytics {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Header card + actions ------------------------------------------------ */
+.director-analytics .analytics-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.director-analytics .analytics-topbar-card {
+  padding: var(--space-lg);
+}
+
+.analytics-topbar h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--type-tagline-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-tagline-lh);
+  letter-spacing: var(--type-tagline-ls);
+  color: var(--color-ink);
+}
+
+.analytics-topbar p {
+  margin: var(--space-xxs) 0 0;
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-ls);
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-export-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+/* Colour/shape of these buttons comes from restaurant.css (.btn-refresh = primary
+   pill, .btn-excel / .btn-print-pdf = pearl pill). Only sizing lives here. */
+.btn-refresh,
+.btn-excel,
+.btn-print-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-md);
+  font-size: var(--type-button-utility-size);
+  line-height: var(--type-button-utility-lh);
+  letter-spacing: var(--type-button-utility-ls);
+}
+
+.btn-refresh:disabled,
+.btn-excel:disabled,
+.btn-print-pdf:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.btn-refresh svg,
+.btn-excel svg,
+.btn-print-pdf svg,
+.analytics-snapshot-pill svg {
+  flex-shrink: 0;
+}
+
+/* Snapshot status: soft-tinted pills */
+.analytics-snapshot-row {
+  margin-top: var(--space-xs);
+}
+
+.analytics-snapshot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--type-fine-print-ls);
+  line-height: 1.3;
+  border: 0;
+}
+
+.analytics-snapshot-pill.cached {
+  background: var(--status-info-bg, rgba(0, 102, 204, 0.1));
+  color: var(--color-primary);
+}
+
+.analytics-snapshot-pill.fresh {
+  background: var(--status-paid-bg, rgba(52, 199, 89, 0.14));
+  color: var(--status-paid-fg, var(--color-ink));
+}
+
+.analytics-error {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--status-cancel-bg, rgba(255, 59, 48, 0.12));
+  color: var(--status-cancel-fg, var(--color-ink));
+  font-size: var(--type-caption-size);
+}
+
+/* ---- Report mode tabs: solid segmented control ---------------------------- */
+.director-analytics .director-mode-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs);
+  background: var(--color-canvas-parchment);
+  border: var(--border-hairline-soft);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-none);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.director-analytics .director-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  white-space: nowrap;
+}
+
+.director-mode-tab strong {
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+
+.director-analytics .director-mode-tab.active {
+  color: var(--color-primary) !important;
+}
+
+/* ---- Sticky period filter bar: the ONLY Liquid Glass surface -------------- */
+.director-analytics .analytics-filter-bar {
+  position: sticky;
+  top: var(--analytics-sticky-top, 72px);
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-canvas-frosted) !important;
+  backdrop-filter: var(--backdrop-frosted);
+  -webkit-backdrop-filter: var(--backdrop-frosted);
+  border: var(--border-hairline-soft) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+}
+
+.analytics-filter-bar label {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs);
+  min-width: 120px;
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--type-fine-print-ls);
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-filter-bar label.search-field {
+  flex: 1 1 200px;
+  min-width: 170px;
+}
+
+.analytics-filter-bar select,
+.analytics-filter-bar input {
+  height: 36px;
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-ls);
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  border: var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.analytics-filter-bar input[type='search'] {
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-md);
+}
+
+.analytics-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  padding: var(--space-xxs);
+  height: 36px;
+  background: var(--color-canvas-parchment);
+  border: var(--border-hairline-soft);
+  border-radius: var(--radius-sm);
+}
+
+.analytics-segmented button {
+  border: 0;
+  background: transparent;
+  padding: var(--space-xxs) var(--space-sm);
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-ink-muted-48);
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+
+.analytics-segmented button.active {
+  background: var(--color-canvas);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: none;
+  outline: 1px solid var(--color-hairline);
+}
+
+/* ---- KPI metric strip: solid card, hairline dividers ---------------------- */
+.director-analytics .analytics-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+}
+
+.analytics-metric-strip > div {
+  padding: var(--space-lg);
+  border-right: 1px solid var(--color-divider-soft);
+  min-width: 0;
+}
+
+.analytics-metric-strip > div:last-child {
+  border-right: 0;
+}
+
+.analytics-metric-strip small {
+  display: block;
+  margin: 0 0 var(--space-xs);
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--type-fine-print-ls);
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-metric-strip strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--type-lead-airy-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-tagline-lh);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Single accent: revenue = Action Blue; profit sign = soft semantic text */
+.analytics-metric-strip strong.accent { color: var(--color-primary); }
+.analytics-metric-strip strong.pos { color: var(--status-paid-fg, var(--color-ink)); }
+.analytics-metric-strip strong.neg { color: var(--status-cancel-fg, var(--color-ink)); }
+
+.analytics-metric-strip span {
+  display: block;
+  margin-top: var(--space-xs);
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-ls);
+  line-height: 1.4;
+  color: var(--color-ink-muted-48);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Legacy KPI card variant (kept for any remaining markup): solid, no accent bars */
+.analytics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.analytics-kpi-card {
+  min-width: 0;
+  padding: var(--space-lg);
+  background: var(--color-canvas);
+  border: var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-none);
+}
+
+.analytics-kpi-card small {
+  display: block;
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-kpi-card strong {
+  display: block;
+  margin: var(--space-xs) 0;
+  font-size: var(--type-lead-airy-size);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.analytics-kpi-card strong.val-revenue { color: var(--color-primary); }
+.analytics-kpi-card strong.val-expense { color: var(--status-cancel-fg, var(--color-ink)); }
+.analytics-kpi-card strong.val-profit-pos { color: var(--status-paid-fg, var(--color-ink)); }
+.analytics-kpi-card strong.val-profit-neg { color: var(--status-open-fg, var(--color-ink)); }
+
+.analytics-kpi-card span {
+  display: block;
+  font-size: var(--type-fine-print-size);
+  color: var(--color-ink-muted-48);
+}
+
+/* ---- Strict 2-column split: charts | matrix table ------------------------- */
+.analytics-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr);
+  gap: var(--space-lg);
+  align-items: start;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.director-analytics .analytics-left-pane,
+.director-analytics .analytics-right-pane {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding: var(--space-lg);
+  background: var(--color-canvas);
+  border: var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-none);
+}
+
+.analytics-right-pane > h3 {
+  margin: 0 0 var(--space-md);
+}
+
+.analytics-right-pane details {
+  margin-top: var(--space-lg);
+  font-size: var(--type-caption-size);
+}
+
+.analytics-right-pane summary {
+  cursor: pointer;
+  margin-bottom: var(--space-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+}
+
+/* ---- Chart cards (solid surfaces) ----------------------------------------- */
+.analytics-chart-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.analytics-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-lg);
+}
+
+.director-analytics .analytics-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  /* nested inside the pane: no second frame */
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0;
+}
+
+.analytics-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.analytics-chart-header h3,
+.analytics-table-header h3,
+.analytics-right-pane > h3 {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--type-body-size);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--type-body-strong-lh);
+  letter-spacing: var(--type-body-ls);
+  color: var(--color-ink);
+}
+
+.analytics-chart-header p,
+.analytics-table-header p {
+  margin: var(--space-xxs) 0 0;
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-ls);
+  line-height: 1.4;
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--type-fine-print-size);
+  color: var(--color-ink-muted-80);
+}
+
+.analytics-legend.wrap {
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.analytics-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+}
+
+.analytics-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-xs);
+  display: inline-block;
+}
+
+.analytics-tooltip-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-canvas-parchment);
+  border: var(--border-hairline-soft);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-fine-print-size);
+  color: var(--color-ink-muted-80);
+  font-variant-numeric: tabular-nums;
+}
+
+.txt-rev { color: var(--color-primary); font-weight: var(--font-weight-semibold); }
+.txt-exp { color: var(--status-cancel-fg, var(--color-ink)); font-weight: var(--font-weight-semibold); }
+.txt-profit-pos { color: var(--status-paid-fg, var(--color-ink)); font-weight: var(--font-weight-semibold); }
+.txt-profit-neg { color: var(--status-open-fg, var(--color-ink)); font-weight: var(--font-weight-semibold); }
+
+.analytics-svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.analytics-svg-group {
+  cursor: pointer;
+}
+
+/* ---- Recharts: axis text, legend, tooltip (tabular numbers, muted) -------- */
+.analytics-chart-card .recharts-text,
+.analytics-chart-card .recharts-cartesian-axis-tick-value,
+.analytics-chart-card .recharts-legend-item-text,
+.analytics-chart-card .recharts-tooltip-wrapper {
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--type-caption-ls);
+}
+
+.analytics-chart-card .recharts-legend-item-text {
+  color: var(--color-ink-muted-80) !important;
+}
+
+.analytics-chart-card .recharts-cartesian-grid line {
+  stroke: var(--color-divider-soft);
+}
+
+.analytics-chart-card .recharts-tooltip-wrapper {
+  outline: none;
+}
+
+.analytics-chart-card .recharts-sector,
+.analytics-chart-card .recharts-rectangle {
+  outline: none;
+}
+
+/* ---- Donut list (legacy markup) ------------------------------------------- */
+.analytics-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  padding: var(--space-xs) 0;
+}
+
+.analytics-donut-svg {
+  width: 170px;
+  height: 170px;
+  flex-shrink: 0;
+}
+
+.analytics-donut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.analytics-donut-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--type-caption-size);
+}
+
+.analytics-donut-list li i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.analytics-donut-list li div {
+  flex: 1;
+  min-width: 0;
+}
+
+.analytics-donut-list li strong {
+  display: block;
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.analytics-donut-list li small {
+  margin: 0;
+  font-size: var(--type-fine-print-size);
+  color: var(--color-ink-muted-48);
+}
+
+.analytics-donut-list li span {
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+/* ---- Matrix data table: solid, hairline, tabular numerals ------------------ */
+.analytics-table-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.analytics-table-badge {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-canvas-parchment);
+  color: var(--color-ink-muted-80);
+  font-size: var(--type-fine-print-size);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.analytics-matrix-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  background: var(--color-canvas);
+  border: var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.analytics-matrix-table {
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--type-fine-print-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* min-width/padding must beat restaurant.css `td{min-width:105px}` */
+.analytics-matrix-table th,
+.analytics-matrix-table td {
+  min-width: 0 !important;
+  padding: var(--space-sm) var(--space-xs) !important;
+  border-bottom: 1px solid var(--color-divider-soft);
+  vertical-align: middle;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-matrix-table tbody th {
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+  background: transparent;
+}
+
+.analytics-matrix-table thead th {
+  background: var(--color-canvas-parchment);
+  color: var(--color-ink-muted-48);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-ls);
+  border-bottom: var(--border-hairline);
+  white-space: nowrap;
+}
+
+.analytics-matrix-table tbody tr:hover {
+  background: var(--color-surface-pearl);
+}
+
+.analytics-matrix-table tbody tr:last-child td,
+.analytics-matrix-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.analytics-matrix-table th.col-entity,
+.analytics-matrix-table td.col-entity {
+  width: 28%;
+  text-align: left;
+}
+
+.analytics-matrix-table th.col-orders,
+.analytics-matrix-table td.col-orders {
+  width: 9%;
+  text-align: right;
+}
+
+.analytics-matrix-table th.col-num,
+.analytics-matrix-table td.col-num,
+.analytics-matrix-table th.col-total,
+.analytics-matrix-table td.col-total {
+  text-align: right;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-matrix-table th.col-total,
+.analytics-matrix-table td.col-total {
+  width: 16%;
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-surface-pearl);
+}
+
+.analytics-matrix-table thead th.col-total {
+  background: var(--color-canvas-parchment);
+}
+
+/* Dense mode: 12 monthly columns fit without horizontal scroll */
+.analytics-matrix-table.dense-12 {
+  font-size: var(--type-micro-legal-size);
+}
+
+.analytics-matrix-table.dense-12 th,
+.analytics-matrix-table.dense-12 td {
+  padding: var(--space-xs) var(--space-xxs) !important;
+}
+
+.analytics-matrix-table.dense-12 th.col-entity,
+.analytics-matrix-table.dense-12 td.col-entity { width: 21%; }
+.analytics-matrix-table.dense-12 th.col-orders,
+.analytics-matrix-table.dense-12 td.col-orders { width: 6.5%; }
+.analytics-matrix-table.dense-12 th.col-total,
+.analytics-matrix-table.dense-12 td.col-total { width: 11.5%; }
+
+.entity-primary {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.entity-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--type-micro-legal-size);
+  color: var(--color-ink-muted-48);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Grand total row: bold, parchment fill, hairline rule on top */
+.analytics-matrix-table tfoot tr.grand-total-row td {
+  font-weight: var(--font-weight-semibold) !important;
+  background: var(--color-canvas-parchment) !important;
+  color: var(--color-ink) !important;
+  border-top: var(--border-hairline);
+  border-bottom: 0;
+}
+
+.analytics-table-note {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--type-fine-print-size);
+  color: var(--color-ink-muted-48);
+}
+
+/* ---- Responsive ----------------------------------------------------------- */
+@media (max-width: 1180px) {
+  .analytics-split-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1024px) {
+  .analytics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .director-analytics .analytics-metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analytics-metric-strip > div {
+    border-bottom: 1px solid var(--color-divider-soft);
+  }
+}
+
+@media (max-width: 640px) {
+  .analytics-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .director-analytics .analytics-filter-bar {
+    position: static;
+  }
+}

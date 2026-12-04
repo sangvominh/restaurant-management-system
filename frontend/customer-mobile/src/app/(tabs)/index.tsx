@@ -1,8 +1,9 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,20 +15,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FloatingCartBar } from '@/components/cart/floating-cart-bar';
-import { DishThumbnail } from '@/components/menu/dish-thumbnail';
 import { MenuSkeleton } from '@/components/menu/menu-skeleton';
 import { ProductCard } from '@/components/menu/product-card';
-import { QuantityStepper } from '@/components/menu/quantity-stepper';
 import { TableSelectorModal } from '@/components/menu/table-selector-modal';
 import { PREVIEW_CATEGORIES, PREVIEW_PRODUCTS } from '@/constants/preview-menu';
-import { BottomTabInset, Radius, Shadows, Spacing } from '@/constants/theme';
+import { ControlSize, Radius, Shadows, Spacing, TabBar, Typography } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, isPreviewFallbackEnabled } from '@/services/api-client';
 import { getMenuCategories, getMenuProducts, lookupDiningTable } from '@/services/menu-api';
 import type { MenuCategory, MenuProduct } from '@/types/menu';
-import { formatVnd, isLowStock, isWeightOrVolumeUnit, parseDecimal } from '@/utils/format';
+import { cleanDisplayLabel, parseDecimal } from '@/utils/format';
 import { matchesVietnameseSearch } from '@/utils/search';
 
 type SortOption = 'default' | 'price_asc' | 'price_desc';
@@ -39,16 +38,15 @@ function cleanCategoryLabel(name: string): string {
 }
 
 const SORT_LABELS: Record<SortOption, string> = {
-  default: 'Sắp xếp: Đề xuất',
-  price_asc: 'Giá: Thấp → Cao',
-  price_desc: 'Giá: Cao → Thấp',
+  default: 'Mặc định',
+  price_asc: 'Giá ↑',
+  price_desc: 'Giá ↓',
 };
 
 export default function HomeScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ table?: string }>();
   const {
-    lineCount,
     selectedTable,
     getItemQuantity,
     addItem,
@@ -163,7 +161,9 @@ export default function HomeScreen() {
     lookupDiningTable(tableParam, controller.signal)
       .then(verifiedTable => {
         setSelectedTable(verifiedTable);
-        setToast(`Đã nhận diện Bàn ${verifiedTable.name} (${verifiedTable.area})`);
+        setToast(
+          `Đã chọn Bàn ${verifiedTable.name}${verifiedTable.area ? ` (${verifiedTable.area})` : ''}`,
+        );
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -203,7 +203,7 @@ export default function HomeScreen() {
       if (liveProducts.length > 0) {
         syncWithMenuProducts(liveProducts);
       }
-      setToast('Đã cập nhật thực đơn & tồn kho mới nhất');
+      setToast('Đã cập nhật thực đơn mới nhất');
     } catch (error) {
       if (isPreviewFallbackEnabled()) {
         setCategories(PREVIEW_CATEGORIES);
@@ -263,13 +263,6 @@ export default function HomeScreen() {
     );
   }, []);
 
-  const resetAllFilters = useCallback(() => {
-    setSearchQuery('');
-    setSelectedCategoryId('');
-    setOnlyInStock(false);
-    setSortOption('default');
-  }, []);
-
   const filteredProducts = useMemo(() => {
     const matched = allProducts.filter(product => {
       if (selectedCategoryId && product.category.id !== selectedCategoryId) {
@@ -308,449 +301,359 @@ export default function HomeScreen() {
     });
   }, [allProducts, onlyInStock, searchQuery, selectedCategoryId, sortOption]);
 
-  const featuredProducts = useMemo(
-    () => allProducts.filter(p => p.inStock && parseDecimal(p.available) > 0).slice(0, 4),
-    [allProducts],
-  );
-
-  const hasActiveFilter =
-    Boolean(selectedCategoryId) ||
-    Boolean(searchQuery.trim()) ||
-    onlyInStock ||
-    sortOption !== 'default';
-
-  const showFeaturedSection =
-    !initialLoading &&
-    !selectedCategoryId &&
-    !searchQuery.trim() &&
-    featuredProducts.length > 0;
-
-  const listBottomPadding =
-    (Platform.OS === 'web' ? 32 : BottomTabInset + 28) + (lineCount > 0 ? 78 : 0);
+  const sectionHeadingText = selectedCategoryId
+    ? cleanCategoryLabel(
+        categories.find(c => c.id === selectedCategoryId)?.name ?? 'Thực đơn',
+      )
+    : searchQuery.trim()
+      ? `Kết quả (${filteredProducts.length})`
+      : 'Món nổi bật';
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={styles.tabContent}>
         {toast ? (
-          <View style={[styles.toastPill, Shadows.elevated, { backgroundColor: theme.text }]}>
+          <View
+            style={[
+              styles.toastPill,
+              Shadows.raised,
+              {
+                top: Spacing.sm,
+                backgroundColor: theme.text,
+              },
+            ]}>
             <Text style={[styles.toastText, { color: theme.background }]}>{toast}</Text>
           </View>
         ) : null}
 
-        <FlatList
-          data={initialLoading ? [] : filteredProducts}
-          keyExtractor={item => item.id}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: listBottomPadding }}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void handleRefresh()}
-              tintColor={theme.primary}
-            />
-          }
-          ListHeaderComponent={
-            <View style={styles.headerContainer}>
-              {/* Hero Banner Xanh Rêu */}
-              <View style={[styles.heroBanner, { backgroundColor: theme.heroBg }]}>
-                <View
-                  style={[
-                    styles.heroDecorCircleLarge,
-                    { backgroundColor: theme.heroSurface },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.heroDecorCircleSmall,
-                    { backgroundColor: theme.heroSurface },
-                  ]}
-                />
-
-                <View style={styles.heroTopRow}>
-                  <View style={styles.brandBadge}>
-                    <View style={styles.liveDot} />
-                    <Text style={styles.brandEyebrow}>SMOKEHOUSE & GRILL</Text>
-                  </View>
-
-                  <Pressable
-                    onPress={() => setTableModalVisible(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Chọn bàn hoặc mua mang đi"
-                    style={({ pressed }) => [
-                      styles.tablePill,
-                      { opacity: pressed ? 0.85 : 1 },
-                    ]}>
-                    <Text style={styles.tablePillIcon}>
-                      {selectedTable ? '🪑' : '🥡'}
-                    </Text>
-                    <Text style={styles.tablePillText}>
-                      {selectedTable ? `Bàn ${selectedTable.name}` : 'Mang đi'}
-                    </Text>
-                    <Text style={styles.tableChevron}>▾</Text>
-                  </Pressable>
-                </View>
-
-                <Text style={styles.heroTitle}>Thưởng thức món ngon nóng hổi</Text>
-                <Text style={styles.heroSubtitle}>
-                  {selectedTable
-                    ? `Đang đặt món cho Bàn ${selectedTable.name} · ${selectedTable.area}`
-                    : 'Chế biến chuẩn vị trong ngày · Đặt tại bàn hoặc mang đi'}
-                </Text>
-              </View>
-
-              {/* Thanh Tìm Kiếm Nổi (Hỗ trợ gõ không dấu) */}
-              <View style={styles.searchWrapper}>
-                <View
-                  style={[
-                    styles.searchBox,
-                    Shadows.elevated,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: searchQuery ? theme.primary : theme.border,
-                    },
-                  ]}>
-                  <Text style={styles.searchIcon}>🔍</Text>
-                  <TextInput
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    placeholder="Tìm món (gõ có dấu hoặc không dấu)..."
-                    placeholderTextColor={theme.textMuted}
-                    returnKeyType="search"
-                    style={[styles.searchInput, { color: theme.text }]}
-                  />
-                  {searchQuery.length > 0 ? (
-                    <Pressable
-                      onPress={() => setSearchQuery('')}
-                      hitSlop={8}
-                      accessibilityLabel="Xóa từ khóa tìm kiếm"
-                      style={[styles.clearSearchBtn, { backgroundColor: theme.mutedBg }]}>
-                      <Text style={[styles.clearSearchIcon, { color: theme.textSecondary }]}>
-                        ✕
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-
-              {/* Thông báo trạng thái dữ liệu mẫu hoặc lỗi kết nối máy chủ */}
-              {isPreviewMode || loadError ? (
-                <View
-                  style={[
-                    styles.previewNotice,
-                    {
-                      backgroundColor: theme.primarySoft,
-                      borderColor: theme.border,
-                    },
-                  ]}>
-                  <Text style={[styles.previewNoticeText, { color: theme.primary }]}>
-                    {loadError
-                      ? loadError
-                      : 'Đang hiển thị thực đơn mẫu (máy chủ chưa bật)'}
-                  </Text>
-                  <Pressable onPress={() => void handleRefresh()} hitSlop={6}>
-                    <Text style={[styles.retryLink, { color: theme.primary }]}>
-                      Thử lại ↻
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {/* Dải Chip Danh Mục Ngang */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.categoryScroll}>
+        <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
+          <View style={styles.topBar}>
+            <Pressable
+              onPress={() => setTableModalVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Chọn bàn hoặc mua mang đi"
+              style={({ pressed }) => [
+                styles.tablePill,
+                { backgroundColor: theme.primary, opacity: pressed ? 0.8 : 1 },
+              ]}>
+              <Text style={[styles.tablePillText, { color: theme.onPrimary }]}>
+                {selectedTable ? `Tại bàn · ${cleanDisplayLabel(selectedTable.code)} ⌄` : 'Mang đi ⌄'}
+              </Text>
+            </Pressable>
+            <View
+              style={[
+                styles.searchBox,
+                {
+                  backgroundColor: theme.searchBg,
+                  borderColor: searchQuery ? theme.primary : theme.border,
+                },
+              ]}>
+              <SymbolView
+                name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
+                size={20}
+                tintColor={theme.textMuted}
+              />
+              <TextInput
+                value={searchQuery}
+                onChangeText={value => { setSearchQuery(value); setSelectedCategoryId(''); }}
+                placeholder="Tìm nhanh món ăn, đồ uống…"
+                accessibilityLabel="Tìm nhanh món ăn, đồ uống"
+                placeholderTextColor={theme.textMuted}
+                returnKeyType="search"
+                style={[styles.searchInput, { color: theme.text }]}
+              />
+              {searchQuery.length > 0 ? (
                 <Pressable
-                  onPress={() => setSelectedCategoryId('')}
+                  onPress={() => setSearchQuery('')}
+                  hitSlop={8}
+                  accessibilityLabel="Xóa từ khóa tìm kiếm"
+                  style={[
+                    styles.clearSearchBtn,
+                    { backgroundColor: theme.backgroundElement },
+                  ]}>
+                  <SymbolView
+                    name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                    size={11}
+                    tintColor={theme.textSecondary}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+          {/* Thông báo trạng thái dữ liệu mẫu hoặc lỗi kết nối máy chủ */}
+          {isPreviewMode || loadError ? (
+            <View
+              style={[
+                styles.previewNotice,
+                {
+                  backgroundColor: theme.primarySoft,
+                  borderColor: theme.border,
+                },
+              ]}>
+              <Text style={[styles.previewNoticeText, { color: theme.primary }]}>
+                {loadError
+                  ? loadError
+                  : 'Đang hiển thị thực đơn mẫu (máy chủ chưa bật)'}
+              </Text>
+              <Pressable onPress={() => void handleRefresh()} hitSlop={6}>
+                <Text style={[styles.retryLink, { color: theme.primary }]}>
+                  Thử lại
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={[styles.splitMenu, { backgroundColor: theme.surface }]}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={[styles.categoryScroll, { backgroundColor: theme.sidebarBg, borderRightColor: theme.border }]}>
+            <Pressable
+              onPress={() => { setSelectedCategoryId(''); setSearchQuery(''); }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedCategoryId === '' }}
+              style={[
+                styles.categoryChip,
+                selectedCategoryId === ''
+                  ? { backgroundColor: theme.surface, borderLeftColor: theme.primary }
+                  : { borderLeftColor: 'transparent' },
+              ]}>
+              <View style={[styles.categoryIcon, { backgroundColor: theme.primarySoft }]}>
+                <SymbolView name={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }} size={19} tintColor={theme.primary} />
+              </View>
+              <Text
+                style={[
+                  styles.categoryChipText,
+                  {
+                    color:
+                      selectedCategoryId === '' ? theme.ink : theme.muted,
+                  },
+                ]}>
+                Món nổi bật
+              </Text>
+            </Pressable>
+
+            {categories.map(cat => {
+              const active = selectedCategoryId === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => { setSelectedCategoryId(active ? '' : cat.id); setSearchQuery(''); }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   style={[
                     styles.categoryChip,
-                    selectedCategoryId === ''
-                      ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                      : { backgroundColor: theme.surface, borderColor: theme.border },
+                    active
+                      ? { backgroundColor: theme.surface, borderLeftColor: theme.primary }
+                      : { borderLeftColor: 'transparent' },
                   ]}>
                   <Text
                     style={[
                       styles.categoryChipText,
-                      {
-                        color:
-                          selectedCategoryId === '' ? theme.onPrimary : theme.textSecondary,
-                      },
+                      { color: active ? theme.ink : theme.muted },
                     ]}>
-                    Tất cả ({allProducts.length})
+                    {cleanCategoryLabel(cat.name)}
                   </Text>
                 </Pressable>
-
-                {categories.map(cat => {
-                  const active = selectedCategoryId === cat.id;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => setSelectedCategoryId(active ? '' : cat.id)}
-                      style={[
-                        styles.categoryChip,
-                        active
-                          ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                          : { backgroundColor: theme.surface, borderColor: theme.border },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.categoryChipText,
-                          { color: active ? theme.onPrimary : theme.textSecondary },
-                        ]}>
-                        {cleanCategoryLabel(cat.name)} ({cat.productCount})
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Thanh lọc phụ: Chỉ còn hàng & Sắp xếp giá */}
-              <View style={styles.filterToolbar}>
-                <Pressable
-                  onPress={() => setOnlyInStock(prev => !prev)}
-                  style={[
-                    styles.subFilterChip,
-                    {
-                      backgroundColor: onlyInStock ? theme.successBg : theme.surface,
-                      borderColor: onlyInStock ? theme.successText : theme.border,
-                    },
-                  ]}>
-                  <View
-                    style={[
-                      styles.stockFilterDot,
-                      {
-                        backgroundColor: onlyInStock
-                          ? theme.successText
-                          : theme.textMuted,
-                      },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.subFilterText,
-                      {
-                        color: onlyInStock ? theme.successText : theme.textSecondary,
-                      },
-                    ]}>
-                    Còn hàng
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={cycleSortOption}
-                  style={[
-                    styles.subFilterChip,
-                    {
-                      backgroundColor:
-                        sortOption !== 'default' ? theme.primarySoft : theme.surface,
-                      borderColor:
-                        sortOption !== 'default' ? theme.primary : theme.border,
-                    },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.subFilterText,
-                      {
-                        color:
-                          sortOption !== 'default'
-                            ? theme.primary
-                            : theme.textSecondary,
-                      },
-                    ]}>
-                    {SORT_LABELS[sortOption]}
-                  </Text>
-                </Pressable>
-
-                {hasActiveFilter ? (
-                  <Pressable onPress={resetAllFilters} style={styles.resetFilterBtn}>
-                    <Text style={[styles.resetFilterText, { color: theme.dangerText }]}>
-                      Bỏ lọc
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              {/* Carousel Món Ngon Nổi Bật */}
-              {showFeaturedSection ? (
-                <View style={styles.featuredSection}>
+              );
+            })}
+          </ScrollView>
+          <FlatList
+            data={initialLoading ? [] : filteredProducts}
+            keyExtractor={item => item.id}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={styles.screen}
+            contentContainerStyle={styles.menuContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void handleRefresh()}
+                tintColor={theme.primary}
+              />
+            }
+            ListHeaderComponent={
+              <View style={styles.headerContainer}>
+                {/* Tiêu đề danh sách thực đơn kèm lọc nhanh gọn */}
+                {!initialLoading ? (
                   <View style={styles.sectionHeaderRow}>
                     <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                      Gợi ý đặc sắc hôm nay
+                      {sectionHeadingText}
                     </Text>
-                    <Text style={[styles.sectionBadge, { color: theme.primary }]}>
-                      Phục vụ ngay
-                    </Text>
+                    <Text style={[styles.menuCount, { color: theme.textMuted }]}>{filteredProducts.length} món</Text>
                   </View>
+                ) : null}
+                {!initialLoading && !selectedCategoryId && !searchQuery.trim() && (
+                  <View style={styles.featureBanner}>
+                    <Image source={require('../../../assets/images/bbq/bbq-feast.jpg')} style={StyleSheet.absoluteFill} contentFit="cover" />
+                    <View style={styles.bannerCopy}>
+                      <Text style={styles.bannerKicker}>NGON TỪ BẾP LỬA</Text>
+                      <Text style={styles.bannerTitle}>Ăn ngon{'\n'}vui hết nấc!</Text>
+                      <Text style={styles.bannerSubtitle}>Đậm vị nướng, đậm niềm vui.</Text>
+                    </View>
+                  </View>
+                )}
+                {!initialLoading ? (
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={[styles.listTitle, { color: theme.text }]}>
+                      {!selectedCategoryId && !searchQuery.trim() ? 'Món ngon nhà mình' : 'Chọn món bạn thích'}
+                    </Text>
 
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.featuredScroll}>
-                    {featuredProducts.map(item => {
-                      const qty = getItemQuantity(item.id);
-                      const low = isLowStock(item.unit.symbol, item.available);
-                      return (
+                    <View style={styles.inlineFilters}>
+                      <Pressable
+                        onPress={() => setOnlyInStock(prev => !prev)}
+                        hitSlop={6}
+                        style={[
+                          styles.inlineToggle,
+                          {
+                            backgroundColor: onlyInStock
+                              ? theme.primarySoft
+                              : 'transparent',
+                            borderColor: onlyInStock ? theme.primary : theme.border,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.inlineToggleText,
+                            { color: onlyInStock ? theme.primary : theme.textSecondary },
+                          ]}>
+                          Còn hàng
+                        </Text>
+                      </Pressable>
+
+                      {sortOption !== 'default' ? (
                         <Pressable
-                          key={item.id}
-                          onPress={() => handleOpenProduct(item)}
-                          style={({ pressed }) => [
-                            styles.featuredCard,
-                            Shadows.card,
+                          onPress={cycleSortOption}
+                          hitSlop={6}
+                          style={[
+                            styles.inlineToggle,
                             {
-                              backgroundColor: theme.surface,
-                              borderColor: qty > 0 ? theme.primary : theme.border,
-                              opacity: pressed ? 0.94 : 1,
+                              backgroundColor: theme.primarySoft,
+                              borderColor: theme.primary,
                             },
                           ]}>
-                          <View style={styles.featuredImageWrap}>
-                            <DishThumbnail
-                              name={item.name}
-                              categoryName={item.category.name}
-                              imageUrl={item.imageUrl}
-                              inStock={item.inStock}
-                              variant="cardTop"
-                            />
-                            {low ? (
-                              <View
-                                style={[
-                                  styles.featuredTag,
-                                  { backgroundColor: theme.accent },
-                                ]}>
-                                <Text style={styles.featuredTagText}>Sắp hết</Text>
-                              </View>
-                            ) : null}
-                          </View>
-
-                          <View style={styles.featuredBody}>
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.featuredTitle, { color: theme.text }]}>
-                              {item.name}
-                            </Text>
-                            <View style={styles.featuredFooter}>
-                              <View>
-                                <Text
-                                  style={[styles.featuredPrice, { color: theme.primary }]}>
-                                  {formatVnd(item.sellingPrice)}
-                                </Text>
-                                <Text
-                                  style={[styles.featuredUnit, { color: theme.textMuted }]}>
-                                  Tính theo {item.unit.symbol}
-                                </Text>
-                              </View>
-                              <QuantityStepper
-                                quantity={qty}
-                                available={item.available}
-                                unitSymbol={item.unit.symbol}
-                                inStock={item.inStock}
-                                size="compact"
-                                showUnit={isWeightOrVolumeUnit(item.unit.symbol)}
-                                onIncrement={() => handleIncrement(item)}
-                                onDecrement={() => handleDecrement(item)}
-                              />
-                            </View>
-                          </View>
+                          <Text style={[styles.inlineToggleText, { color: theme.primary }]}>
+                            {SORT_LABELS[sortOption]}
+                          </Text>
                         </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
+                      ) : (
+                        <Pressable
+                          onPress={cycleSortOption}
+                          hitSlop={6}
+                          style={[
+                            styles.inlineToggle,
+                            { borderColor: theme.border },
+                          ]}>
+                          <Text
+                            style={[
+                              styles.inlineToggleText,
+                              { color: theme.textSecondary },
+                            ]}>
+                            Giá ↕
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                ) : null}
 
-              {/* Tiêu đề danh sách thực đơn */}
-              {!initialLoading ? (
-                <View style={[styles.sectionHeaderRow, styles.menuListHeading]}>
-                  <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                    {selectedCategoryId
-                      ? cleanCategoryLabel(
-                          categories.find(c => c.id === selectedCategoryId)?.name ??
-                            'Thực đơn',
-                        )
-                      : searchQuery.trim()
-                        ? `Kết quả tìm kiếm (${filteredProducts.length})`
-                        : 'Thực đơn món ăn'}
-                  </Text>
-                  <Text style={[styles.countMeta, { color: theme.textMuted }]}>
-                    {filteredProducts.length} món
-                  </Text>
-                </View>
-              ) : null}
-
-              {initialLoading ? <MenuSkeleton /> : null}
-            </View>
-          }
-          ListEmptyComponent={
-            initialLoading ? undefined : loadError && allProducts.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyEmoji}>🔌</Text>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Chưa kết nối được máy chủ thực đơn
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  {loadError}
-                </Text>
-                <Pressable
-                  onPress={() => void handleRefresh()}
-                  style={[
-                    styles.suggestionChip,
-                    {
-                      backgroundColor: theme.primary,
-                      borderColor: theme.primary,
-                    },
-                  ]}>
-                  <Text style={[styles.suggestionText, { color: theme.onPrimary }]}>
-                    Thử kết nối lại
-                  </Text>
-                </Pressable>
+                {initialLoading ? <MenuSkeleton /> : null}
               </View>
-            ) : (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyEmoji}>🍲</Text>
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Không tìm thấy món phù hợp
-                </Text>
-                <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-                  Thử tìm bằng từ khóa gợi ý bên dưới hoặc bỏ bộ lọc hiện tại:
-                </Text>
-                <View style={styles.suggestionTagsRow}>
-                  {QUICK_SEARCH_TAGS.map(tag => (
-                    <Pressable
-                      key={tag}
-                      onPress={() => {
-                        setSelectedCategoryId('');
-                        setOnlyInStock(false);
-                        setSearchQuery(tag);
-                      }}
-                      style={[
-                        styles.suggestionChip,
-                        {
-                          backgroundColor: theme.surface,
-                          borderColor: theme.border,
-                        },
-                      ]}>
-                      <Text style={[styles.suggestionText, { color: theme.primary }]}>
-                        {tag}
-                      </Text>
-                    </Pressable>
-                  ))}
+            }
+            ListEmptyComponent={
+              initialLoading ? undefined : loadError && allProducts.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <View
+                    style={[
+                      styles.emptyIconCircle,
+                      { backgroundColor: theme.backgroundElement },
+                    ]}>
+                    <SymbolView
+                      name={{ ios: 'wifi.slash', android: 'wifi_off', web: 'wifi_off' }}
+                      size={26}
+                      tintColor={theme.textMuted}
+                    />
+                  </View>
+                  <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                    Chưa kết nối được máy chủ thực đơn
+                  </Text>
+                  <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                    {loadError}
+                  </Text>
+                  <Pressable
+                    onPress={() => void handleRefresh()}
+                    style={[
+                      styles.suggestionChip,
+                      {
+                        backgroundColor: theme.primary,
+                        borderColor: theme.primary,
+                      },
+                    ]}>
+                    <Text style={[styles.suggestionText, { color: theme.onPrimary }]}>
+                      Thử kết nối lại
+                    </Text>
+                  </Pressable>
                 </View>
-              </View>
-            )
-          }
-          ItemSeparatorComponent={() => <View style={styles.cardGap} />}
-          renderItem={({ item }) => (
-            <View style={styles.cardHorizontalPadding}>
+              ) : (
+                <View style={styles.emptyBox}>
+                  <View
+                    style={[
+                      styles.emptyIconCircle,
+                      { backgroundColor: theme.backgroundElement },
+                    ]}>
+                    <SymbolView
+                      name={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }}
+                      size={26}
+                      tintColor={theme.textMuted}
+                    />
+                  </View>
+                  <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                    Không tìm thấy món phù hợp
+                  </Text>
+                  <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                    Thử tìm từ khóa khác hoặc chọn nhanh gợi ý:
+                  </Text>
+                  <View style={styles.suggestionTagsRow}>
+                    {QUICK_SEARCH_TAGS.map(tag => (
+                      <Pressable
+                        key={tag}
+                        onPress={() => {
+                          setSelectedCategoryId('');
+                          setOnlyInStock(false);
+                          setSearchQuery(tag);
+                        }}
+                        style={[
+                          styles.suggestionChip,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                          },
+                        ]}>
+                        <Text style={[styles.suggestionText, { color: theme.primary }]}>
+                          {tag}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )
+            }
+            ItemSeparatorComponent={() => <View style={[styles.rowDivider, { backgroundColor: theme.border }]} />}
+            renderItem={({ item }) => (
               <ProductCard
                 product={item}
                 quantityInCart={getItemQuantity(item.id)}
                 onPress={handleOpenProduct}
-                onIncrement={handleIncrement}
+                onIncrement={product => {
+                  if (getItemQuantity(product.id) > 0) handleIncrement(product);
+                  else handleOpenProduct(product);
+                }}
                 onDecrement={handleDecrement}
               />
-            </View>
-          )}
-        />
+            )}
+          />
+        </View>
 
         <FloatingCartBar onPress={handleOpenCart} />
 
@@ -763,13 +666,13 @@ export default function HomeScreen() {
             setToast(
               table
                 ? `Đã chọn phục vụ tại Bàn ${table.name}`
-                : 'Đã chuyển sang chế độ Đặt mang đi',
+                : 'Đã chuyển sang Đặt mang đi',
             );
           }}
           onClose={() => setTableModalVisible(false)}
         />
-      </SafeAreaView>
-    </View>
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -777,339 +680,181 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  safeArea: {
+  tabContent: {
     flex: 1,
+    paddingBottom: TabBar.space,
   },
   toastPill: {
     position: 'absolute',
-    top: Platform.OS === 'web' ? 14 : 56,
-    left: Spacing.four,
-    right: Spacing.four,
+    left: Spacing.lg,
+    right: Spacing.lg,
     zIndex: 50,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.base,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.full,
     alignItems: 'center',
   },
   toastText: {
-    fontSize: 13,
-    fontWeight: '700',
+    ...Typography.caption,
     textAlign: 'center',
   },
-  headerContainer: {
-    marginBottom: 12,
+  header: {
+    padding: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.sm,
   },
-  heroBanner: {
-    paddingHorizontal: 20,
-    paddingTop: 22,
-    paddingBottom: 42,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  heroDecorCircleLarge: {
-    position: 'absolute',
-    width: 190,
-    height: 190,
-    borderRadius: 999,
-    top: -60,
-    right: -45,
-    opacity: 0.55,
-  },
-  heroDecorCircleSmall: {
-    position: 'absolute',
-    width: 110,
-    height: 110,
-    borderRadius: 999,
-    bottom: -35,
-    left: -25,
-    opacity: 0.4,
-  },
-  heroTopRow: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-    gap: 8,
-  },
-  brandBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.pill,
-  },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 999,
-    backgroundColor: '#5EE290',
-  },
-  brandEyebrow: {
-    color: '#E5F2EA',
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 1,
+    gap: Spacing.sm,
   },
   tablePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-  },
-  tablePillIcon: {
-    fontSize: 13,
+    minHeight: ControlSize.touch,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.full,
   },
   tablePillText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  tableChevron: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: 11,
-  },
-  heroTitle: {
-    color: '#FFFFFF',
-    fontSize: 23,
-    lineHeight: 29,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  heroSubtitle: {
-    color: 'rgba(235, 245, 239, 0.82)',
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  searchWrapper: {
-    paddingHorizontal: Spacing.three,
-    marginTop: -24,
+    ...Typography.caption,
   },
   searchBox: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    gap: 10,
-  },
-  searchIcon: {
-    fontSize: 15,
+    minHeight: ControlSize.touch,
+    borderRadius: Radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.sm,
+    gap: Spacing.xs,
   },
   searchInput: {
+    ...Typography.bodySm,
     flex: 1,
-    fontSize: 14,
     paddingVertical: 0,
   },
   clearSearchBtn: {
-    width: 22,
-    height: 22,
-    borderRadius: Radius.pill,
+    width: 28,
+    height: 28,
+    borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  clearSearchIcon: {
-    fontSize: 11,
-    fontWeight: '800',
   },
   previewNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginHorizontal: Spacing.three,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.md,
     borderWidth: 1,
-    gap: 8,
+    gap: Spacing.sm,
   },
   previewNoticeText: {
-    fontSize: 11.5,
-    fontWeight: '600',
+    ...Typography.badge,
     flex: 1,
   },
   retryLink: {
-    fontSize: 12,
-    fontWeight: '800',
+    ...Typography.microLabel,
+  },
+  splitMenu: {
+    flex: 1,
+    flexDirection: 'row',
+    minHeight: 0,
   },
   categoryScroll: {
-    paddingHorizontal: Spacing.three,
-    paddingTop: 14,
-    paddingBottom: 6,
-    gap: 8,
+    flexGrow: 0,
+    width: 88,
+    borderRightWidth: StyleSheet.hairlineWidth,
   },
   categoryChip: {
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-  },
-  categoryChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  filterToolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: 6,
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  subFilterChip: {
-    flexDirection: 'row',
+    minHeight: 52,
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    borderLeftWidth: 3,
   },
-  stockFilterDot: {
-    width: 6,
-    height: 6,
-    borderRadius: Radius.pill,
-  },
-  subFilterText: {
+  categoryChipText: {
     fontSize: 12,
-    fontWeight: '700',
+    textAlign: 'center',
+    fontWeight: '600',
   },
-  resetFilterBtn: {
-    marginLeft: 'auto',
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-  },
-  resetFilterText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  featuredSection: {
-    marginTop: 16,
-    gap: 12,
+  headerContainer: {
+    paddingTop: Spacing.xs,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.base,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
+    gap: Spacing.sm,
   },
   sectionTitle: {
-    fontSize: 17.5,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    ...Typography.titleMd,
   },
-  sectionBadge: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  countMeta: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  featuredScroll: {
-    paddingHorizontal: Spacing.three,
-    gap: 12,
-    paddingBottom: 4,
-  },
-  featuredCard: {
-    width: 204,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  featuredImageWrap: {
-    position: 'relative',
-  },
-  featuredTag: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.pill,
-  },
-  featuredTagText: {
-    color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  featuredBody: {
-    padding: 12,
-    gap: 10,
-  },
-  featuredTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-  },
-  featuredFooter: {
+  menuCount: { fontSize: 10 },
+  listTitle: { fontSize: 13, fontWeight: '800' },
+  categoryIcon: { width: 35, height: 35, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  featureBanner: { height: 112, borderRadius: 13, overflow: 'hidden', marginHorizontal: 15, marginTop: 6 },
+  bannerCopy: { alignSelf: 'flex-start', justifyContent: 'center', height: '100%', paddingHorizontal: 12, backgroundColor: 'rgba(17,17,17,0.76)' },
+  bannerKicker: { fontSize: 8, letterSpacing: 1, fontWeight: '800', color: '#fff' },
+  bannerTitle: { fontSize: 20, lineHeight: 22, fontWeight: '800', color: '#fff', marginTop: 5 },
+  bannerSubtitle: { fontSize: 9, color: '#fff', marginTop: 5 },
+  inlineFilters: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
+    gap: Spacing.xs,
   },
-  featuredPrice: {
-    fontSize: 15,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+  inlineToggle: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radius.full,
+    borderWidth: 1,
   },
-  featuredUnit: {
-    fontSize: 11,
-    marginTop: 1,
+  inlineToggleText: {
+    ...Typography.badge,
   },
-  menuListHeading: {
-    marginTop: 18,
-    marginBottom: 2,
-  },
-  cardHorizontalPadding: {
-    paddingHorizontal: Spacing.three,
-  },
-  cardGap: {
-    height: 12,
-  },
+  rowDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: Spacing.sm },
+  menuContent: { paddingBottom: Spacing.base },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 42,
-    paddingHorizontal: 24,
-    gap: 8,
+    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
   },
-  emptyEmoji: {
-    fontSize: 38,
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.xs,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...Typography.titleMd,
   },
   emptySubtitle: {
-    fontSize: 13,
+    ...Typography.captionSm,
     textAlign: 'center',
-    lineHeight: 19,
   },
   suggestionTagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   suggestionChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.full,
     borderWidth: 1,
   },
   suggestionText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    ...Typography.microLabel,
   },
 });

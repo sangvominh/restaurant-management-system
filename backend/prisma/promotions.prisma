@@ -1,0 +1,24 @@
+/// KHUYEN_MAI — 3 loại: ORDER (mức hóa đơn) | PRODUCT (theo sản phẩm) | VOUCHER (mã voucher)
+model Promotion {
+  id                String   @id @default(uuid()) @db.Uuid
+  code              String   @unique
+  name              String
+  category          String   @default("ORDER")
+  discountType      String   @default("PERCENT")
+  discountValue     Decimal  @db.Decimal(18, 2)
+  minOrderAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  maxDiscountAmount Decimal? @db.Decimal(18, 2)
+  productId         String?  @db.Uuid
+  product           Product? @relation(fields: [productId], references: [id], onDelete: Restrict)
+  usageLimit        Int?
+  usedCount         Int      @default(0)
+  startAt           DateTime @db.Timestamptz(3)
+  endAt             DateTime @db.Timestamptz(3)
+  status            String   @default("ACTIVE")
+  description       String   @default("")
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  sales             Sale[]
+
+  @@index([category, status])
+  @@index([productId])
+}

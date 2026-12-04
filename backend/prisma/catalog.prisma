@@ -59,6 +59,7 @@ model Product {
   boms Bom[] @relation("Bom_product")
   saleLines SaleLine[] @relation("SaleLine_product")
   customerOrderLines CustomerOrderLine[]
+  promotions Promotion[]
   movements ProductMovement[] @relation("ProductMovement_product")
   wasteLines WasteLine[] @relation("WasteLine_product")
 

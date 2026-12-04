@@ -18,3 +18,64 @@ main{padding:24px;min-width:0;width:100%}.panel{min-width:0}.list-controls{displ
 @media(max-width:800px){.app-header{padding:0 16px}.section-nav{padding:0 16px;gap:20px}main{padding:18px 16px}.list-controls{flex-wrap:wrap}.search-field{max-width:none;min-width:220px}.list-controls>select{width:165px}.create-button{margin-left:0}.pagination{gap:10px;flex-wrap:wrap}.pagination>label{margin-left:auto}.pagination nav{margin-left:auto}}
 @media(max-width:520px){.brand{font-size:16px}.admin-profile{gap:6px}.admin-profile strong{max-width:115px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.section-nav{gap:18px}.section-nav button{font-size:12px;gap:6px}.section-nav button>svg{display:none}.app-header{height:66px}.nav-count{font-size:10px}.list-controls{gap:9px}.search-field{flex-basis:100%}.list-controls>select{flex:1}.create-button{flex:1;font-size:12px;padding-inline:9px}.pagination nav{width:100%;justify-content:flex-end}.drawer-heading{padding:18px}.drawer-heading h2{font-size:16px}.drawer-body{padding:20px 18px}.form-grid,.permission-groups{grid-template-columns:1fr}.login-card{padding:28px 24px}.action-cell{min-width:140px;width:140px}.actions{gap:5px}.actions>button:not(.icon-button)>svg{display:none}}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+
+/* ============================================================================
+ * APPLE LIQUID GLASS & MINIMALIST FULL-WIDTH DESIGN SYSTEM (web-admin-system)
+ * ============================================================================ */
+body {
+  background: radial-gradient(circle at 12% 0%, #eef2ff 0%, #f5f5f7 45%, #f2f4f8 100%) !important;
+  color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+}
+
+.admin-shell .app-header,
+.admin-shell .section-nav {
+  background: rgba(255, 255, 255, 0.76) !important;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+.admin-shell main {
+  max-width: 100% !important;
+  padding: 14px 18px 24px !important;
+}
+
+.sys-reports {
+  background: transparent !important;
+}
+
+.bento-card {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.05) !important;
+  border-radius: 16px !important;
+}
+
+.sys-btn {
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1d1d1f;
+}
+
+.sys-btn-primary,
+.admin-shell button.primary {
+  background: #0071e3 !important;
+  border-color: #0071e3 !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+}
+
+.sys-btn-primary:hover:not(:disabled),
+.admin-shell button.primary:hover:not(:disabled) {
+  background: #0077ed !important;
+}
+
+.sys-tabs {
+  background: rgba(118, 118, 128, 0.12) !important;
+  border-radius: 12px !important;
+}

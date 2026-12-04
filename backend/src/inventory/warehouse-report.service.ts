@@ -1,6 +1,7 @@
 import { lotStocks } from './product-lots.js';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ReportSnapshotService } from '../prisma/report-snapshot.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { vietnamDay, daysRemaining } from './expiry.js';
 type Amount = Prisma.Decimal | string | number;
@@ -11,13 +12,27 @@ const percent = (a: Prisma.Decimal, b: Prisma.Decimal) => b.isZero() ? null : a.
 function day(v: string) { const d = new Date(v + 'T00:00:00+07:00'); if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(d.getTime()) || new Date(d.getTime() + 25200000).toISOString().slice(0, 10) !== v) throw new BadRequestException('Ngày báo cáo không hợp lệ'); return d; }
 @Injectable()
 export class WarehouseReportService {
-  constructor(private readonly db: PrismaService) {}
-  async read(start: string, end: string, horizonText?: string) {
-    const from = day(start || ''), until = new Date(day(end || '').getTime() + 86400000), now = new Date();
+  constructor(
+    private readonly db: PrismaService,
+    private readonly snapshots: ReportSnapshotService,
+  ) {}
+  async read(start: string, end: string, horizonText?: string, forceRefresh = false, createdBy?: string | null) {
+    const from = day(start || ''), until = new Date(day(end || '').getTime() + 86400000);
     const periodDays = Math.round((until.getTime() - from.getTime()) / 86400000);
     if (periodDays < 1 || periodDays > 1096) throw new BadRequestException('Chọn kỳ từ 1 đến 1096 ngày');
     const horizon = Number(horizonText || 7);
     if (![7, 14, 30].includes(horizon)) throw new BadRequestException('Chọn kế hoạch 7, 14 hoặc 30 ngày');
+    const filterKey = JSON.stringify({ start, end, horizon });
+    return this.snapshots.getOrCompute({
+      reportType: 'WAREHOUSE_REPORT',
+      filterKey,
+      forceRefresh,
+      createdBy: createdBy ?? null,
+      compute: () => this.compute(start, end, from, until, periodDays, horizon),
+    });
+  }
+  private async compute(start: string, end: string, from: Date, until: Date, periodDays: number, horizon: number) {
+    const now = new Date();
     const previousFrom = new Date(from.getTime() - periodDays * 86400000);
     const observedDays = from > now ? 0 : Math.min(periodDays, Math.round((day(vietnamDay(now)).getTime() - from.getTime()) / 86400000) + 1);
     const previousUntil = new Date(previousFrom.getTime() + (observedDays || periodDays) * 86400000);

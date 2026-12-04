@@ -17,6 +17,6 @@ export class FinishedController {
   @Post('exports/:id/approve') approve(@Param('id') id: string, @Req() r: R) { this.allow(r, 'export:approve'); return this.store.review(id, true, r.catalogUser); }
   @Post('exports/:id/reject') reject(@Param('id') id: string, @Req() r: R) { this.allow(r, 'export:approve'); return this.store.review(id, false, r.catalogUser); }
   @Get('finished-stock') stock(@Req() r: R) { this.allow(r, 'inventory:view'); return this.service.report('products'); }
-  @Get('warehouse-report') analytics(@Query('start') start: string, @Query('end') end: string, @Query('horizon') horizon: string, @Req() r: R) { this.allow(r, 'report:stock'); return this.reports.read(start, end, horizon); }
+  @Get('warehouse-report') analytics(@Query('start') start: string, @Query('end') end: string, @Query('horizon') horizon: string, @Query('refresh') refresh: string, @Req() r: R) { this.allow(r, 'report:stock'); return this.reports.read(start, end, horizon, refresh === '1' || refresh === 'true', r.catalogUser.name || r.catalogUser.username); }
   @Get('stock-report') report(@Query('kind') kind: string, @Query('start') start: string, @Query('end') end: string, @Req() r: R) { this.allow(r, 'report:stock'); if (!start || !end) throw new ForbiddenException('Cần chọn kỳ báo cáo'); return this.service.report(kind, start, end); }
 }

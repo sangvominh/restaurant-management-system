@@ -1,9 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Radius, Shadows } from '@/constants/theme';
+import { ControlSize, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { MenuProduct } from '@/types/menu';
-import { formatQuantity, formatVnd, isWeightOrVolumeUnit } from '@/utils/format';
+import { formatVnd, isWeightOrVolumeUnit } from '@/utils/format';
 
 import { DishThumbnail } from './dish-thumbnail';
 import { QuantityStepper } from './quantity-stepper';
@@ -25,48 +25,32 @@ export function ProductCard({
   onDecrement,
 }: ProductCardProps) {
   const theme = useTheme();
-  const selected = quantityInCart > 0;
   const showUnitInStepper = isWeightOrVolumeUnit(product.unit.symbol);
 
   return (
-    <Pressable
-      onPress={() => onPress(product)}
-      accessibilityRole="button"
-      accessibilityLabel={`Xem chi tiết món ${product.name}`}
-      style={({ pressed }) => [
-        styles.card,
-        Shadows.card,
-        {
-          backgroundColor: theme.surface,
-          borderColor: selected ? theme.primary : theme.border,
-          transform: [{ scale: pressed ? 0.99 : 1 }],
-        },
-      ]}>
-      <View style={styles.imageWrap}>
+    <View style={[styles.row, quantityInCart > 0 && styles.rowWithQuantity]}>
+      <Pressable
+        onPress={() => onPress(product)}
+        accessibilityRole="button"
+        accessibilityLabel={`Xem chi tiết món ${product.name}`}
+        style={({ pressed }) => [styles.dish, pressed && { opacity: 0.75 }]}>
         <DishThumbnail
           name={product.name}
           code={product.code}
           categoryName={product.category.name}
           imageUrl={product.imageUrl}
           inStock={product.inStock}
-          size={104}
+          size={72}
         />
-        {selected ? (
-          <View style={[styles.inCartBadge, { backgroundColor: theme.primary }]}>
-            <Text style={styles.inCartBadgeText}>
-              {formatQuantity(quantityInCart)}
-              {showUnitInStepper ? ` ${product.unit.symbol}` : ''}
+        <View style={styles.meta}>
+          <Text numberOfLines={2} style={[Typography.caption, { color: theme.ink }]}>
+            {product.name}
+          </Text>
+          <Text style={[styles.price, { color: theme.ink }]}>
+            {formatVnd(product.sellingPrice)}
+            <Text style={[Typography.captionSm, { color: theme.muted }]}>
+              {' / '}{product.unit.symbol}
             </Text>
-          </View>
-        ) : null}
-      </View>
-
-      <View style={styles.content}>
-        <View style={styles.topMeta}>
-          <Text
-            numberOfLines={1}
-            style={[styles.categoryTag, { color: theme.textMuted }]}>
-            {product.category.name.replace(/^\[BBQ mẫu\]\s*/i, '')}
           </Text>
           <StockBadge
             available={product.available}
@@ -75,118 +59,62 @@ export function ProductCard({
             compact
           />
         </View>
+      </Pressable>
 
-        <Text numberOfLines={2} style={[styles.title, { color: theme.text }]}>
-          {product.name}
-        </Text>
-
-        {product.description?.trim() ? (
-          <Text
-            numberOfLines={2}
-            style={[styles.description, { color: theme.textSecondary }]}>
-            {product.description.trim()}
-          </Text>
-        ) : null}
-
-        <View style={styles.footerRow}>
-          <View style={styles.priceGroup}>
-            <Text style={[styles.price, { color: theme.primary }]}>
-              {formatVnd(product.sellingPrice)}
-            </Text>
-            <Text style={[styles.unit, { color: theme.textMuted }]}>
-              /{product.unit.symbol}
-            </Text>
-          </View>
-
-          <QuantityStepper
-            quantity={quantityInCart}
-            available={product.available}
-            unitSymbol={product.unit.symbol}
-            inStock={product.inStock}
-            size="compact"
-            showUnit={showUnitInStepper}
-            onIncrement={() => onIncrement(product)}
-            onDecrement={() => onDecrement(product)}
-          />
-        </View>
+      <View style={[styles.quantity, quantityInCart > 0 && styles.expandedQuantity]}>
+        <QuantityStepper
+          quantity={quantityInCart}
+          available={product.available}
+          unitSymbol={product.unit.symbol}
+          inStock={product.inStock}
+          size="compact"
+          showUnit={showUnitInStepper}
+          onIncrement={() => onIncrement(product)}
+          onDecrement={() => onDecrement(product)}
+        />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
+  row: {
     flexDirection: 'row',
-    padding: 12,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    gap: 14,
+    alignItems: 'center',
+    minHeight: 88,
+    paddingVertical: Spacing.sm,
+    paddingLeft: Spacing.sm,
+    paddingRight: Spacing.xs,
+    gap: Spacing.xs,
+  },
+  rowWithQuantity: {
+    flexDirection: 'column',
     alignItems: 'stretch',
   },
-  imageWrap: {
-    position: 'relative',
-    alignSelf: 'center',
+  dish: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
-  inCartBadge: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: Radius.pill,
-  },
-  inCartBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  content: {
+  meta: {
     flex: 1,
-    minWidth: 0,
-    justifyContent: 'space-between',
-    gap: 4,
+    gap: Spacing.xs,
+    alignItems: 'flex-start',
   },
-  topMeta: {
-    flexDirection: 'row',
+  quantity: {
+    minWidth: ControlSize.touch,
+    minHeight: ControlSize.touch,
+    justifyContent: 'center',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
   },
-  categoryTag: {
-    fontSize: 11,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  title: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  description: {
-    fontSize: 12.5,
-    lineHeight: 17,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 4,
-  },
-  priceGroup: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    flexShrink: 1,
+  expandedQuantity: {
+    alignSelf: 'flex-end',
   },
   price: {
-    fontSize: 16,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  unit: {
     fontSize: 12,
-    fontWeight: '500',
-    marginLeft: 2,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });

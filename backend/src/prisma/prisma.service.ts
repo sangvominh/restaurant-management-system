@@ -9,8 +9,7 @@ import { PrismaClient } from '../generated/prisma/client.js';
 @Injectable()
 export class PrismaService
   extends PrismaClient
-  implements OnModuleInit, OnModuleDestroy
-{
+  implements OnModuleInit, OnModuleDestroy {
   constructor() {
     const connectionString = process.env.DATABASE_URL;
 
@@ -20,6 +19,7 @@ export class PrismaService
 
     super({
       adapter: new PrismaPg({ connectionString }),
+      log: ['query'],
     });
   }
 

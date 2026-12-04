@@ -3,10 +3,13 @@ model Customer {
   id           String          @id @default(uuid()) @db.Uuid
   phone        String          @unique
   name         String
+  city         String          @default("")
+  address      String          @default("")
   passwordHash String
   status       String          @default("ACTIVE")
   createdAt    DateTime        @default(now()) @db.Timestamptz(3)
   orders       CustomerOrder[]
+  sales        Sale[]
 }
 
 /// DON_KHACH_DAT — Phiếu đặt món từ Customer Web/PWA hoặc Mobile App.

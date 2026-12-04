@@ -12,7 +12,9 @@ import {
   MAX_CART_LINES,
   MAX_ITEM_NOTE_LENGTH,
   MAX_ORDER_NOTE_LENGTH,
+  UUID_REGEX,
   calculateLineTotal,
+  cleanCategoryName,
   formatServingUnit,
   getDefaultAddQty,
   getMaxOrderableQty,
@@ -23,6 +25,7 @@ import {
 import type {
   CartItem,
   CartStockIssue,
+  DiningTableInfo,
   OrderDraftPayload,
   ProductItem,
 } from "@/lib/types";
@@ -31,13 +34,19 @@ const STORAGE_KEY = "rms_customer_cart_v2";
 
 interface StoredCartState {
   items: CartItem[];
+  tableId: string;
   tableCode: string;
+  tableName: string;
+  tableArea: string;
   orderNote: string;
 }
 
 const SERVER_SNAPSHOT: StoredCartState = {
   items: [],
+  tableId: "",
   tableCode: "",
+  tableName: "",
+  tableArea: "",
   orderNote: "",
 };
 
@@ -48,6 +57,12 @@ const listeners = new Set<() => void>();
 function sanitizeNote(value: unknown, maxLength: number): string {
   if (typeof value !== "string") return "";
   return value.slice(0, maxLength);
+}
+
+function sanitizeUuid(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return UUID_REGEX.test(trimmed) ? trimmed : "";
 }
 
 function sanitizeCartItems(input: unknown): CartItem[] {
@@ -96,15 +111,30 @@ function sanitizeCartItems(input: unknown): CartItem[] {
 
 function parseStoredState(parsed: unknown): StoredCartState {
   if (Array.isArray(parsed)) {
-    return { items: sanitizeCartItems(parsed), tableCode: "", orderNote: "" };
+    return {
+      ...SERVER_SNAPSHOT,
+      items: sanitizeCartItems(parsed),
+    };
   }
   if (!parsed || typeof parsed !== "object") {
     return SERVER_SNAPSHOT;
   }
   const obj = parsed as Record<string, unknown>;
+  const tableCode =
+    typeof obj.tableCode === "string" ? obj.tableCode.trim().slice(0, 60) : "";
+  const tableName =
+    typeof obj.tableName === "string" && obj.tableName.trim()
+      ? cleanCategoryName(obj.tableName).slice(0, 60) || tableCode
+      : tableCode;
   return {
     items: sanitizeCartItems(obj.items),
-    tableCode: typeof obj.tableCode === "string" ? obj.tableCode.trim().slice(0, 60) : "",
+    tableId: tableCode ? sanitizeUuid(obj.tableId) : "",
+    tableCode,
+    tableName: tableCode ? tableName : "",
+    tableArea:
+      tableCode && typeof obj.tableArea === "string"
+        ? cleanCategoryName(obj.tableArea).slice(0, 60)
+        : "",
     orderNote: sanitizeNote(obj.orderNote, MAX_ORDER_NOTE_LENGTH),
   };
 }
@@ -215,6 +245,7 @@ export interface CartActionsContextValue {
   removeItem: (productId: string) => void;
   clearCart: () => void;
   setTableCode: (code: string) => void;
+  setDiningTable: (table: DiningTableInfo | null) => void;
   setOrderNote: (note: string) => void;
   syncWithProducts: (latestProducts: ProductItem[]) => void;
   clampItemsToAvailable: () => void;
@@ -225,7 +256,10 @@ export interface CartContextValue extends CartActionsContextValue {
   lineCount: number;
   totalQuantity: number;
   subtotal: number;
+  tableId: string;
   tableCode: string;
+  tableName: string;
+  tableArea: string;
   orderNote: string;
   stockIssues: CartStockIssue[];
   hasStockIssues: boolean;
@@ -396,8 +430,76 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setTableCode = useCallback((code: string) => {
     const state = readStoredState();
     const trimmed = code.trim().slice(0, 60);
+    if (!trimmed) {
+      if (
+        !state.tableId &&
+        !state.tableCode &&
+        !state.tableName &&
+        !state.tableArea
+      ) {
+        return;
+      }
+      writeStoredState({
+        ...state,
+        tableId: "",
+        tableCode: "",
+        tableName: "",
+        tableArea: "",
+      });
+      return;
+    }
     if (state.tableCode === trimmed) return;
-    writeStoredState({ ...state, tableCode: trimmed });
+    writeStoredState({
+      ...state,
+      tableId: "",
+      tableCode: trimmed,
+      tableName: trimmed,
+      tableArea: "",
+    });
+  }, []);
+
+  const setDiningTable = useCallback((table: DiningTableInfo | null) => {
+    const state = readStoredState();
+    if (!table || !table.code.trim()) {
+      if (
+        !state.tableId &&
+        !state.tableCode &&
+        !state.tableName &&
+        !state.tableArea
+      ) {
+        return;
+      }
+      writeStoredState({
+        ...state,
+        tableId: "",
+        tableCode: "",
+        tableName: "",
+        tableArea: "",
+      });
+      return;
+    }
+
+    const nextId = sanitizeUuid(table.id);
+    const nextCode = table.code.trim().slice(0, 60);
+    const nextName = (cleanCategoryName(table.name) || nextCode).slice(0, 60);
+    const nextArea = cleanCategoryName(table.area).slice(0, 60);
+
+    if (
+      state.tableId === nextId &&
+      state.tableCode === nextCode &&
+      state.tableName === nextName &&
+      state.tableArea === nextArea
+    ) {
+      return;
+    }
+
+    writeStoredState({
+      ...state,
+      tableId: nextId,
+      tableCode: nextCode,
+      tableName: nextName,
+      tableArea: nextArea,
+    });
   }, []);
 
   const setOrderNote = useCallback((note: string) => {
@@ -482,6 +584,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       clearCart,
       setTableCode,
+      setDiningTable,
       setOrderNote,
       syncWithProducts,
       clampItemsToAvailable,
@@ -495,6 +598,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       clearCart,
       setTableCode,
+      setDiningTable,
       setOrderNote,
       syncWithProducts,
       clampItemsToAvailable,
@@ -560,9 +664,11 @@ export function useCart(): CartContextValue {
   const hasStockIssues = stockIssues.length > 0;
 
   const toOrderDraftPayload = useCallback((): OrderDraftPayload => {
+    const trimmedTableId = sanitizeUuid(activeState.tableId);
     const trimmedTable = activeState.tableCode.trim();
     const trimmedNote = activeState.orderNote.trim();
     return {
+      ...(trimmedTableId ? { tableId: trimmedTableId } : {}),
       ...(trimmedTable ? { tableCode: trimmedTable } : {}),
       ...(trimmedNote ? { note: trimmedNote } : {}),
       items: items.map((item) => {
@@ -574,7 +680,12 @@ export function useCart(): CartContextValue {
         };
       }),
     };
-  }, [activeState.orderNote, activeState.tableCode, items]);
+  }, [
+    activeState.orderNote,
+    activeState.tableCode,
+    activeState.tableId,
+    items,
+  ]);
 
   return {
     ...actions,
@@ -582,7 +693,10 @@ export function useCart(): CartContextValue {
     lineCount,
     totalQuantity,
     subtotal,
+    tableId: activeState.tableId,
     tableCode: activeState.tableCode,
+    tableName: activeState.tableName,
+    tableArea: activeState.tableArea,
     orderNote: activeState.orderNote,
     stockIssues,
     hasStockIssues,

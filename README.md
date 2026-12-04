@@ -37,11 +37,13 @@ npm --prefix backend run start:dev
 npm --prefix frontend/web-admin-system run dev
 npm --prefix frontend/web-warehouse run dev
 npm --prefix frontend/web-restaurant run dev
+npm --prefix frontend/customer-web run dev
 ```
 
 - Admin: http://localhost:3004
 - Kho & Chế biến: http://localhost:3001
 - Nhà hàng: http://localhost:3002
+- web khách hàng: http://localhost:3003
 - Backend: http://localhost:3000
 
 Frontend mặc định gọi backend local. Nếu đổi địa chỉ, đặt `NEXT_PUBLIC_API_URL` trong .env.local của frontend và thêm địa chỉ frontend vào `CORS_ORIGIN` trong backend/.env, rồi chạy lại ứng dụng.

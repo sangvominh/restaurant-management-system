@@ -1,29 +1,59 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { CustomerFooter, CustomerHeader } from "@/components/customer-header";
+import type { Metadata, Viewport } from "next";
+import { Suspense, type ReactNode } from "react";
+import { CustomerShell } from "@/components/customer-shell";
+
+import { PwaRegister } from "@/components/pwa-register";
 import { CartProvider } from "@/context/cart-context";
-import "./globals.css";
+import { SessionProvider } from "@/context/session-context";
+import './globals.css';
+import './bbq-reference.css';
 
 export const metadata: Metadata = {
-  title: "bbqhouse — Thực đơn & Giỏ hàng",
+  title: "bbqHouse — Đặt món nhanh tại bàn",
   description:
-    "Khám phá thực đơn thịt hun khói gỗ sồi, Best Seller và các món ngon đặc trưng tại bbqhouse.",
+    "Quét mã QR đặt món tại bàn hoặc mang đi, tối ưu cho điện thoại iOS & Android PWA.",
+  applicationName: "bbqHouse",
+  appleWebApp: {
+    capable: true,
+    title: "bbqHouse",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F5F5F7",
+};
+
+export default function RootLayout({ children, dish }: LayoutProps<"/"> & { dish: ReactNode }) {
   return (
     <html lang="vi" className="h-full antialiased">
-      <body className="flex min-h-full flex-col bg-[#f9f6f1] text-[#1f1712]">
+      <body className="flex min-h-full flex-col font-sans text-foreground">
         <CartProvider>
-          <Suspense
-            fallback={
-              <div className="h-14 border-b border-[#e8dfd3] bg-[#f9f6f1]" />
-            }
-          >
-            <CustomerHeader />
+          <Suspense fallback={null}>
+            <SessionProvider>
+              <PwaRegister />
+              <CustomerShell dish={dish}>{children}</CustomerShell>
+            </SessionProvider>
           </Suspense>
-          <main className="flex-1">{children}</main>
-          <CustomerFooter />
         </CartProvider>
       </body>
     </html>

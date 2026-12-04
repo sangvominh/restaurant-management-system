@@ -1,25 +1,689 @@
 'use client';
-import { useState } from 'react';
-import { can, money, statuses, type Sale, type User } from './sales-api';
-import { Pagination, usePagination } from './list-pagination';
-import { todayVN, dayVN, dateVN } from './sales-dates';
-export default function SalesOrders({ sales, user, open, create }: { sales: Sale[]; user: User; open: (sale: Sale) => void; create: () => void }) {
- const [tab,setTab]=useState('OPEN'),[search,setSearch]=useState(''),[start,setStart]=useState(todayVN),[end,setEnd]=useState(todayVN),[sort,setSort]=useState('oldest'),[kind,setKind]=useState(''),[employee,setEmployee]=useState(''),[status,setStatus]=useState('');
- const valid = !start || !end || start <= end;
- const eventTime = (s: Sale) => tab==='COMPLETED' ? s.payment?.paidAt || s.createdAt : tab==='CANCELLED' ? s.closedAt || s.createdAt : s.createdAt;
- const shown=sales.filter(s=>{
-  if(tab==='OPEN' ? !['DRAFT','CONFIRMED'].includes(s.status) : s.status!==tab)return false;
-  const day=dayVN(tab==='COMPLETED' ? s.payment?.paidAt || s.createdAt : tab==='CANCELLED' ? s.closedAt || s.createdAt : s.createdAt);
-  return (tab==='OPEN'||valid&&(!start||day>=start)&&(!end||day<=end))&&(!status||s.status===status)&&(!kind||(kind==='TABLE'?!!s.tableId:!s.tableId))&&(!employee||s.createdBy.id===employee)&&(s.code+' '+(s.table?.name||'Mang đi')+' '+s.createdBy.name+' '+s.lines.map(l=>l.productName).join(' ')).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'));
- }).sort((a,b)=>sort==='amount'?Number(b.total)-Number(a.total):sort==='oldest'?eventTime(a).localeCompare(eventTime(b)):eventTime(b).localeCompare(eventTime(a)));
- const pager=usePagination(shown,JSON.stringify([tab,search,start,end,sort,kind,employee,status]));
- function switchTab(value:string){setTab(value);setStatus('');setSort(value==='OPEN'?'oldest':'newest');}
- return <section className="panel sales-orders"><div className="sales-section-heading"><div><h2>Đơn bán</h2><p>Đơn đang mở để tiếp tục xử lý; lịch sử để tra cứu và in lại.</p></div>{can(user,'sale:create')&&<button className="primary" onClick={create}>+ Mở đơn mang đi / chọn bàn</button>}</div>
- <div className="sales-view-tabs">{[['OPEN','Đang mở'],['COMPLETED','Đã thanh toán'],['CANCELLED','Đã hủy']].map(([id,name])=><button key={id} aria-pressed={tab===id} className={tab===id?'selected':''} onClick={()=>switchTab(id)}>{name}{id==='OPEN'&&<span>{sales.filter(s=>['DRAFT','CONFIRMED'].includes(s.status)).length}</span>}</button>)}</div>
- <div className="sales-controls"><input type="search" aria-label="Tìm đơn" placeholder="Mã đơn, bàn, món hoặc người lập…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Loại đơn" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Tại bàn và mang đi</option><option value="TABLE">Tại bàn</option><option value="TAKEAWAY">Mang đi</option></select><select aria-label="Người lập" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">Mọi người lập</option>{[...new Map(sales.map(s=>[s.createdBy.id,s.createdBy])).values()].sort((a,b)=>a.name.localeCompare(b.name,'vi')).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>{tab==='OPEN'&&<select aria-label="Trạng thái đơn mở" value={status} onChange={e=>setStatus(e.target.value)}><option value="">Mọi đơn đang mở</option><option value="DRAFT">Nháp</option><option value="CONFIRMED">Đã xác nhận</option></select>}<select aria-label="Sắp xếp đơn" value={sort} onChange={e=>setSort(e.target.value)}><option value="oldest">{tab==='OPEN'?'Mở lâu nhất trước':'Cũ nhất trước'}</option><option value="newest">Mới nhất trước</option><option value="amount">Giá trị cao nhất</option></select></div>
- {tab!=='OPEN'?<div className="sales-date-row"><label>Từ ngày<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>Đến ngày<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><button onClick={()=>{setStart(todayVN());setEnd(todayVN());}}>Hôm nay</button><small>{tab==='COMPLETED'?'Theo ngày thanh toán':'Theo ngày hủy đơn'}, giờ Việt Nam.</small></div>:<p className="sales-caption">Bao gồm cả đơn mở từ hôm trước; không giới hạn theo ngày.</p>}
- {!valid&&tab!=='OPEN'&&<p className="error">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
- <div className="table-wrap"><table><thead><tr><th>Mã đơn / mở lúc</th><th>Bàn / loại đơn</th><th>Người lập</th><th>Trạng thái</th>{tab!=='OPEN'&&<th>{tab==='COMPLETED'?'Thanh toán lúc':'Hủy lúc'}</th>}<th className="numeric">Tổng tiền</th><th>Chi tiết</th></tr></thead><tbody>{pager.rows.map(s=><tr key={s.id}><td><button className="sales-link" onClick={()=>open(s)}>{s.code}</button><small>{dateVN(s.createdAt)}</small></td><td>{s.table?.name||'Mang đi'}</td><td>{s.createdBy.name}</td><td><span className={'sales-state '+s.status.toLowerCase()}>{statuses[s.status]}</span>{s.status==='CONFIRMED'&&s.lines.some(l=>!l.sentAt)&&<small>Có món nháp chưa xác nhận</small>}</td>{tab!=='OPEN'&&<td>{dateVN(tab==='COMPLETED'?s.payment?.paidAt||s.createdAt:s.closedAt||s.createdAt)}</td>}<td className="numeric">{money(s.total)}</td><td><button onClick={()=>open(s)}>{tab==='OPEN'?'Mở đơn':'Xem / in'}</button></td></tr>)}</tbody></table></div>{!shown.length&&<p className="empty">Không có đơn phù hợp.</p>}<Pagination pager={pager}/>
- </section>;
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePagination } from './list-pagination';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { alertClass, detailClass, fieldClass, hintClass, WorkspacePagination, WorkspaceSelect } from './sales-workspace-ui';
+import SaleSidePeek, { saleStatusBadgeClass } from './sale-side-peek';
+import { api, can, money, statuses, type Sale, type User } from './sales-api';
+import { datePreset, dateVN, dayVN, todayVN } from './sales-dates';
+import { exportRowsToXlsx } from './excel-utils';
+import { normalizeVi } from './lookup-picker-modal';
+import { shortOrderCode } from './tables-panel';
+
+interface SalesOrdersProps {
+  sales: Sale[];
+  user: User;
+  open: (sale: Sale) => void;
 }
 
+interface PagedSalesResponse {
+  items: Sale[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  filterOptions?: {
+    employees: { id: string; name: string }[];
+    tables: string[];
+  };
+}
+
+const comparators = {
+  '>': (left: number, right: number) => left > right,
+  '<': (left: number, right: number) => left < right,
+  '>=': (left: number, right: number) => left >= right,
+  '<=': (left: number, right: number) => left <= right,
+  '=': (left: number, right: number) => left === right,
+};
+type Comparator = keyof typeof comparators;
+
+/**
+ * Trang Quản lý Hóa đơn dạng Main-Subform (Master–Detail):
+ * - Bên trái (Main): Thanh tìm kiếm nâng cao + bảng danh sách hóa đơn.
+ * - Bên phải (Subform Side Peek): Trượt mở chi tiết hóa đơn đang chọn mà không khóa bảng bên trái.
+ */
+export default function SalesOrders({ sales: openSales, user, open }: SalesOrdersProps) {
+  const [tab, setTab] = useState<'COMPLETED' | 'CANCELLED' | 'OPEN'>('COMPLETED');
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [historySales, setHistorySales] = useState<Sale[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [serverPage, setServerPage] = useState(1);
+  const [serverPageSize, setServerPageSize] = useState(20);
+  const [serverTotal, setServerTotal] = useState(0);
+  const [serverTotalPages, setServerTotalPages] = useState(1);
+  const [serverEmployees, setServerEmployees] = useState<{ id: string; name: string }[]>([]);
+  const [serverTables, setServerTables] = useState<string[]>([]);
+
+  // Bộ lọc tìm kiếm cơ bản & nâng cao (mặc định mở sẵn ngoài)
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(true);
+  const [start, setStart] = useState(() => datePreset('week').start);
+  const [end, setEnd] = useState(todayVN);
+  const [sort, setSort] = useState<'oldest' | 'newest' | 'amount_desc' | 'amount_asc'>('newest');
+  const [kind, setKind] = useState<'' | 'TABLE' | 'TAKEAWAY'>('');
+  const [tableFilter, setTableFilter] = useState('');
+  const [employee, setEmployee] = useState('');
+  const [status, setStatus] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'' | 'CASH' | 'TRANSFER'>('');
+  const [operator, setOperator] = useState<Comparator>('>=');
+  const [amount, setAmount] = useState('');
+  const [debouncedAmount, setDebouncedAmount] = useState('');
+  const [cities, setCities] = useState<string[]>([]);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const resultsTable = useRef<HTMLDivElement>(null);
+
+  // Debounce 300ms khi gõ từ khóa / số tiền để không spam query xuống DB
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setDebouncedAmount(amount);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search, amount]);
+
+  // Reset về trang 1 mỗi khi đổi bất kỳ tiêu chí lọc nào
+  useEffect(() => {
+    setServerPage(1);
+  }, [tab, debouncedSearch, start, end, sort, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, cities, serverPageSize]);
+
+  // Server-side Filtering + Pagination cho dữ liệu lịch sử lớn (COMPLETED / CANCELLED)
+  useEffect(() => {
+    if (tab === 'OPEN') return;
+    let active = true;
+    const params = new URLSearchParams({
+      status: tab,
+      page: String(serverPage),
+      pageSize: String(serverPageSize),
+      sort,
+    });
+    if (start) params.set('from', start);
+    if (end) params.set('to', end);
+    if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
+    if (kind) params.set('kind', kind);
+    if (tableFilter) params.set('table', tableFilter);
+    if (employee) params.set('employeeId', employee);
+    if (paymentMethod) params.set('paymentMethod', paymentMethod);
+    if (debouncedAmount.trim()) {
+      params.set('op', operator);
+      params.set('amount', debouncedAmount.trim());
+    }
+    if (cities.length) params.set('cities', cities.join(','));
+
+    setLoadingHistory(true);
+    api<PagedSalesResponse>(`sales/paged?${params.toString()}`)
+      .then((res) => {
+        if (!active) return;
+        setHistorySales(res.items);
+        setServerTotal(res.total);
+        setServerTotalPages(res.totalPages);
+        if (res.filterOptions) {
+          setServerEmployees(res.filterOptions.employees);
+          setServerTables(res.filterOptions.tables);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, serverPage, serverPageSize, sort, start, end, debouncedSearch, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, cities]);
+
+  const sales = tab === 'OPEN' ? openSales : historySales;
+
+  // Cho phép nhấn phím Esc để đóng Side Peek nhanh
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (e.key === 'Escape') setSelectedId('');
+      const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select, [contenteditable]');
+      if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (!typing && e.key === '/')) {
+        e.preventDefault();
+        searchInput.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const validDateRange = !start || !end || start <= end;
+  const amountValue = amount === '' ? null : Number(amount);
+  const cityOptions = useMemo(() => {
+    const present = sales.flatMap(sale => sale.customer?.city ? [sale.customer.city] : []);
+    return [...new Set(['TP.HCM', 'Hà Nội', ...present])].sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [sales]);
+
+  // Danh sách nhân viên & bàn lấy động từ dữ liệu hóa đơn
+  const employeeOptions = useMemo(() => {
+    if (tab !== 'OPEN' && serverEmployees.length > 0) return serverEmployees;
+    return [...new Map(sales.map((s) => [s.createdBy.id, s.createdBy])).values()].sort((a, b) =>
+      a.name.localeCompare(b.name, 'vi'),
+    );
+  }, [tab, serverEmployees, sales]);
+
+  const tableOptions = useMemo(() => {
+    if (tab !== 'OPEN' && serverTables.length > 0) return serverTables;
+    return [...new Set(sales.map((s) => s.table?.name).filter((n): n is string => Boolean(n)))].sort(
+      (a, b) => a.localeCompare(b, 'vi'),
+    );
+  }, [tab, serverTables, sales]);
+
+  const eventTime = (s: Sale) =>
+    tab === 'COMPLETED'
+      ? s.payment?.paidAt || s.createdAt
+      : tab === 'CANCELLED'
+        ? s.closedAt || s.createdAt
+        : s.createdAt;
+
+  // [REUSE-LIST-SEARCH]: Đơn đang mở (OPEN) lọc trực tiếp trên RAM; đơn lịch sử đã lọc & phân trang trên PostgreSQL.
+  const shown = useMemo(() => {
+    if (tab !== 'OPEN') return historySales;
+    const query = normalizeVi(search.trim());
+    return openSales
+      .filter((s) => {
+        if (!['DRAFT', 'CONFIRMED'].includes(s.status)) {
+          return false;
+        }
+        if (status && s.status !== status) return false;
+        if (kind === 'TABLE' && !s.tableId) return false;
+        if (kind === 'TAKEAWAY' && s.tableId) return false;
+        if (tableFilter && s.table?.name !== tableFilter) return false;
+        if (employee && s.createdBy.id !== employee) return false;
+        if (paymentMethod && s.payment?.method !== paymentMethod) return false;
+
+        if (amountValue !== null && !comparators[operator](Number(s.total), amountValue)) return false;
+
+        // Các tỉnh/TP cùng trường hợp theo OR, các điều kiện khác giao theo AND.
+        if (cities.length && !cities.includes(s.customer?.city || '')) return false;
+
+        if (query) {
+          const haystack = normalizeVi(
+            `${s.code} ${s.table?.name || 'Mang di'} ${s.createdBy.name} ${s.customer?.name || ''} ${s.customer?.phone || ''} ${s.voucherCode || ''} ${s.lines.map((l) => l.productName).join(' ')}`,
+          );
+          if (!haystack.includes(query)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sort === 'amount_desc') return Number(b.total) - Number(a.total);
+        if (sort === 'amount_asc') return Number(a.total) - Number(b.total);
+        if (sort === 'oldest') return eventTime(a).localeCompare(eventTime(b));
+        return eventTime(b).localeCompare(eventTime(a));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    sales,
+    tab,
+    search,
+    start,
+    end,
+    validDateRange,
+    status,
+    kind,
+    tableFilter,
+    employee,
+    paymentMethod,
+    amountValue,
+    operator,
+    cities,
+    sort,
+  ]);
+
+  const pager = usePagination(
+    shown,
+    JSON.stringify([
+      tab,
+      search,
+      start,
+      end,
+      sort,
+      kind,
+      tableFilter,
+      employee,
+      status,
+      paymentMethod,
+      amount,
+      operator,
+      cities,
+    ]),
+  );
+
+  // Hóa đơn đang mở ở Subform bên phải (tự đồng bộ khi `sales` reload)
+  const selectedSale = useMemo(
+    () => shown.find((s) => s.id === selectedId) || null,
+    [shown, selectedId],
+  );
+
+  const filteredTotalAmount = useMemo(
+    () => shown.reduce((sum, s) => sum + Number(s.total), 0),
+    [shown],
+  );
+
+  const kpiStats = useMemo(() => {
+    const count = shown.length;
+    const avg = count ? filteredTotalAmount / count : 0;
+    const discountTotal = shown.reduce((sum, s) => sum + Number(s.discountAmount || 0), 0);
+    const dineInCount = shown.filter((s) => Boolean(s.tableId)).length;
+    const takeawayCount = count - dineInCount;
+    const cashCount = shown.filter((s) => s.payment?.method === 'CASH').length;
+    const transferCount = shown.filter((s) => s.payment?.method === 'TRANSFER').length;
+    const paidCount = cashCount + transferCount;
+    const cashPct = paidCount ? Math.round((cashCount / paidCount) * 100) : 0;
+    return { count, avg, discountTotal, dineInCount, takeawayCount, cashCount, transferCount, paidCount, cashPct };
+  }, [shown, filteredTotalAmount]);
+
+  // Tập hợp các chip bộ lọc đang kích hoạt để người dùng dễ thấy & gỡ nhanh
+  const activeChips: { key: string; label: string; clear: () => void }[] = [];
+  if (kind) {
+    activeChips.push({
+      key: 'kind',
+      label: `Loại: ${kind === 'TABLE' ? 'Tại bàn' : 'Mang đi'}`,
+      clear: () => setKind(''),
+    });
+  }
+  if (tableFilter) {
+    activeChips.push({
+      key: 'table',
+      label: `Bàn: ${tableFilter}`,
+      clear: () => setTableFilter(''),
+    });
+  }
+  if (status) {
+    activeChips.push({
+      key: 'status',
+      label: `Trạng thái: ${statuses[status]}`,
+      clear: () => setStatus(''),
+    });
+  }
+  if (employee) {
+    const empName = employeeOptions.find((e) => e.id === employee)?.name || employee;
+    activeChips.push({
+      key: 'employee',
+      label: `Người lập: ${empName}`,
+      clear: () => setEmployee(''),
+    });
+  }
+  if (paymentMethod) {
+    activeChips.push({
+      key: 'method',
+      label: `Thanh toán: ${paymentMethod === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}`,
+      clear: () => setPaymentMethod(''),
+    });
+  }
+  if (amountValue !== null) {
+    activeChips.push({
+      key: 'amount',
+      label: `Tổng tiền ${operator} ${money(amountValue)}`,
+      clear: () => setAmount(''),
+    });
+  }
+  if (cities.length) {
+    activeChips.push({
+      key: 'cities',
+      label: `Phép Hợp (OR): ${cities.join(' ∪ ')}`,
+      clear: () => setCities([]),
+    });
+  }
+
+  function switchTab(value: 'OPEN' | 'COMPLETED' | 'CANCELLED') {
+    setTab(value);
+    setStatus('');
+    if (value !== 'COMPLETED') setPaymentMethod('');
+    setSort(value === 'OPEN' ? 'oldest' : 'newest');
+  }
+
+  function applyQuickDate(preset: string) {
+    if (preset === 'all') {
+      setStart('');
+      setEnd('');
+      return;
+    }
+    const range = datePreset(preset);
+    setStart(range.start);
+    setEnd(range.end);
+  }
+
+  function resetAllFilters() {
+    setSearch('');
+    setKind('');
+    setTableFilter('');
+    setEmployee('');
+    setStatus('');
+    setPaymentMethod('');
+    setAmount('');
+    setCities([]);
+    if (tab !== 'OPEN') {
+      setStart(todayVN());
+      setEnd(todayVN());
+    }
+  }
+
+  function selectRelative(offset: number) {
+    const index = shown.findIndex(row => row.id === selectedId);
+    const next = Math.max(0, Math.min(shown.length - 1, index === -1 ? pager.start : index + offset));
+    if (shown[next]) {
+      setSelectedId(shown[next].id);
+      pager.setPage(Math.floor(next / pager.size) + 1);
+    }
+  }
+
+  function exportSales() {
+    exportRowsToXlsx('hoa-don-ban-hang', 'Hóa đơn', [
+      'Mã đơn', 'Ngày lập', 'Nhân viên', 'Khách thành viên', 'SĐT', 'Tỉnh/TP',
+      'Trạng thái', 'Tiền hàng (₫)', 'Mã khuyến mãi', 'Giảm giá (₫)', 'Tổng tiền (₫)',
+    ], [
+      ...shown.map(sale => [
+        sale.code, dateVN(sale.createdAt), sale.createdBy.name, sale.customer?.name || '',
+        sale.customer?.phone || '', sale.customer?.city || '', statuses[sale.status] || sale.status,
+        Number(sale.subtotalAmount), sale.voucherCode || '', Number(sale.discountAmount), Number(sale.total),
+      ]),
+      [
+        'Tổng cộng', '', '', '', '', '', '',
+        shown.reduce((sum, sale) => sum + Number(sale.subtotalAmount), 0), '',
+        shown.reduce((sum, sale) => sum + Number(sale.discountAmount), 0), filteredTotalAmount,
+      ],
+    ]);
+  }
+
+  return (
+    <div className={`tw:grid tw:min-w-0 tw:items-start tw:gap-4 ${selectedSale ? 'tw:min-[1121px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]' : ''}`}>
+      <section aria-label="Lịch sử hóa đơn" className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3 tw:font-sans tw:text-foreground">
+        <Card className="tw:gap-0 tw:py-0">
+          {/* Hàng 1: Tìm kiếm + Trạng thái + Sắp xếp + Xuất Excel */}
+          <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:py-2.5">
+            <Input
+              ref={searchInput}
+              type="search"
+              aria-label="Tìm kiếm hóa đơn"
+              placeholder="Tìm mã đơn, bàn, món, khách hoặc nhân viên… (Ctrl+K)"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="tw:h-8 tw:min-w-48 tw:flex-1 tw:text-sm"
+            />
+            <WorkspaceSelect
+              label="Trạng thái hóa đơn"
+              value={tab}
+              onChange={(value) => switchTab(value as typeof tab)}
+              options={[
+                ['COMPLETED', 'Đã thanh toán'],
+                ['OPEN', `Đang mở (${openSales.filter((s) => ['DRAFT', 'CONFIRMED'].includes(s.status)).length})`],
+                ['CANCELLED', 'Đã hủy'],
+              ]}
+            />
+            <WorkspaceSelect
+              label="Sắp xếp hóa đơn"
+              value={sort}
+              onChange={(value) => setSort(value as typeof sort)}
+              options={[
+                ['newest', 'Mới nhất'],
+                ['oldest', tab === 'OPEN' ? 'Mở lâu nhất' : 'Cũ nhất'],
+                ['amount_desc', 'Giá cao → thấp'],
+                ['amount_asc', 'Giá thấp → cao'],
+              ]}
+            />
+            <Button type="button" size="sm" onClick={exportSales}>Xuất Excel</Button>
+            {(activeChips.length > 0 || search.trim()) && (
+              <Button type="button" size="sm" variant="ghost" onClick={resetAllFilters}>Xóa lọc</Button>
+            )}
+          </CardContent>
+
+          <Separator />
+
+          {/* Hàng 2 & 3: Bộ lọc nâng cao luôn hiển thị, bố trí gọn trên 2 dòng */}
+          <CardContent className="tw:flex tw:flex-col tw:gap-2.5 tw:px-3 tw:py-2.5">
+            <div className="tw:grid tw:grid-cols-2 tw:gap-2 tw:sm:grid-cols-3 tw:lg:grid-cols-6">
+              <WorkspaceSelect label="Loại đơn" value={kind} onChange={value => setKind(value as typeof kind)}
+                options={[[ '', 'Mọi loại đơn' ], [ 'TABLE', 'Tại bàn' ], [ 'TAKEAWAY', 'Mang đi' ]]} className="tw:w-full" />
+              <WorkspaceSelect label="Bàn phục vụ" value={tableFilter} onChange={setTableFilter}
+                options={[[ '', 'Tất cả bàn' ], ...tableOptions.map(name => [name, name] as const)]} className="tw:w-full tw:tabular-nums" />
+              <WorkspaceSelect label="Người lập đơn" value={employee} onChange={setEmployee}
+                options={[[ '', 'Mọi nhân viên' ], ...employeeOptions.map(p => [p.id, p.name] as const)]} className="tw:w-full" />
+              {tab === 'OPEN' ? (
+                <WorkspaceSelect label="Trạng thái đơn mở" value={status} onChange={setStatus}
+                  options={[[ '', 'Mọi đơn mở' ], [ 'DRAFT', 'Nháp' ], [ 'CONFIRMED', 'Đang phục vụ' ]]} className="tw:w-full" />
+              ) : (
+                <WorkspaceSelect label="Phương thức thanh toán" value={paymentMethod}
+                  onChange={value => setPaymentMethod(value as typeof paymentMethod)}
+                  options={[[ '', 'Mọi PTTT' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} className="tw:w-full" />
+              )}
+              <div className="tw:col-span-2 tw:flex tw:items-center tw:gap-1.5">
+                <WorkspaceSelect label="Toán tử tổng tiền" value={operator} onChange={value => setOperator(value as Comparator)}
+                  options={Object.keys(comparators).map(value => [value, value])} className="tw:w-16 tw:shrink-0" />
+                <Input type="number" min={0} step="0.01" placeholder="Tổng tiền (₫)…"
+                  className="tw:h-8 tw:min-w-0 tw:flex-1 tw:text-xs"
+                  value={amount} onChange={(e) => setAmount(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:text-xs">
+              <div role="group" aria-label="Tỉnh/TP · Phép Hợp (OR)" className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
+                <span className="tw:text-muted-foreground">Tỉnh/TP (OR):</span>
+                {cityOptions.map(city => (
+                  <label key={city} className="tw:m-0 tw:flex tw:cursor-pointer tw:items-center tw:gap-1.5 tw:rounded-md tw:border tw:border-solid tw:border-border tw:px-2 tw:py-1 tw:text-xs tw:font-normal">
+                    <Checkbox checked={cities.includes(city)}
+                      onCheckedChange={checked => setCities(previous => checked ? [...previous, city] : previous.filter(value => value !== city))} />
+                    {city}
+                  </label>
+                ))}
+              </div>
+              <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-muted-foreground tw:tabular-nums">
+                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('500000'); }}>≥ 500k</Button>
+                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('1000000'); }}>≥ 1tr</Button>
+                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('<='); setAmount('300000'); }}>≤ 300k</Button>
+              </div>
+            </div>
+          </CardContent>
+
+              <Separator />
+              <CardContent className="tw:flex tw:flex-wrap tw:items-end tw:gap-2 tw:p-4">
+                {tab !== 'OPEN' ? (
+                  <>
+                    <label className={fieldClass}>
+                      Từ ngày
+                      <Input type="date" value={start} onChange={e => setStart(e.target.value)} />
+                    </label>
+                    <label className={fieldClass}>
+                      Đến ngày
+                      <Input type="date" value={end} onChange={e => setEnd(e.target.value)} />
+                    </label>
+                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('today')}>Hôm nay</Button>
+                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('week')}>7 ngày</Button>
+                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('month')}>Tháng này</Button>
+                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('all')}>Tất cả ngày</Button>
+                  </>
+                ) : (
+                  <p className={hintClass}>Đơn đang mở bao gồm cả các đơn từ ca trước, không giới hạn ngày.</p>
+                )}
+              </CardContent>
+            </Card>
+            {!validDateRange && tab !== 'OPEN' && (
+              <p className={alertClass}>Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>
+            )}
+
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:text-sm tw:text-muted-foreground tw:tabular-nums">
+              <span>Tìm thấy <strong className="tw:text-foreground">{shown.length}</strong> hóa đơn · Tổng giá trị: <strong className="tw:text-foreground">{money(filteredTotalAmount)}</strong></span>
+              {activeChips.length > 0 && (
+                <div className="tw:flex tw:flex-wrap tw:gap-2">
+                  {activeChips.map(chip => (
+                    <Button key={chip.key} type="button" variant="outline" size="xs" onClick={chip.clear} title="Bấm để bỏ tiêu chí này">
+                      {chip.label} <span aria-hidden="true">×</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <Card className="tw:min-w-0 tw:gap-0 tw:py-0">
+              <div
+                className="tw:min-w-0 tw:rounded-t-lg tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring"
+                ref={resultsTable}
+                tabIndex={0}
+                aria-label="Danh sách hóa đơn. Dùng phím mũi tên để chọn, Enter để mở."
+                onKeyDown={event => {
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    selectRelative(event.key === 'ArrowDown' ? 1 : -1);
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    if (!selectedSale) selectRelative(1);
+                    else open(selectedSale);
+                  }
+                }}
+              >
+                <Table className="tw:tabular-nums">
+                  <TableHeader className="tw:bg-background tw:[&_th]:bg-background">
+                    <TableRow>
+                      <TableHead>Mã đơn / mở lúc</TableHead>
+                      <TableHead className="tw:text-right tw:tabular-nums">Tổng tiền</TableHead>
+                      <TableHead>Voucher / Giảm giá</TableHead>
+                      <TableHead>Trạng thái</TableHead>
+                      <TableHead>Bàn / loại</TableHead>
+                      <TableHead>Người lập</TableHead>
+                      {tab !== 'OPEN' && (
+                        <TableHead>{tab === 'COMPLETED' ? 'Thanh toán' : 'Hủy lúc'}</TableHead>
+                      )}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pager.rows.map((s) => {
+                      const isSelected = s.id === selectedId;
+                      const discountNum = Number(s.discountAmount || 0);
+                      return (
+                        <TableRow
+                          key={s.id}
+                          className="tw:cursor-pointer tw:data-[state=selected]:bg-muted"
+                          data-state={isSelected ? 'selected' : undefined}
+                          onClick={() => {
+                            setSelectedId(s.id);
+                            resultsTable.current?.focus({ preventScroll: true });
+                          }}
+                          aria-selected={isSelected}
+                        >
+                          <TableCell>
+                            <strong className="tw:font-mono tw:font-medium tw:tabular-nums" title={s.code}>
+                              {shortOrderCode(s.code)}
+                            </strong>
+                            <small className={detailClass}>{dateVN(s.createdAt)}</small>
+                          </TableCell>
+                          <TableCell className="tw:text-right tw:tabular-nums">
+                            <strong>{money(s.total)}</strong>
+                          </TableCell>
+                          <TableCell className="tw:tabular-nums">
+                            {s.voucherCode || discountNum > 0 ? (
+                              <>
+                                <strong className="tw:font-mono tw:text-xs">{s.voucherCode || 'Giảm giá'}</strong>
+                                {discountNum > 0 && (
+                                  <small className={detailClass}>−{money(discountNum)}</small>
+                                )}
+                              </>
+                            ) : (
+                              <span className="tw:text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={`tw:rounded-md ${saleStatusBadgeClass(s.status)}`}>
+                              {statuses[s.status]}
+                            </Badge>
+                            {s.status === 'CONFIRMED' && s.lines.some((l) => !l.sentAt) && (
+                              <small className={detailClass}>Có món nháp</small>
+                            )}
+                          </TableCell>
+                          <TableCell>{s.table?.name || 'Mang đi'}</TableCell>
+                          <TableCell>{s.createdBy.name}</TableCell>
+                          {tab !== 'OPEN' && (
+                            <TableCell className="tw:tabular-nums">
+                              {dateVN(
+                                tab === 'COMPLETED'
+                                  ? s.payment?.paidAt || s.createdAt
+                                  : s.closedAt || s.createdAt,
+                              )}
+                              {s.payment && (
+                                <small className={detailClass}>
+                                  {s.payment.method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}
+                                </small>
+                              )}
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {loadingHistory && tab !== 'OPEN' && (
+                <p className="tw:m-0 tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">
+                  Đang tải hóa đơn…
+                </p>
+              )}
+              {(!loadingHistory || tab === 'OPEN') && !shown.length && (
+                <p className="tw:m-0 tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">
+                  Không có hóa đơn phù hợp điều kiện lọc.
+                </p>
+              )}
+              <Separator />
+              {tab === 'OPEN' ? (
+                <WorkspacePagination pager={pager} />
+              ) : (
+                <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:px-4 tw:py-3 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
+                  <span>
+                    Hiển thị <strong>{historySales.length}</strong> / <strong>{serverTotal.toLocaleString('vi-VN')}</strong> hóa đơn · Trang <strong>{serverPage}</strong> / <strong>{serverTotalPages}</strong>
+                  </span>
+                  <div className="tw:flex tw:items-center tw:gap-2">
+                    <select
+                      aria-label="Số dòng mỗi trang"
+                      className="tw:h-8 tw:rounded-md tw:border tw:border-input tw:bg-background tw:px-2 tw:text-xs"
+                      value={serverPageSize}
+                      onChange={(e) => setServerPageSize(Number(e.target.value))}
+                    >
+                      <option value={20}>20 / trang</option>
+                      <option value={50}>50 / trang</option>
+                      <option value={100}>100 / trang</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={serverPage <= 1 || loadingHistory}
+                      onClick={() => setServerPage((p) => Math.max(1, p - 1))}
+                    >
+                      Trước
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={serverPage >= serverTotalPages || loadingHistory}
+                      onClick={() => setServerPage((p) => Math.min(serverTotalPages, p + 1))}
+                    >
+                      Sau
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+      </section>
+
+      {selectedSale && (
+        <SaleSidePeek
+          key={selectedSale.id}
+          sale={selectedSale}
+          user={user}
+          onClose={() => setSelectedId('')}
+          onOpenEditor={(sale) => open(sale)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,163 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import LookupPickerModal from './lookup-picker-modal';
+import { api, money, type Product, type Promotion, type PromotionCategory, type Sale } from './sales-api';
+import { dateVN, dayVN, shiftDay, todayVN } from './sales-dates';
+
+export type ManagedPromotion = Promotion & {
+  description: string;
+  product: { id: string; code: string; name: string } | null;
+  _count: { sales: number };
+  sales: Pick<Sale, 'id' | 'code' | 'discountAmount' | 'createdAt' | 'customer' | 'status'>[];
+};
+
+export default function PromotionForm({ promotion, category, products, onClose, onSaved }: {
+  promotion: ManagedPromotion | null;
+  category: PromotionCategory;
+  products: Product[];
+  onClose: () => void;
+  onSaved: (id: string | null) => Promise<void>;
+}) {
+  const [values, setValues] = useState({
+    code: promotion?.code ?? '',
+    name: promotion?.name ?? '',
+    discountType: promotion?.discountType ?? 'PERCENT',
+    discountValue: promotion?.discountValue ?? '',
+    minOrderAmount: promotion?.minOrderAmount ?? '0',
+    maxDiscountAmount: promotion?.maxDiscountAmount ?? '',
+    productId: promotion?.productId ?? '',
+    usageLimit: promotion?.usageLimit?.toString() ?? '',
+    startAt: promotion ? dayVN(promotion.startAt) : todayVN(),
+    endAt: promotion ? dayVN(promotion.endAt) : shiftDay(todayVN(), 30),
+    status: promotion?.status ?? 'ACTIVE',
+    description: promotion?.description ?? '',
+  });
+  const [picker, setPicker] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const selectedProduct = products.find(product => product.id === values.productId) ?? promotion?.product;
+  type Field = keyof typeof values;
+  function update<Key extends Field>(field: Key, value: (typeof values)[Key]) {
+    setValues(previous => ({ ...previous, [field]: value }));
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (category === 'PRODUCT' && !values.productId) {
+      setError('Chọn món áp dụng.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      // [REALTIME-SYNC]: Lưu khuyến mãi vào DB rồi tải lại danh sách.
+      const saved = await api<{ id: string }>(promotion ? `promotions/${promotion.id}` : 'promotions', promotion ? 'PUT' : 'POST', {
+        ...values,
+        category,
+        startAt: promotion && values.startAt === dayVN(promotion.startAt) ? promotion.startAt : `${values.startAt}T00:00:00+07:00`,
+        endAt: promotion && values.endAt === dayVN(promotion.endAt) ? promotion.endAt : `${values.endAt}T23:59:59.999+07:00`,
+      });
+      await onSaved(saved.id);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Không lưu được khuyến mãi');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!promotion || busy || !window.confirm(`Xóa khuyến mãi ${promotion.code}?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`promotions/${promotion.id}`, 'DELETE');
+      await onSaved(null);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Không xóa được khuyến mãi');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <aside className="sale-peek promotions-detail" aria-label="Chi tiết khuyến mãi">
+      <header className="sale-peek-header">
+        <h3>{promotion?.code || 'Tạo khuyến mãi'}</h3>
+        <button type="button" disabled={busy} aria-label="Đóng chi tiết khuyến mãi" onClick={onClose}>×</button>
+      </header>
+      <div className="sale-peek-body">
+        <form onSubmit={save}>
+          <fieldset className="promotion-fields" disabled={busy}>
+            <label>Mã<input required maxLength={40} value={values.code} onChange={e => update('code', e.target.value.toUpperCase())} /></label>
+            <label>Tên chương trình<input required maxLength={150} value={values.name} onChange={e => update('name', e.target.value)} /></label>
+            <label>
+              Hình thức giảm
+              <select value={values.discountType} onChange={e => update('discountType', e.target.value as Promotion['discountType'])}>
+                <option value="PERCENT">Phần trăm (%)</option>
+                <option value="FIXED">Số tiền (₫)</option>
+              </select>
+            </label>
+            <label>Giá trị giảm<input required type="number" min="0.01" step="0.01" max={values.discountType === 'PERCENT' ? 100 : undefined} value={values.discountValue} onChange={e => update('discountValue', e.target.value)} /></label>
+            <label>Đơn tối thiểu (₫)<input type="number" min="0" step="0.01" value={values.minOrderAmount} onChange={e => update('minOrderAmount', e.target.value)} /></label>
+            <label>Giảm tối đa (₫)<input type="number" min="0.01" step="0.01" value={values.maxDiscountAmount} onChange={e => update('maxDiscountAmount', e.target.value)} /></label>
+            <label>Bắt đầu<input required type="date" value={values.startAt} onChange={e => update('startAt', e.target.value)} /></label>
+            <label>Kết thúc<input required type="date" min={values.startAt} value={values.endAt} onChange={e => update('endAt', e.target.value)} /></label>
+            <label>Giới hạn lượt dùng<input type="number" min="1" step="1" value={values.usageLimit} onChange={e => update('usageLimit', e.target.value)} /></label>
+            <label>
+              Trạng thái
+              <select value={values.status} onChange={e => update('status', e.target.value as Promotion['status'])}>
+                <option value="ACTIVE">Đang áp dụng</option>
+                <option value="INACTIVE">Ngừng áp dụng</option>
+              </select>
+            </label>
+            {category === 'PRODUCT' && (
+              <div className="promotion-wide">
+                <label htmlFor="promotion-product">Món áp dụng</label>
+                <div className="lookup-field">
+                  <input id="promotion-product" readOnly value={selectedProduct ? `${selectedProduct.code} · ${selectedProduct.name}` : ''} />
+                  <button type="button" onClick={() => setPicker(true)} aria-label="Chọn món">...</button>
+                </div>
+              </div>
+            )}
+            <label className="promotion-wide">Ghi chú<textarea maxLength={500} value={values.description} onChange={e => update('description', e.target.value)} /></label>
+            <div className="promotion-wide lookup-field">
+              <button type="submit" className="primary">{busy ? 'Đang lưu…' : 'Lưu khuyến mãi'}</button>
+              {promotion && promotion._count.sales === 0 && <button type="button" className="danger" onClick={() => void remove()}>Xóa</button>}
+            </div>
+          </fieldset>
+        </form>
+        {error && <p className="error" role="alert">{error}</p>}
+        {promotion && (
+          <section className="sale-peek-section">
+            <h4>Hóa đơn gần đây ({promotion._count.sales})</h4>
+            <p>Lượt đã sử dụng: {promotion.usedCount}{promotion.usageLimit !== null && ` / ${promotion.usageLimit}`}</p>
+            {promotion.sales.length ? (
+              <table className="sale-peek-table">
+                <thead><tr><th>Hóa đơn</th><th>Thành viên</th><th className="numeric">Giảm giá</th></tr></thead>
+                <tbody>
+                  {promotion.sales.map(sale => (
+                    <tr key={sale.id}>
+                      <td>{sale.code}<small>{dateVN(sale.createdAt)}</small></td>
+                      <td>{sale.customer?.name || 'Khách lẻ'}</td>
+                      <td className="numeric">{money(sale.discountAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p>Chưa có hóa đơn áp dụng.</p>}
+          </section>
+        )}
+      </div>
+      {picker && (
+        <LookupPickerModal
+          title="Chọn món áp dụng"
+          rows={products.map(product => ({ id: product.id, title: product.name, description: `${product.code} · ${money(product.sellingPrice)} / ${product.unit.symbol}` }))}
+          onChoose={id => { update('productId', id); setPicker(false); }}
+          onClose={() => setPicker(false)}
+        />
+      )}
+    </aside>
+  );
+}

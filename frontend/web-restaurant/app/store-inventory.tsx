@@ -1,8 +1,16 @@
 'use client';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, fmt } from './sales-api';
 import { Drawer } from './document-ui';
-import { Pagination, usePagination } from './list-pagination';
+import { usePagination } from './list-pagination';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { alertClass, detailClass, fieldClass, hintClass, WorkspacePagination, WorkspaceSelect } from './sales-workspace-ui';
 type Lot = { seenInStore: boolean; id: string; code: string; expiryDate: string; expired: boolean; daysRemaining: number; store: string; storeHeld: string; available: string };
 type Stock = { lots: Lot[]; expired: string; untracked: string; status: string; sellingPrice: string; id: string; code: string; name: string; unit: { symbol: string }; warehouse: string; stock: string; available: string; held: string; reserved: string; shortage: string };
 type Adjustment = { lot: { code: string; expiryDate: string } | null; id: string; kind: string; quantity: string; status: string; reason: string; requestedAt: string; approvedAt: string | null; requestedBy: { name: string }; reviewedBy: { name: string } | null; product: { name: string; unit: { symbol: string } } };
@@ -33,8 +41,225 @@ export default function StoreInventory() {
   const allLots = rows.flatMap(product => product.lots.map(lot => ({ ...lot, product }))).filter(l => l.seenInStore);
   const lotsPage = usePagination(allLots, 'lots');
   const state = (v: string) => ({ PENDING: 'Chờ kho duyệt', APPROVED: 'Đã ghi sổ', REJECTED: 'Từ chối' }[v] || v);
-  return <section className="panel"><h2>Tồn tại cửa hàng</h2><p className="sales-caption">Còn bán được chỉ tính các lô còn hạn, trừ lượng đã giữ cho đơn khách hoặc đề nghị hoàn/hủy. Tồn sổ chỉ giảm khi thu tiền hoặc duyệt hoàn/hủy, nên có thể gồm cả món đã mang ra cho đơn chưa thanh toán.</p><div className="sales-controls"><button disabled={busy || loading} onClick={() => void load()}>Tải lại</button><select aria-label="Góc nhìn tồn cửa hàng" value={view} onChange={e => setView(e.target.value)}><option value="stock">Lượng đang có</option><option value="incoming">Phiếu chuyển từ kho</option><option value="lots">Lô & hạn sử dụng</option><option value="history">Lịch sử hoàn / hao hụt</option></select>{view === 'stock' && <input aria-label="Tìm tồn cửa hàng" placeholder="Tìm thành phẩm…" value={search} onChange={e => setSearch(e.target.value)} />}</div>{view==='stock'&&<div className="sales-controls"><select aria-label="Tình trạng hàng cửa hàng" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">Mọi tình trạng</option><option value="IN">Còn bán được</option><option value="OUT">Hết lượng có thể bán</option><option value="HELD">Có lượng chờ hoàn/hủy</option><option value="BLOCKED">Chưa mở bán / ngừng bán</option></select><select aria-label="Sắp xếp tồn cửa hàng" value={sort} onChange={e=>setSort(e.target.value)}><option value="available">Còn bán được ít nhất</option><option value="high">Còn bán được nhiều nhất</option><option value="name">Tên A–Z</option></select><span>{shown.length} thành phẩm · số lượng theo đơn vị từng món</span></div>}{notice && <p className="sales-notice" role="status">{notice}</p>}{error && <p className="error" role="alert">{error}</p>}{loading ? <p>Đang tải…</p> : view === 'stock' ? <><div className="table-wrap"><table><thead><tr><th>Thành phẩm</th><th>Còn bán được</th><th>Giữ cho đơn chưa thu tiền</th><th>Chờ hoàn / hủy</th><th>Đối chiếu</th><th>Xử lý</th></tr></thead><tbody>{pager.rows.map(r => <tr key={r.id}><td><strong>{r.name}</strong>{Number(r.expired) > 0 && <small className="sales-warning">Hết hạn: {fmt(r.expired)} {r.unit.symbol} · cần hủy</small>}{Number(r.untracked) !== 0 && <small className="sales-warning">Chưa gán lô: {fmt(r.untracked)} {r.unit.symbol}</small>}<small>{r.code} · {r.unit.symbol}</small></td><td><strong className={r.status==='ACTIVE'&&Number(r.sellingPrice)>0&&Number(r.available)>0?'store-available':'sales-warning'}>{r.status==='ACTIVE'&&Number(r.sellingPrice)>0?fmt(r.available)+' '+r.unit.symbol:'Chưa mở bán'}</strong>{(r.status!=='ACTIVE'||Number(r.sellingPrice)<=0)&&<small>{r.status!=='ACTIVE'?'Ngừng sử dụng':'Chưa thiết lập giá'} · {fmt(r.available)} {r.unit.symbol} chưa giữ cho đơn / phiếu.</small>}</td><td>{fmt(r.reserved)}{Number(r.shortage)>0&&<small className="sales-warning">Thiếu {fmt(r.shortage)} so với lượng đang giữ; cần đối chiếu.</small>}</td><td>{fmt(r.held)}</td><td><details className="stock-ledger"><summary>Tồn sổ</summary><strong>{fmt(r.stock)} {r.unit.symbol}</strong><small>Tồn sổ − giữ cho đơn − chờ hoàn/hủy = còn bán được.</small></details></td><td><button disabled={busy || !!error || Number(r.stock) <= 0} onClick={() => { setEditing(r); setQuantity(''); setReason(''); setKind('RETURN'); setLot(''); setError(''); }}>Hoàn / hao hụt</button></td></tr>)}</tbody></table></div>{!pager.rows.length && <p className="empty">Chưa có thành phẩm.</p>}<Pagination pager={pager} /></> : view === 'lots' ? <><p className="sales-caption">Lô hết hạn vẫn còn trong tồn sổ nhưng không được bán/hoàn. Đề nghị hủy từ hàng tương ứng ở Lượng đang có.</p><div className="table-wrap"><table><thead><tr><th>Thành phẩm / lô</th><th>HSD</th><th>Tại cửa hàng</th><th>Còn bán được</th></tr></thead><tbody>{lotsPage.rows.map(l => <tr key={l.id}><td>{l.product.name}<small>{l.code}</small></td><td>{l.expiryDate.slice(0, 10)}<small className={l.expired ? 'sales-warning' : ''}>{l.expired ? 'Đã hết hạn' : l.daysRemaining === 0 ? 'Hết hạn hôm nay' : 'Còn ' + l.daysRemaining + ' ngày'}</small></td><td>{fmt(l.store)} {l.product.unit.symbol}</td><td>{fmt(l.available)} {l.product.unit.symbol}</td></tr>)}</tbody></table></div>{!allLots.length && <p>Chưa có lô thành phẩm.</p>}<Pagination pager={lotsPage} /></> : view === 'incoming' ? <><div className="table-wrap"><table><thead><tr><th>Phiếu chuyển</th><th>Hàng bàn giao</th><th>Lý do / người lập</th><th>Trạng thái</th></tr></thead><tbody>{receipts.rows.map(d => <tr key={d.id}><td>{d.id.slice(0, 8)}<small>{new Date(d.requestedAt).toLocaleString('vi-VN')}</small></td><td>{d.lines.map(l => <div key={l.id}>{l.product.name}: {fmt(l.quantity)} {l.product.unit.symbol}</div>)}</td><td>{d.reason}<small>{d.requestedBy.name}</small></td><td>{state(d.status)}<small>{d.reviewedBy?.name}</small></td></tr>)}</tbody></table></div>{!incoming.length && <p className="empty">Kho chưa lập phiếu chuyển.</p>}<Pagination pager={receipts} /></> : <><div className="table-wrap"><table><thead><tr><th>Đề nghị</th><th>Thành phẩm</th><th>Lý do / người lập</th><th>Trạng thái</th></tr></thead><tbody>{history.rows.map(d => <tr key={d.id}><td>{d.kind === 'RETURN' ? 'Hoàn về kho' : 'Hao hụt / hủy'}<small>{d.id.slice(0, 8)} · {new Date(d.requestedAt).toLocaleString('vi-VN')}</small></td><td>{d.product.name}{d.lot && <small>Lô {d.lot.code} · HSD {d.lot.expiryDate.slice(0, 10)}</small>}<small>{fmt(d.quantity)} {d.product.unit.symbol}</small></td><td>{d.reason}<small>{d.requestedBy.name}</small></td><td>{state(d.status)}<small>{d.reviewedBy?.name} · {d.approvedAt && new Date(d.approvedAt).toLocaleString('vi-VN')}</small></td></tr>)}</tbody></table></div>{!docs.length && <p className="empty">Chưa có đề nghị hoàn / hao hụt.</p>}<Pagination pager={history} /></>}
-  {editing && <Drawer title={'Hoàn / hao hụt · ' + editing.name} locked={busy} onClose={() => setEditing(undefined)} form><form onSubmit={submit}><fieldset disabled={busy}><p>Chọn đúng lô thực tế cần hoàn/hủy. Không lấy lượng đã giữ cho đơn khách.</p>{Number(editing.untracked) !== 0 && <p className="error">Có tồn cũ chưa gán lô; không tự đặt HSD cho dữ liệu này.</p>}<label>Lô thành phẩm<select required value={lotId} onChange={e => { const lot = editing.lots.find(l => l.id === e.target.value); setLot(e.target.value); setQuantity(''); if (lot?.expired) { setKind('WASTE'); setReason('Thành phẩm hết hạn'); } }}><option value="">Chọn lô</option>{editing.lots.filter(l => Number(l.store) > 0).map(l => <option key={l.id} value={l.id}>{l.code} · HSD {l.expiryDate.slice(0, 10)} · {l.expired ? 'Hết hạn, chỉ hủy' : 'Còn hạn'}</option>)}</select></label><small>Còn xử lý được {fmt(lotRoom)} {editing.unit.symbol} ở lô đã chọn.</small><label>Hình thức<select value={kind} onChange={e => setKind(e.target.value)}><option value="RETURN" disabled={selectedLot?.expired}>Hoàn hàng còn sử dụng được về kho</option><option value="WASTE">Hao hụt / hủy hàng không sử dụng được</option></select></label><label>Số lượng ({editing.unit.symbol})<input required type="number" min="0.001" max={lotRoom} step="0.001" value={quantity} onChange={e => setQuantity(e.target.value)} /></label><label>Lý do<textarea required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label><p className="hint">{kind === 'RETURN' ? 'Quản lý kho kiểm tra chất lượng và nhận hàng trước khi duyệt hoàn.' : 'Duyệt hao hụt chỉ giảm cửa hàng, không nhập lại kho và không tạo doanh thu.'}</p>{error && <p className="error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" onClick={() => setEditing(undefined)}>Hủy</button><button disabled={!selectedLot || lotRoom <= 0} className="primary">Gửi quản lý kho</button></div></fieldset></form></Drawer>}
-  </section>;
+  return (
+    <section aria-label="Tồn cửa hàng" className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4 tw:font-sans tw:text-foreground tw:tabular-nums">
+      <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-3">
+        <div className="tw:space-y-2">
+          <p className={`${hintClass} tw:max-w-3xl`}>Còn bán được chỉ tính các lô còn hạn, trừ lượng đã giữ cho đơn khách hoặc đề nghị hoàn/hủy. Tồn sổ chỉ giảm khi thu tiền hoặc duyệt hoàn/hủy, nên có thể gồm cả món đã mang ra cho đơn chưa thanh toán.</p>
+        </div>
+        <Button type="button" variant="outline" disabled={busy || loading} onClick={() => void load()}>Tải lại</Button>
+      </div>
+      <Tabs value={view} activationMode="manual" onValueChange={setView} className="tw:min-w-0 tw:gap-4">
+        <div>
+          <div className="tw:overflow-x-auto tw:px-1 tw:pb-1">
+            <TabsList variant="line" aria-label="Góc nhìn tồn cửa hàng" className="tw:min-w-full tw:justify-start">
+              <TabsTrigger value="stock" className="tw:flex-none tw:px-3">Lượng đang có</TabsTrigger>
+              <TabsTrigger value="incoming" className="tw:flex-none tw:px-3">Phiếu chuyển từ kho</TabsTrigger>
+              <TabsTrigger value="lots" className="tw:flex-none tw:px-3">Lô &amp; hạn sử dụng</TabsTrigger>
+              <TabsTrigger value="history" className="tw:flex-none tw:px-3">Lịch sử hoàn / hao hụt</TabsTrigger>
+            </TabsList>
+          </div>
+          <Separator />
+        </div>
+        <TabsContent value={view} className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
+          {view === 'stock' && (
+            <Card className="tw:py-0">
+              <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:p-4">
+                <Input type="search" aria-label="Tìm tồn cửa hàng" placeholder="Tìm thành phẩm…" value={search}
+                  onChange={e => setSearch(e.target.value)} className="tw:min-w-36 tw:flex-1" />
+                <WorkspaceSelect label="Tình trạng hàng cửa hàng" value={filter} onChange={setFilter}
+                  options={[[ '', 'Mọi tình trạng' ], [ 'IN', 'Còn bán được' ], [ 'OUT', 'Hết lượng có thể bán' ], [ 'HELD', 'Có lượng chờ hoàn/hủy' ], [ 'BLOCKED', 'Chưa mở bán / ngừng bán' ]]} />
+                <WorkspaceSelect label="Sắp xếp tồn cửa hàng" value={sort} onChange={setSort}
+                  options={[[ 'available', 'Còn bán được ít nhất' ], [ 'high', 'Còn bán được nhiều nhất' ], [ 'name', 'Tên A–Z' ]]} />
+                <span className="tw:text-xs tw:text-muted-foreground tw:tabular-nums">{shown.length} thành phẩm · số lượng theo đơn vị từng món</span>
+              </CardContent>
+            </Card>
+          )}
+          {notice && <p className="tw:m-0 tw:rounded-md tw:border tw:border-solid tw:border-border tw:bg-card tw:px-4 tw:py-3 tw:text-sm" role="status">{notice}</p>}
+          {error && <p className={alertClass} role="alert">{error}</p>}
+          {loading ? (
+            <Card role="status"><CardContent className={hintClass}>Đang tải…</CardContent></Card>
+          ) : view === 'stock' ? (
+            <InventoryTable headers={['Thành phẩm', 'Còn bán được', 'Giữ cho đơn chưa thu tiền', 'Chờ hoàn / hủy', 'Đối chiếu', 'Xử lý']}
+              pager={pager} empty={!pager.rows.length ? 'Chưa có thành phẩm.' : undefined} numericColumns={[1, 2, 3]}>
+              {pager.rows.map(r => (
+                <TableRow key={r.id}>
+                  <TableCell className="tw:min-w-36 tw:px-4 tw:whitespace-normal">
+                    <strong>{r.name}</strong>
+                    {Number(r.expired) > 0 && <small className={warningClass}>Hết hạn: {fmt(r.expired)} {r.unit.symbol} · cần hủy</small>}
+                    {Number(r.untracked) !== 0 && <small className={warningClass}>Chưa gán lô: {fmt(r.untracked)} {r.unit.symbol}</small>}
+                    <small className={`${detailClass} tw:font-mono`}>{r.code} · {r.unit.symbol}</small>
+                  </TableCell>
+                  <TableCell className="tw:text-right">
+                    <strong className={r.status==='ACTIVE'&&Number(r.sellingPrice)>0&&Number(r.available)>0 ? 'tw:text-foreground' : 'tw:text-warning-foreground'}>
+                      {r.status==='ACTIVE'&&Number(r.sellingPrice)>0?fmt(r.available)+' '+r.unit.symbol:'Chưa mở bán'}
+                    </strong>
+                    {(r.status!=='ACTIVE'||Number(r.sellingPrice)<=0) && (
+                      <small className={`${detailClass} tw:ml-auto tw:max-w-44 tw:whitespace-normal`}>
+                        {r.status!=='ACTIVE'?'Ngừng sử dụng':'Chưa thiết lập giá'} · {fmt(r.available)} {r.unit.symbol} chưa giữ cho đơn / phiếu.
+                      </small>
+                    )}
+                  </TableCell>
+                  <TableCell className="tw:text-right">
+                    {fmt(r.reserved)}
+                    {Number(r.shortage)>0 && <small className={`${warningClass} tw:ml-auto tw:max-w-40 tw:whitespace-normal`}>Thiếu {fmt(r.shortage)} so với lượng đang giữ; cần đối chiếu.</small>}
+                  </TableCell>
+                  <TableCell className="tw:text-right">{fmt(r.held)}</TableCell>
+                  <TableCell>
+                    <details className="tw:rounded-md tw:bg-background tw:px-2 tw:py-1">
+                      <summary className="tw:cursor-pointer tw:text-label-sm">Tồn sổ</summary>
+                      <strong>{fmt(r.stock)} {r.unit.symbol}</strong>
+                      <small className={`${detailClass} tw:max-w-40 tw:whitespace-normal`}>Tồn sổ − giữ cho đơn − chờ hoàn/hủy = còn bán được.</small>
+                    </details>
+                  </TableCell>
+                  <TableCell className="tw:px-4 tw:text-right">
+                    <Button type="button" variant="outline" size="sm" disabled={busy || !!error || Number(r.stock) <= 0}
+                      onClick={() => { setEditing(r); setQuantity(''); setReason(''); setKind('RETURN'); setLot(''); setError(''); }}>
+                      Hoàn / hao hụt
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </InventoryTable>
+          ) : view === 'lots' ? (
+            <>
+              <p className={hintClass}>Lô hết hạn vẫn còn trong tồn sổ nhưng không được bán/hoàn. Đề nghị hủy từ hàng tương ứng ở Lượng đang có.</p>
+              <InventoryTable headers={['Thành phẩm / lô', 'HSD', 'Tại cửa hàng', 'Còn bán được']}
+                pager={lotsPage} empty={!allLots.length ? 'Chưa có lô thành phẩm.' : undefined} numericColumns={[2, 3]}>
+                {lotsPage.rows.map(l => (
+                  <TableRow key={l.id}>
+                    <TableCell className="tw:px-4">{l.product.name}<small className={`${detailClass} tw:font-mono`}>{l.code}</small></TableCell>
+                    <TableCell>{l.expiryDate.slice(0, 10)}<small className={l.expired ? warningClass : detailClass}>{l.expired ? 'Đã hết hạn' : l.daysRemaining === 0 ? 'Hết hạn hôm nay' : 'Còn ' + l.daysRemaining + ' ngày'}</small></TableCell>
+                    <TableCell className="tw:text-right">{fmt(l.store)} {l.product.unit.symbol}</TableCell>
+                    <TableCell className="tw:px-4 tw:text-right">{fmt(l.available)} {l.product.unit.symbol}</TableCell>
+                  </TableRow>
+                ))}
+              </InventoryTable>
+            </>
+          ) : view === 'incoming' ? (
+            <InventoryTable headers={['Phiếu chuyển', 'Hàng bàn giao', 'Lý do / người lập', 'Trạng thái']}
+              pager={receipts} empty={!incoming.length ? 'Kho chưa lập phiếu chuyển.' : undefined}>
+              {receipts.rows.map(d => (
+                <TableRow key={d.id}>
+                  <TableCell className="tw:px-4"><span className="tw:font-mono">{d.id.slice(0, 8)}</span><small className={detailClass}>{new Date(d.requestedAt).toLocaleString('vi-VN')}</small></TableCell>
+                  <TableCell>{d.lines.map(l => <div key={l.id}>{l.product.name}: {fmt(l.quantity)} {l.product.unit.symbol}</div>)}</TableCell>
+                  <TableCell className="tw:min-w-32 tw:whitespace-normal">{d.reason}<small className={detailClass}>{d.requestedBy.name}</small></TableCell>
+                  <TableCell><Badge variant="outline" className="tw:rounded-md">{state(d.status)}</Badge><small className={detailClass}>{d.reviewedBy?.name}</small></TableCell>
+                </TableRow>
+              ))}
+            </InventoryTable>
+          ) : (
+            <InventoryTable headers={['Đề nghị', 'Thành phẩm', 'Lý do / người lập', 'Trạng thái']}
+              pager={history} empty={!docs.length ? 'Chưa có đề nghị hoàn / hao hụt.' : undefined}>
+              {history.rows.map(d => (
+                <TableRow key={d.id}>
+                  <TableCell className="tw:px-4">
+                    {d.kind === 'RETURN' ? 'Hoàn về kho' : 'Hao hụt / hủy'}
+                    <small className={detailClass}><span className="tw:font-mono">{d.id.slice(0, 8)}</span> · {new Date(d.requestedAt).toLocaleString('vi-VN')}</small>
+                  </TableCell>
+                  <TableCell>
+                    {d.product.name}
+                    {d.lot && <small className={detailClass}>Lô {d.lot.code} · HSD {d.lot.expiryDate.slice(0, 10)}</small>}
+                    <small className={detailClass}>{fmt(d.quantity)} {d.product.unit.symbol}</small>
+                  </TableCell>
+                  <TableCell className="tw:min-w-32 tw:whitespace-normal">{d.reason}<small className={detailClass}>{d.requestedBy.name}</small></TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="tw:rounded-md">{state(d.status)}</Badge>
+                    <small className={detailClass}>{d.reviewedBy?.name} · {d.approvedAt && new Date(d.approvedAt).toLocaleString('vi-VN')}</small>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </InventoryTable>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {editing && (
+        <Drawer title={'Hoàn / hao hụt · ' + editing.name} locked={busy} onClose={() => setEditing(undefined)} form>
+          <Card className="tw:gap-0 tw:py-0">
+            <CardContent className="tw:p-4">
+              <form onSubmit={submit} aria-busy={busy} className="tw:flex tw:flex-col tw:gap-4 tw:tabular-nums">
+                <p className={hintClass}>Chọn đúng lô thực tế cần hoàn/hủy. Không lấy lượng đã giữ cho đơn khách.</p>
+                {Number(editing.untracked) !== 0 && <p className={alertClass}>Có tồn cũ chưa gán lô; không tự đặt HSD cho dữ liệu này.</p>}
+                <div className={fieldClass}>
+                  <span>Lô thành phẩm</span>
+                  <WorkspaceSelect label="Lô thành phẩm" required disabled={busy} value={lotId} placeholder="Chọn lô"
+                    onEscapeKeyDown={event => event.stopPropagation()}
+                    onChange={value => {
+                      const lot = editing.lots.find(l => l.id === value);
+                      setLot(value); setQuantity('');
+                      if (lot?.expired) { setKind('WASTE'); setReason('Thành phẩm hết hạn'); }
+                    }}
+                    options={editing.lots.filter(l => Number(l.store) > 0).map(l => [
+                      l.id, `${l.code} · HSD ${l.expiryDate.slice(0, 10)} · ${l.expired ? 'Hết hạn, chỉ hủy' : 'Còn hạn'}`,
+                    ])} className="tw:w-full tw:tabular-nums" />
+                  <small className={detailClass}>Còn xử lý được {fmt(lotRoom)} {editing.unit.symbol} ở lô đã chọn.</small>
+                </div>
+                <div className={fieldClass}>
+                  <span>Hình thức</span>
+                  <WorkspaceSelect label="Hình thức" disabled={busy} value={kind} onChange={setKind}
+                    onEscapeKeyDown={event => event.stopPropagation()}
+                    options={[
+                      ['RETURN', 'Hoàn hàng còn sử dụng được về kho', selectedLot?.expired],
+                      ['WASTE', 'Hao hụt / hủy hàng không sử dụng được'],
+                    ]} className="tw:w-full" />
+                </div>
+                <label className={fieldClass}>
+                  Số lượng ({editing.unit.symbol})
+                  <Input required disabled={busy} type="number" min="0.001" max={lotRoom} step="0.001"
+                    value={quantity} onChange={e => setQuantity(e.target.value)} />
+                </label>
+                <label className={fieldClass}>
+                  Lý do
+                  <textarea required disabled={busy} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)}
+                    className="tw:mt-0 tw:min-h-24 tw:w-full tw:resize-y tw:rounded-md tw:border tw:border-solid tw:border-input tw:bg-card tw:px-3 tw:py-2 tw:font-sans tw:text-sm tw:text-foreground tw:focus-visible:outline-none tw:focus-visible:ring-3 tw:focus-visible:ring-ring/50 tw:disabled:opacity-50" />
+                </label>
+                <p className="tw:m-0 tw:rounded-md tw:bg-background tw:p-3 tw:text-sm tw:text-muted-foreground">
+                  {kind === 'RETURN' ? 'Quản lý kho kiểm tra chất lượng và nhận hàng trước khi duyệt hoàn.' : 'Duyệt hao hụt chỉ giảm cửa hàng, không nhập lại kho và không tạo doanh thu.'}
+                </p>
+                {error && <p className={alertClass} role="alert">{error}</p>}
+                <Separator />
+                <div className="tw:flex tw:justify-end tw:gap-2">
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => setEditing(undefined)}>Hủy</Button>
+                  <Button type="submit" disabled={busy || !selectedLot || lotRoom <= 0}>Gửi quản lý kho</Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </Drawer>
+      )}
+    </section>
+  );
+}
+
+const warningClass = 'tw:mt-1 tw:block tw:text-xs tw:text-warning-foreground';
+
+function InventoryTable({ headers, numericColumns = [], pager, empty, children }: {
+  headers: string[];
+  numericColumns?: number[];
+  pager: ReturnType<typeof usePagination>;
+  empty?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="tw:min-w-0 tw:gap-0 tw:overflow-hidden tw:py-0">
+      <Table className="tw:tabular-nums">
+        <TableHeader className="tw:bg-background tw:[&_th]:bg-background">
+          <TableRow>
+            {headers.map((header, index) => (
+              <TableHead key={header} scope="col"
+                className={`${index === 0 || index === headers.length - 1 ? 'tw:px-4' : ''} ${numericColumns.includes(index) ? 'tw:text-right' : ''}`}>
+                {header}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>{children}</TableBody>
+      </Table>
+      {empty && <p className="tw:m-0 tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">{empty}</p>}
+      <Separator />
+      <WorkspacePagination pager={pager} />
+    </Card>
+  );
 }
 

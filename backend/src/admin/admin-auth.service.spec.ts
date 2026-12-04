@@ -17,6 +17,13 @@ describe('Đăng nhập, quyền vào từng web và hiệu lực phiên', () =>
     const { svc } = setup([right]); await expect(svc.login({ username: 'qa', password }, false, web)).rejects.toThrow('chưa được cấp quyền');
   });
   it('quyền kho không được vào Admin server', async () => { const { svc } = setup(['inventory:view']); await expect(svc.login({ username: 'qa', password })).rejects.toThrow('System Admin'); });
+  it.each(['payroll:manage', 'customer:manage'])('quyền %s chỉ mở phần nghiệp vụ được cấp', async (permission) => {
+    const { svc } = setup([permission]);
+    const { token } = await svc.login({ username: 'qa', password });
+    await expect(svc.authenticate(token, false)).resolves.toMatchObject({ permissions: [permission] });
+    await expect(svc.authenticate(token)).rejects.toThrow('không có toàn quyền');
+    await expect(svc.authenticate(token, false)).resolves.toMatchObject({ permissions: [permission] });
+  });
   it('sai mật khẩu không tạo phiên', async () => { const { svc } = setup(['*']); await expect(svc.login({ username: 'qa', password: 'wrong' })).rejects.toThrow('không đúng'); });
   it.each(['account', 'employee', 'password', 'role', 'permissions'])('phiên mất hiệu lực khi thay đổi %s', async change => {
     const { svc, account } = setup(['*']); const { token } = await svc.login({ username: 'qa', password });

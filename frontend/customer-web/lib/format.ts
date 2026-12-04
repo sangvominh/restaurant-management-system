@@ -4,6 +4,9 @@ export const MAX_CART_LINES = 50;
 export const MAX_ITEM_NOTE_LENGTH = 300;
 export const MAX_ORDER_NOTE_LENGTH = 500;
 
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const WEIGHT_OR_VOLUME_TOKENS = new Set([
   "kg",
   "kilogam",
@@ -16,6 +19,41 @@ const WEIGHT_OR_VOLUME_TOKENS = new Set([
 const vndFormatter = new Intl.NumberFormat("vi-VN", {
   maximumFractionDigits: 0,
 });
+
+/**
+ * Loại bỏ tiền tố `[BBQ mẫu]` (nếu có) khỏi tên danh mục để hiển thị gọn gàng cho thực khách.
+ */
+export function cleanCategoryName(name: string | null | undefined): string {
+  if (!name) return "";
+  return name.replace(/^\[BBQ mẫu\]\s*/i, "").trim();
+}
+
+/**
+ * Chuẩn hóa chuỗi tiếng Việt (bỏ dấu, chuyển đ -> d, chữ thường) phục vụ tìm kiếm tức thì.
+ */
+export function normalizeVietnamese(text: string): string {
+  return text
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Kiểm tra chuỗi đích có khớp từ khóa tìm kiếm tiếng Việt không dấu hay không.
+ */
+export function matchesVietnameseSearch(
+  target: string | null | undefined,
+  query: string,
+): boolean {
+  const normalizedQuery = normalizeVietnamese(query);
+  if (!normalizedQuery) return true;
+  if (!target) return false;
+  return normalizeVietnamese(target).includes(normalizedQuery);
+}
 
 /**
  * Chuyển chuỗi Decimal từ API (ví dụ "690000" hoặc "0.25") sang số thực an toàn.
@@ -65,10 +103,10 @@ export function calculateLineTotal(
 }
 
 /**
- * Định dạng tiền tệ VNĐ dễ đọc theo chuẩn giao diện (ví dụ: 690.000đ).
+ * Định dạng tiền tệ VNĐ dễ đọc theo chuẩn giao diện (ví dụ: 185.000 ₫).
  */
 export function formatVnd(value: string | number | null | undefined): string {
-  return `${vndFormatter.format(Math.round(parseDecimal(value)))}đ`;
+  return `${vndFormatter.format(Math.round(parseDecimal(value)))} ₫`;
 }
 
 /**
@@ -121,7 +159,6 @@ const FRIENDLY_UNIT_LABELS: Record<string, { label: string; capitalized: string 
 
 /**
  * Giữ đúng đơn vị thực tế từ API Backend (kg, lít, phần, lon, chai, ly, cây...)
- * thay vì ép các món cân ký sang "phần".
  */
 export function formatServingUnit(unit?: {
   name?: string | null;
@@ -154,8 +191,6 @@ export function formatAvailableCount(available: string): number {
 
 /**
  * Tính số lượng tối đa có thể đặt của 1 món theo đúng tồn khả dụng từ API.
- * - Nếu inStock === false hoặc available <= 0: trả 0 (khóa nút thêm vào giỏ).
- * - Giữ nguyên phần lẻ thập phân (ví dụ 0.25 kg) để không bao giờ đặt vượt tồn cửa hàng.
  */
 export function getMaxOrderableQty(
   product: Pick<ProductItem, "inStock" | "available">,
@@ -167,7 +202,20 @@ export function getMaxOrderableQty(
 }
 
 /**
- * Số lượng mặc định khi bấm "+ Thêm vào giỏ" lần đầu.
+ * Kiểm tra món có sắp hết hàng không (chỉ hiển thị nhãn khi thật sự ít).
+ */
+export function isLowStockProduct(
+  product: Pick<ProductItem, "inStock" | "available" | "unit">,
+): boolean {
+  const maxOrderable = getMaxOrderableQty(product);
+  if (maxOrderable <= 0) return false;
+  return isWeightOrVolumeUnit(product.unit)
+    ? maxOrderable <= 0.75
+    : maxOrderable <= 3;
+}
+
+/**
+ * Số lượng mặc định khi bấm "+ Thêm" lần đầu.
  */
 export function getDefaultAddQty(
   product: Pick<ProductItem, "inStock" | "available" | "unit">,
@@ -207,4 +255,21 @@ export function resolveProductImageUrl(
     return `${apiBaseUrl.replace(/\/+$/, "")}${trimmed}`;
   }
   return null;
+}
+
+/**
+ * Định dạng nhãn bàn gọn đẹp cho header & order tray (tránh lặp chữ "Bàn").
+ */
+export function formatTableDisplayLabel(
+  tableName: string,
+  tableCode: string,
+  tableArea?: string | null,
+): string {
+  const cleanedName = cleanCategoryName(tableName);
+  const cleanedCode = cleanCategoryName(tableCode);
+  const rawName = (cleanedName || cleanedCode).trim();
+  if (!rawName) return "Mang đi";
+  const displayName = /^bàn\b/i.test(rawName) ? rawName : `Bàn ${rawName}`;
+  const cleanArea = cleanCategoryName(tableArea);
+  return cleanArea ? `${displayName} · ${cleanArea}` : displayName;
 }

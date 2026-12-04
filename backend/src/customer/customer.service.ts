@@ -516,18 +516,34 @@ export class CustomerService {
           newLineIds.push(createdLine.id);
         }
 
+        const orderSubtotal = order.lines.reduce(
+          (sum, line) => sum.plus(line.product.sellingPrice.mul(line.quantity)),
+          new Prisma.Decimal(0),
+        );
+
         await tx.sale.update({
           where: { id: existingSale.id },
-          data: { status: 'CONFIRMED', version: { increment: 1 } },
+          data: {
+            status: 'CONFIRMED',
+            version: { increment: 1 },
+            subtotalAmount: existingSale.subtotalAmount.plus(orderSubtotal),
+            ...(existingSale.customerId ? {} : order.customerId ? { customerId: order.customerId } : {}),
+          },
         });
         saleId = existingSale.id;
       } else {
+        const orderSubtotal = order.lines.reduce(
+          (sum, line) => sum.plus(line.product.sellingPrice.mul(line.quantity)),
+          new Prisma.Decimal(0),
+        );
         const createdSale = await tx.sale.create({
           data: {
             code: 'DB-' + randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase(),
             tableId: order.tableId,
+            customerId: order.customerId,
             createdById: employee.id,
             status: 'CONFIRMED',
+            subtotalAmount: orderSubtotal,
             version: 1,
             lines: {
               create: order.lines.map(line => ({

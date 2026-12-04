@@ -1,40 +1,400 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, fmt, money } from './sales-api';
-import { Pagination, usePagination } from './list-pagination';
-import { datePreset, dayVN, dateVN, exportSalesCsv } from './sales-dates';
-type Item = { id: string; name: string; category: string; unit: string; quantity: string; revenue: string };
-type Order = { id: string; code: string; table: string; paidAt: string; method: string; total: string; createdBy: string; productIds: string[] };
-type Report = { start: string; end: string; orders: number; paid: string; average: string; cash: string; transfer: string; granularity: string; trend: { key: string; paid: string; orders: number }[]; products: Item[]; sales: Order[] };
-const bucket = (date: string, granularity: string) => granularity==='hour' ? dayVN(date)+'T'+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',hourCycle:'h23'}).format(new Date(date)) : dayVN(date).slice(0,granularity==='month'?7:10);
-const labelOf = (key: string, granularity: string) => granularity==='hour'?key.slice(-2)+'h':granularity==='month'?key.slice(5)+'/'+key.slice(0,4):key.slice(8,10)+'/'+key.slice(5,7);
-export default function SalesReport({ open }: { open: (id: string) => Promise<void> }) {
- const [dates,setDates]=useState(()=>datePreset('today')),[preset,setPreset]=useState('today'),[method,setMethod]=useState('');
- const [applied,setApplied]=useState(()=>({...datePreset('today'),method:''}));
- const [data,setData]=useState<Report>(),[loading,setLoading]=useState(true),[opening,setOpening]=useState(false),[error,setError]=useState('');
- const [search,setSearch]=useState(''),[category,setCategory]=useState(''),[sort,setSort]=useState('revenue'),[focused,setFocused]=useState(''),[point,setPoint]=useState(''),[orderSearch,setOrderSearch]=useState('');
- const sequence=useRef(0);
- const load=useCallback(async()=>{const generation=++sequence.current;setLoading(true);setError('');try{const result=await api<Report>('reports/sales?'+new URLSearchParams(applied));if(generation===sequence.current){setData(result);setFocused('');setPoint('');setOrderSearch('');}}catch(e){if(generation===sequence.current)setError(e instanceof Error?e.message:'Không tải được báo cáo');}finally{if(generation===sequence.current)setLoading(false);}},[applied]);
- useEffect(()=>{void load();return()=>{sequence.current++;};},[load]);
- function apply(e:FormEvent){e.preventDefault();if(dates.start>dates.end){setError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');return;}setApplied({...dates,method});}
- function quick(value:string){setPreset(value);if(value!=='custom'){const next=datePreset(value);setDates(next);setApplied({...next,method});}}
- const items=(data?.products||[]).filter(p=>(!category||p.category===category)&&(p.name+' '+p.category).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'))).sort((a,b)=>sort==='name'?a.name.localeCompare(b.name,'vi'):sort==='quantity'?Number(b.quantity)-Number(a.quantity):sort==='low'?Number(a.revenue)-Number(b.revenue):Number(b.revenue)-Number(a.revenue));
- const orders=(data?.sales||[]).filter(s=>(!focused||s.productIds.includes(focused))&&(!point||bucket(s.paidAt,data!.granularity)===point)&&(s.code+' '+s.table+' '+s.createdBy).toLocaleLowerCase('vi').includes(orderSearch.trim().toLocaleLowerCase('vi')));
- const productsPage=usePagination(items,JSON.stringify([applied,search,category,sort])),ordersPage=usePagination(orders,JSON.stringify([applied,focused,point,orderSearch]));
- const maximum=Math.max(1,...(data?.trend||[]).map(p=>Number(p.paid)));
- async function openOrder(id:string){setOpening(true);try{await open(id);}finally{setOpening(false);}}
- function exportItems(){exportSalesCsv('ban-theo-mon-'+applied.start+'-'+applied.end,['Món','Nhóm','Đơn vị','Lượng bán','Tổng thu'],items.map(p=>[p.name,p.category,p.unit,p.quantity,p.revenue]));}
- function exportOrders(){exportSalesCsv('don-da-thu-'+applied.start+'-'+applied.end,['Mã đơn','Bàn/Loại','Thanh toán lúc (VN)','Người lập','Phương thức','Đã thu'],orders.map(s=>[s.code,s.table,dateVN(s.paidAt),s.createdBy,s.method==='CASH'?'Tiền mặt':'Chuyển khoản',s.total]));}
- return <section className="sales-report"><div className="sales-section-heading"><div><h2>Báo cáo bán hàng</h2><p>Đối chiếu tiền đã thu, diễn biến bán hàng và các món đóng góp doanh thu.</p></div></div>
- <form className="panel sales-report-filters" onSubmit={apply}><div className="sales-view-tabs">{[['today','Hôm nay'],['yesterday','Hôm qua'],['week','7 ngày'],['month','Tháng này'],['custom','Khoảng ngày']].map(([id,title])=><button type="button" key={id} className={preset===id?'selected':''} aria-pressed={preset===id} onClick={()=>quick(id)}>{title}</button>)}</div><div className="sales-date-row"><label>Từ ngày<input required type="date" value={dates.start} onChange={e=>{setPreset('custom');setDates({...dates,start:e.target.value});}}/></label><label>Đến ngày<input required type="date" value={dates.end} onChange={e=>{setPreset('custom');setDates({...dates,end:e.target.value});}}/></label><label>Phương thức<select value={method} onChange={e=>setMethod(e.target.value)}><option value="">Tất cả</option><option value="CASH">Tiền mặt</option><option value="TRANSFER">Chuyển khoản</option></select></label><button className="primary" disabled={loading}>Xem báo cáo</button></div></form>
- {error&&<p className="error" role="alert">{error}</p>}{loading?<p className="empty">Đang tổng hợp…</p>:data&&!error&&<>
- <p className="sales-caption">Đang xem {data.start.split('-').reverse().join('/')} → {data.end.split('-').reverse().join('/')} · {applied.method==='CASH'?'Tiền mặt':applied.method==='TRANSFER'?'Chuyển khoản':'Tất cả phương thức'} · theo thời điểm thanh toán, giờ Việt Nam.</p>
- <div className="sales-kpis"><article><small>Tổng thu</small><strong>{money(data.paid)}</strong><span>Chỉ các đơn đã thanh toán</span></article><article><small>Đơn đã thanh toán</small><strong>{fmt(data.orders)}</strong><span>Bấm mã đơn bên dưới để xem chứng từ</span></article><article><small>Trung bình / đơn</small><strong>{money(data.average)}</strong><span>Tổng thu chia số đơn</span></article><article><small>Tiền mặt / chuyển khoản</small><strong className="payment-split">{money(data.cash)}<br/>{money(data.transfer)}</strong><span>Trong phạm vi bộ lọc đang xem</span></article></div>
- <section className="panel"><div className="sales-section-heading"><div><h3>Diễn biến tổng thu theo {data.granularity==='hour'?'giờ':data.granularity==='day'?'ngày':'tháng'}</h3><p>Bấm cột để lọc các đơn liên quan bên dưới.</p></div>{point&&<button onClick={()=>setPoint('')}>Bỏ lọc thời điểm</button>}</div><div className="sales-trend-scroll"><div className="sales-trend" style={{minWidth:Math.max(520,data.trend.length*30)}}>{data.trend.map(p=><button key={p.key} className={point===p.key?'selected-point':''} title={p.key+' · '+money(p.paid)+' · '+p.orders+' đơn'} aria-pressed={point===p.key} onClick={()=>setPoint(point===p.key?'':p.key)}><span className="sales-trend-value" style={{height:Math.max(1,Number(p.paid)/maximum*150)}}/><small>{labelOf(p.key,data.granularity)}</small><span className="sr-only">{money(p.paid)}, {p.orders} đơn</span></button>)}</div></div>{!data.orders&&<p className="empty">Chưa có đơn đã thanh toán trong khoảng này.</p>}</section>
- <section className="panel"><div className="sales-section-heading"><div><h3>Bán theo món</h3><p>Sắp theo lượng chỉ có ý nghĩa khi so sánh các món cùng đơn vị. Bấm tên món để xem đơn liên quan.</p></div><button disabled={!items.length} onClick={exportItems}>Xuất CSV món đang lọc</button></div><div className="sales-controls"><input type="search" aria-label="Tìm món báo cáo" placeholder="Tìm món hoặc nhóm…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Nhóm món báo cáo" value={category} onChange={e=>setCategory(e.target.value)}><option value="">Mọi nhóm món</option>{[...new Set(data.products.map(p=>p.category))].sort().map(n=><option key={n}>{n}</option>)}</select><select aria-label="Sắp xếp món báo cáo" value={sort} onChange={e=>setSort(e.target.value)}><option value="revenue">Tổng thu cao nhất</option><option value="low">Tổng thu thấp nhất</option><option value="quantity">Lượng bán nhiều nhất</option><option value="name">Tên A–Z</option></select></div><div className="table-wrap"><table><thead><tr><th>Món / nhóm</th><th>Lượng bán</th><th className="numeric">Tổng thu</th><th>Tỷ trọng tổng thu</th></tr></thead><tbody>{productsPage.rows.map(p=><tr key={p.id}><td><button className="sales-link" onClick={()=>{setFocused(p.id);setPoint('');}}>{p.name}</button><small>{p.category}</small></td><td>{fmt(p.quantity)} {p.unit}</td><td className="numeric">{money(p.revenue)}</td><td><div className="sales-share"><span style={{width:(Number(data.paid)>0?Number(p.revenue)/Number(data.paid)*100:0)+'%'}}/></div><small>{Number(data.paid)>0?(Number(p.revenue)/Number(data.paid)*100).toFixed(1):'0'}%</small></td></tr>)}</tbody></table></div>{!items.length&&<p className="empty">Không có món đã bán phù hợp.</p>}<Pagination pager={productsPage}/></section>
- <section className="panel" id="report-orders"><div className="sales-section-heading"><div><h3>Đơn đã thanh toán liên quan</h3><p>{focused?'Món: '+data.products.find(p=>p.id===focused)?.name+' · ':''}{point?'Thời điểm: '+labelOf(point,data.granularity)+' · ':''}{orders.length} đơn. Bộ lọc ở đây không thay đổi các chỉ số tổng phía trên.</p></div><button disabled={!orders.length} onClick={exportOrders}>Xuất CSV đơn đang lọc</button></div><div className="sales-controls"><input aria-label="Tìm đơn trong báo cáo" placeholder="Mã đơn, bàn hoặc người lập…" value={orderSearch} onChange={e=>setOrderSearch(e.target.value)}/>{(focused||point)&&<button onClick={()=>{setFocused('');setPoint('');}}>Bỏ lọc món / thời điểm</button>}</div><div className="table-wrap"><table><thead><tr><th>Mã đơn</th><th>Bàn / loại</th><th>Thanh toán lúc</th><th>Người lập</th><th>Phương thức</th><th className="numeric">Đã thu</th></tr></thead><tbody>{ordersPage.rows.map(s=><tr key={s.id}><td><button className="sales-link" disabled={opening} onClick={()=>void openOrder(s.id)}>{s.code}</button></td><td>{s.table}</td><td>{dateVN(s.paidAt)}</td><td>{s.createdBy}</td><td>{s.method==='CASH'?'Tiền mặt':'Chuyển khoản'}</td><td className="numeric">{money(s.total)}</td></tr>)}</tbody></table></div>{!orders.length&&<p className="empty">Không có đơn phù hợp.</p>}<Pagination pager={ordersPage}/></section>
- <p className="sales-caption">Báo cáo chưa bao gồm giá vốn, chi phí hay hoàn tiền nên không thể suy ra lợi nhuận. Món chưa bán không xuất hiện trong bảng bán theo món.</p>
- </>}
- </section>;
+
+import { useEffect, useState } from 'react';
+import { ChevronDown, Clock, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
+import { api, money } from './sales-api';
+import { CustomersContributionChart, EmployeesBarChart, OverviewProfitChart, ProductsRankedChart } from './report-charts';
+import {
+  buildDirectorReportQuery,
+  cleanLabel,
+  createDefaultDirectorFilter,
+  getYearOptions,
+  sumMatrixRows,
+  type DirectorReportFilter,
+  type DirectorReportTab,
+  type DirectorSalesReportResponse,
+  type TopSliceOption,
+} from './report-period';
+import { exportRowsToXlsx } from './excel-utils';
+import { openDirectorReportPrintWindow } from './report-print';
+import ReportTable, { type ReportRow, type ReportTableData } from './report-table';
+import { Collapsible } from 'radix-ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+const titles: Record<DirectorReportTab, string> = {
+  overview: 'Thu – Chi – Lợi nhuận',
+  products: 'Doanh thu sản phẩm',
+  employees: 'Doanh thu nhân viên',
+  customers: 'Doanh thu khách thành viên',
+};
+
+function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, top: TopSliceOption, search: string) {
+  const { overview, matrix } = data;
+  if (tab === 'overview') {
+    const values = (row: typeof overview.totals | typeof overview.rows[number]) => [
+      row.revenue, row.expense, row.profit, Number(row.revenue) ? Math.round(Number(row.profit) / Number(row.revenue) * 10000) / 100 : 0,
+    ].map(Number);
+    const table: ReportTableData = {
+      headers: ['Kỳ', 'Tổng thu', 'Tổng chi', 'Lợi nhuận', 'Biên LN (%)'],
+      rows: overview.rows.map(row => [row.label, ...values(row)]),
+      total: ['Tổng cộng', ...values(overview.totals)],
+    };
+    return { table, chart: <OverviewProfitChart rows={overview.rows} />, period: overview.heading };
+  }
+
+  const q = search.trim().toLocaleLowerCase('vi');
+  const matchText = (text: string) => !q || text.toLocaleLowerCase('vi').includes(q);
+  const productRows = matrix.productsMatrix.rows
+    .filter(r => matchText(`${r.name} ${r.code} ${r.category}`))
+    .slice(0, top === 'top5' ? 5 : top === 'top10' ? 10 : undefined);
+  const employeeRows = matrix.employeesMatrix.rows.filter(r => matchText(`${r.name} ${r.code}`));
+  const customerRows = matrix.customersMatrix.rows.filter(row => !row.isGuest && matchText(`${row.name} ${row.phone} ${row.city}`));
+  const rows = tab === 'products' ? productRows : tab === 'employees' ? employeeRows : customerRows;
+  const { columns } = matrix;
+  const { columnTotals, grandTotal } = sumMatrixRows(rows, columns);
+  const table: ReportTableData = {
+    headers: [tab === 'products' ? 'Sản phẩm' : tab === 'employees' ? 'Nhân viên' : 'Khách hàng', ...columns.map(column => column.label), 'Tổng cộng'],
+    rows: rows.map(row => [
+      'phone' in row ? `${row.name} (${row.phone})` : cleanLabel(row.name),
+      ...columns.map(column => Number(row.periods[column.key])),
+      Number(row.total),
+    ]),
+    total: ['Tổng cộng', ...columns.map(column => columnTotals[column.key]), grandTotal],
+  };
+  const chart = tab === 'products'
+    ? <ProductsRankedChart rows={productRows} columns={columns} grandTotal={grandTotal} />
+    : tab === 'employees'
+      ? <EmployeesBarChart rows={employeeRows} columns={columns} grandTotal={grandTotal} />
+      : <CustomersContributionChart rows={customerRows} byCity={matrix.customersMatrix.byCity} grandTotal={grandTotal} />;
+  return { table, chart, period: matrix.heading };
 }
 
+export default function SalesReport() {
+  const [tab, setTab] = useState<DirectorReportTab>('overview');
+  const [filter, setFilter] = useState(createDefaultDirectorFilter);
+  const [top, setTop] = useState<TopSliceOption>('top10');
+  const [search, setSearch] = useState('');
+  const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
+  const [result, setResult] = useState<{ query: string; data: DirectorSalesReportResponse }>();
+  const [failure, setFailure] = useState<{ query: string; message: string }>();
+  const [printError, setPrintError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const query = buildDirectorReportQuery(filter);
+  const data = result?.query === query ? result.data : undefined;
+  const error = failure?.query === query ? failure.message : '';
+  const view = data && reportView(data, tab, top, search);
+  const years = getYearOptions();
+  const snapshot = data?._snapshot;
+
+  useEffect(() => {
+    const nextAt = snapshot?.nextRefreshAt ? Date.parse(snapshot.nextRefreshAt) : 0;
+    if (!nextAt) { setCooldownLeft(0); return; }
+    const tick = () => setCooldownLeft(Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [snapshot?.nextRefreshAt]);
+
+  useEffect(() => {
+    let active = true;
+    setRefreshError('');
+    api<DirectorSalesReportResponse>(`reports/sales?${query}`).then(
+      next => {
+        if (active) {
+          setResult({ query, data: next });
+          setFailure(undefined);
+        }
+      },
+      (reason: unknown) => {
+        if (active) setFailure({ query, message: reason instanceof Error ? reason.message : 'Không tải được báo cáo.' });
+      },
+    );
+    return () => { active = false; };
+  }, [query, attempt]);
+
+  async function refreshNow() {
+    if (refreshing || cooldownLeft > 0) return;
+    setRefreshing(true);
+    setRefreshError('');
+    try {
+      const next = await api<DirectorSalesReportResponse>(`reports/sales?${query}&refresh=1`);
+      setResult({ query, data: next });
+      setFailure(undefined);
+    } catch (reason: unknown) {
+      setRefreshError(reason instanceof Error ? reason.message : 'Không cập nhật được báo cáo.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  function patch<K extends keyof DirectorReportFilter>(key: K, value: DirectorReportFilter[K]) {
+    setFilter(previous => ({ ...previous, [key]: value }));
+    setPrintError('');
+  }
+
+  function print() {
+    if (!view) return;
+    const { headers, rows, total } = view.table;
+    const formatted = ([label, ...numbers]: ReportRow) => [label, ...numbers.map((value, i) => tab === 'overview' && i === 3 ? value.toLocaleString('vi-VN') + '%' : money(value))];
+    setPrintError(openDirectorReportPrintWindow({
+      reportTitle: titles[tab],
+      periodSubtitle: view.period,
+      kpis: [],
+      headers,
+      numericColIndices: headers.slice(1).map((_, index) => index + 1),
+      rows: rows.map(formatted),
+      summaryRow: formatted(total),
+    }));
+  }
+
+  return (
+    <section aria-label="Báo cáo bán hàng" className="tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:gap-6 tw:bg-background tw:font-sans tw:text-foreground">
+      <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-4">
+        <div className="tw:flex tw:min-w-0 tw:flex-col tw:items-start tw:gap-2">
+          {snapshot && (
+            <Badge variant="outline" className="tw:max-w-full tw:rounded-md tw:bg-card tw:font-mono tw:wrap-break-word tw:whitespace-normal tw:text-muted-foreground tw:tabular-nums">
+              <Clock aria-hidden="true" />
+              <span>
+                {snapshot.fromSnapshot ? 'Bản chụp gần nhất' : 'Vừa cập nhật'}:{' '}
+                {new Date(snapshot.generatedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                {snapshot.createdBy ? ` · ${snapshot.createdBy}` : ''}
+              </span>
+            </Badge>
+          )}
+        </div>
+        <div className="tw:flex tw:flex-wrap tw:gap-2">
+          <Button type="button" variant="outline" className="tw:tabular-nums" disabled={refreshing || cooldownLeft > 0} onClick={() => void refreshNow()}>
+            <RefreshCw aria-hidden="true" />
+            {refreshing ? 'Đang cập nhật…' : cooldownLeft > 0 ? `Cập nhật lại (${cooldownLeft}s)` : 'Cập nhật báo cáo'}
+          </Button>
+          <Button type="button" variant="outline" disabled={!view} onClick={() => {
+            if (view) exportRowsToXlsx(`bao-cao-${tab}`, titles[tab], view.table.headers, [...view.table.rows, view.table.total]);
+          }}><FileSpreadsheet aria-hidden="true" />Xuất Excel (.xlsx)</Button>
+          <Button type="button" disabled={!view} onClick={print}><Printer aria-hidden="true" />In báo cáo / Lưu PDF</Button>
+        </div>
+      </div>
+      {refreshError && <p className={alertClass} role="alert">{refreshError}</p>}
+      <Tabs value={tab} activationMode="manual" onValueChange={key => { setTab(key as DirectorReportTab); setPrintError(''); }} className="tw:min-w-0 tw:gap-4">
+        <div className="tw:min-w-0">
+          <div className="tw:overflow-x-auto tw:px-1 tw:pb-1">
+            <TabsList variant="line" aria-label="Loại báo cáo" className="tw:min-w-full tw:justify-start">
+              {(Object.keys(titles) as DirectorReportTab[]).map(key => (
+                <TabsTrigger key={key} value={key} className="tw:flex-none tw:px-3">
+                  {titles[key]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          <Separator />
+        </div>
+        <TabsContent value={tab} className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4">
+          <div role="group" aria-label="Bộ lọc báo cáo" className="tw:flex tw:flex-wrap tw:items-end tw:gap-3 tw:rounded-lg tw:border tw:border-solid tw:border-border tw:bg-card tw:p-4">
+            {tab === 'overview' ? (
+              <ReportSelect label="Kỳ báo cáo" value={filter.overviewMode}
+                onChange={value => patch('overviewMode', value as DirectorReportFilter['overviewMode'])}
+                options={[[ 'quarter', 'Theo quý' ], [ 'month', 'Theo tháng' ], [ 'recent3Years', '3 năm gần nhất' ], [ 'dateRange', 'Khoảng ngày' ]]} />
+            ) : (
+              <ReportSelect label="Chia kỳ" value={filter.matrixGranularity}
+                onChange={value => patch('matrixGranularity', value as DirectorReportFilter['matrixGranularity'])}
+                options={[[ 'quarter', '4 quý' ], [ 'month', '12 tháng' ], [ 'quarterMonths', 'Các tháng trong quý' ], [ 'year', '3 năm gần nhất' ]]} />
+            )}
+            {tab === 'overview' && filter.overviewMode === 'dateRange' ? <>
+              <label className={fieldClass}>
+                Từ ngày
+                <Input type="date" value={filter.start} onChange={event => patch('start', event.target.value)} />
+              </label>
+              <label className={fieldClass}>
+                Đến ngày
+                <Input type="date" value={filter.end} onChange={event => patch('end', event.target.value)} />
+              </label>
+            </> : (tab === 'overview' ? filter.overviewMode !== 'recent3Years' : filter.matrixGranularity !== 'year') && (
+              <ReportSelect label="Năm" value={tab === 'overview' ? filter.year : filter.matrixYear}
+                onChange={value => patch(tab === 'overview' ? 'year' : 'matrixYear', Number(value))}
+                options={years.map(year => [year, year])} />
+            )}
+            {tab === 'overview' && filter.overviewMode === 'month' && (
+              <ReportSelect label="Tháng" value={filter.month} onChange={value => patch('month', Number(value))}
+                options={Array.from({ length: 12 }, (_, index) => [index + 1, index + 1])} />
+            )}
+            {tab === 'overview' && filter.overviewMode === 'quarter' && (
+              <ReportSelect label="Quý" value={filter.overviewQuarter} onChange={value => patch('overviewQuarter', Number(value))}
+                options={[[0, 'Cả năm'], ...([1, 2, 3, 4] as const).map(quarter => [quarter, `Quý ${quarter}`] as const)]} />
+            )}
+            {tab !== 'overview' && filter.matrixGranularity === 'quarterMonths' && (
+              <ReportSelect label="Quý" value={filter.matrixQuarter} onChange={value => patch('matrixQuarter', Number(value))}
+                options={[1, 2, 3, 4].map(quarter => [quarter, quarter])} />
+            )}
+            {tab === 'products' && (
+              <ReportSelect label="Xếp hạng" value={top} onChange={value => setTop(value as TopSliceOption)}
+                options={[[ 'top5', 'Top 5' ], [ 'top10', 'Top 10' ], [ 'all', 'Tất cả' ]]} />
+            )}
+            <ReportSelect label="Thanh toán" value={filter.method || 'all'}
+              onChange={value => patch('method', value === 'all' ? '' : value as DirectorReportFilter['method'])}
+              options={[[ 'all', 'Tất cả' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} />
+            {tab !== 'overview' && (
+              <label className={`${fieldClass} tw:min-w-48`}>
+                Tìm nhanh
+                <Input type="search" placeholder="Tên, mã, SĐT, tỉnh/TP…" value={search} onChange={e => setSearch(e.target.value)} />
+              </label>
+            )}
+          </div>
+          {data && (
+            <div className="tw:grid tw:grid-cols-1 tw:gap-4 tw:md:grid-cols-2 tw:lg:grid-cols-4">
+              <MetricCard label="Tổng doanh thu" value={money(Number(data.overview.totals.revenue))}
+                detail={`${data.overview.totals.orders.toLocaleString('vi-VN')} đơn hoàn tất`} />
+              <MetricCard label="Tổng chi phí" value={money(Number(data.overview.totals.expense))}
+                detail={`NVL ${money(Number(data.overview.totals.materialExpense))} · Lương ${money(Number(data.overview.totals.payrollExpense))}`} />
+              <MetricCard label="Lợi nhuận ròng" value={money(Number(data.overview.totals.profit))}
+                negative={Number(data.overview.totals.profit) < 0}
+                detail={`Biên LN ${Number(data.overview.totals.revenue) > 0 ? `${((Number(data.overview.totals.profit) / Number(data.overview.totals.revenue)) * 100).toFixed(1)}%` : '0%'}`} />
+              <MetricCard label="Giá trị bình quân / đơn"
+                value={data.overview.totals.orders > 0 ? money(Number(data.overview.totals.revenue) / data.overview.totals.orders) : '0 ₫'}
+                detail={data.overview.heading} />
+            </div>
+          )}
+          {printError && <p className={alertClass} role="alert">{printError}</p>}
+          {error && !view && (
+            <div className={alertClass} role="alert">
+              <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3">
+                <span>{error}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setFailure(undefined); setAttempt(attempt + 1); }}>Thử lại</Button>
+              </div>
+            </div>
+          )}
+          {!view && !error && (
+            <Card role="status"><CardContent className="tw:text-sm tw:text-muted-foreground">Đang tải báo cáo…</CardContent></Card>
+          )}
+          {view && <>
+            {/* Bố cục chuẩn: Bên TRÁI là Bảng số liệu — Bên PHẢI là Biểu đồ trực quan */}
+            <div className="tw:grid tw:grid-cols-1 tw:items-start tw:gap-4 tw:xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+              <Card className="tw:min-w-0 tw:gap-4 tw:overflow-hidden tw:pb-0">
+                <CardHeader className="tw:flex tw:flex-row tw:items-center tw:justify-between tw:gap-2">
+                  <CardTitle className="tw:tabular-nums">{view.period}</CardTitle>
+                  {tab === 'products' && (
+                    <span className="tw:text-xs tw:text-muted-foreground">
+                      Bấm vào tên sản phẩm để xem biểu đồ chi tiết
+                    </span>
+                  )}
+                </CardHeader>
+                <Separator />
+                <ReportTable
+                  table={view.table}
+                  selectedRowIndex={tab === 'products' ? selectedRowIndex : null}
+                  onRowClick={tab === 'products' ? (idx) => setSelectedRowIndex((prev) => (prev === idx ? null : idx)) : undefined}
+                />
+              </Card>
+              <div className="tw:min-w-0 tw:space-y-4">
+                {tab === 'products' && selectedRowIndex !== null && view.table.rows[selectedRowIndex] && (
+                  <Card className="tw:min-w-0 tw:border-primary/40">
+                    <CardHeader className="tw:flex tw:flex-row tw:items-center tw:justify-between tw:gap-2 tw:pb-2">
+                      <CardTitle className="tw:text-sm">
+                        Chi tiết theo kỳ: {view.table.rows[selectedRowIndex][0]}
+                      </CardTitle>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedRowIndex(null)}>
+                        Đóng
+                      </Button>
+                    </CardHeader>
+                    <CardContent className="tw:space-y-2 tw:text-xs">
+                      {view.table.headers.slice(1, -1).map((colLabel, i) => {
+                        const val = Number(view.table.rows[selectedRowIndex][i + 1] || 0);
+                        const maxVal = Math.max(
+                          1,
+                          ...view.table.rows[selectedRowIndex].slice(1, -1).map((n) => Number(n || 0)),
+                        );
+                        const pct = Math.round((val / maxVal) * 100);
+                        return (
+                          <div key={colLabel} className="tw:space-y-1">
+                            <div className="tw:flex tw:justify-between tw:tabular-nums">
+                              <span className="tw:font-medium">{colLabel}</span>
+                              <span>{money(val)}</span>
+                            </div>
+                            <div className="tw:h-2 tw:w-full tw:overflow-hidden tw:rounded-full tw:bg-muted">
+                              <div className="tw:h-full tw:rounded-full tw:bg-primary" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                )}
+                {view.chart}
+              </div>
+            </div>
+            {tab === 'overview' && data && (
+              <Card className="tw:min-w-0 tw:gap-0 tw:overflow-hidden tw:py-0">
+                <Collapsible.Root defaultOpen>
+                  <Collapsible.Trigger asChild>
+                    <Button type="button" variant="ghost" className="tw:h-auto tw:w-full tw:justify-between tw:rounded-none tw:px-6 tw:py-4 tw:text-left tw:whitespace-normal tw:[&[data-state=open]>svg]:rotate-180">
+                      Chi tiết 3 khoản chi (NVL / Thành phẩm / Lương)
+                      <ChevronDown aria-hidden="true" />
+                    </Button>
+                  </Collapsible.Trigger>
+                  <Collapsible.Content>
+                    <Separator />
+                    <ReportTable table={{
+                      headers: ['Kỳ', 'Nguyên vật liệu', 'Thành phẩm', 'Lương'],
+                      rows: data.overview.rows.map(row => [row.label, Number(row.materialExpense), Number(row.productExpense), Number(row.payrollExpense)]),
+                      total: ['Tổng cộng', Number(data.overview.totals.materialExpense), Number(data.overview.totals.productExpense), Number(data.overview.totals.payrollExpense)],
+                    }} />
+                  </Collapsible.Content>
+                </Collapsible.Root>
+              </Card>
+            )}
+          </>}
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}
+
+const fieldClass = 'tw:m-0 tw:flex tw:min-w-32 tw:flex-[1_1_auto] tw:flex-col tw:gap-2 tw:text-label-sm tw:text-muted-foreground';
+const alertClass = 'tw:m-0 tw:rounded-md tw:border tw:border-solid tw:border-destructive/25 tw:bg-card tw:px-4 tw:py-3 tw:text-sm tw:text-destructive';
+
+function ReportSelect({ label, value, options, onChange }: {
+  label: string;
+  value: string | number;
+  options: ReadonlyArray<readonly [string | number, string | number]>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className={fieldClass}>
+      <span>{label}</span>
+      <Select value={String(value)} onValueChange={onChange}>
+        <SelectTrigger aria-label={label} className="tw:w-full tw:tabular-nums">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" className="tw:tabular-nums">
+          {options.map(([option, text]) => <SelectItem key={option} value={String(option)}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function MetricCard({ label, value, detail, negative }: {
+  label: string;
+  value: string;
+  detail: string;
+  negative?: boolean;
+}) {
+  return (
+    <Card className="tw:min-w-0 tw:gap-2 tw:py-5">
+      <CardHeader className="tw:block tw:px-5">
+        <CardTitle className="tw:text-label-sm tw:text-muted-foreground">{label}</CardTitle>
+      </CardHeader>
+      <CardContent className="tw:flex tw:flex-col tw:gap-2 tw:px-5 tw:tabular-nums">
+        <strong className={`tw:text-heading-md tw:wrap-break-word ${negative ? 'tw:text-destructive' : 'tw:text-foreground'}`}>{value}</strong>
+        <span className="tw:text-xs tw:text-muted-foreground">{detail}</span>
+      </CardContent>
+    </Card>
+  );
+}

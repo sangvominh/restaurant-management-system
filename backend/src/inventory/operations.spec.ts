@@ -5,6 +5,7 @@ import { type AdminUser } from '../admin/admin-auth.service.js';
 import { InventoryService } from './inventory.service.js';
 import { ProductReceiptsService } from './product-receipts.service.js';
 import { StoreService } from './store.service.js';
+import { PromotionsService } from '../promotions/promotions.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { ExecutionService } from '../production/execution.service.js';
 import { daysRemaining, vietnamDay } from './expiry.js';
@@ -14,9 +15,9 @@ import { productAvailability } from './product-availability.js';
 const id = '00000000-0000-4000-8000-000000000001';
 const d = (n: string | number) => new Prisma.Decimal(n);
 const user: AdminUser = { id, username: 'qa', name: 'QA', roleName: 'QA', permissions: ['*'] };
-const model = () => ({ findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn().mockResolvedValue([]), create: vi.fn(), createMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), count: vi.fn().mockResolvedValue(0) });
+const model = () => ({ findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn().mockResolvedValue([]), create: vi.fn(), createMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), count: vi.fn().mockResolvedValue(0) });
 function setup() {
-  const tx = { employee: model(), materialReceipt: model(), materialMovement: model(), productReceipt: model(), productLot: model(), productMovement: model(), productLotMovement: model(), storeDispatch: model(), storeMovement: model(), saleLine: model(), sale: model(), payment: model(), productionOrder: model(), productionRun: model(), materialIssue: model(), materialIssueLine: model(), materialReturn: model(), waste: model(), $queryRaw: vi.fn(), $queryRawUnsafe: vi.fn() };
+  const tx = { employee: model(), materialReceipt: model(), materialMovement: model(), productReceipt: model(), productReceiptLine: model(), productLot: model(), productMovement: model(), productLotMovement: model(), storeDispatch: model(), storeMovement: model(), saleLine: model(), sale: model(), payment: model(), productionOrder: model(), productionRun: model(), materialIssue: model(), materialIssueLine: model(), materialReturn: model(), waste: model(), $queryRaw: vi.fn(), $queryRawUnsafe: vi.fn() };
   tx.employee.findUnique.mockResolvedValue({ id, status: 'ACTIVE' });
   const db = { ...tx, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as unknown as PrismaService;
   return { tx, db, client: tx as unknown as Prisma.TransactionClient };
@@ -63,6 +64,49 @@ describe('HSD, lô và giữ tồn cửa hàng', () => {
 });
 
 describe('Ghi sổ nhập và chuyển kho', () => {
+  it('gộp hai dòng cùng mã thành phẩm và lô trước khi tạo phiếu', async () => {
+    const { tx, db } = setup();
+    const supplier = { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) };
+    const product = { findUniqueOrThrow: vi.fn().mockResolvedValue({ status: 'ACTIVE', supplyType: 'PURCHASED' }) };
+    Object.assign(tx, { supplier, product });
+    const line = { productId: id, lotCode: 'QA-L1', manufacturedAt: '2020-01-01', expiryDate: '2099-01-01', quantity: '0.1', unitPrice: '50000' };
+
+    await new ProductReceiptsService(db).save({ supplierId: id, lines: [line, { ...line, lotCode: 'qa-l1', quantity: '0.2' }] }, user);
+
+    const created = tx.productReceipt.create.mock.calls[0][0].data.lines.create;
+    expect(created).toHaveLength(1);
+    expect(created[0].quantity.toString()).toBe('0.3');
+  });
+
+  it('cấp mã tự động riêng theo HSD và bỏ qua mã đã giữ ở phiếu nháp khác', async () => {
+    const { tx, db } = setup();
+    Object.assign(tx, {
+      supplier: { findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }) },
+      product: { findUniqueOrThrow: vi.fn().mockResolvedValue({ code: 'TP01', status: 'ACTIVE', supplyType: 'PURCHASED' }) },
+    });
+    tx.productReceiptLine.findFirst.mockImplementation(async ({ where }) =>
+      where.lotCode.equals.endsWith('-01') ? { id } : null,
+    );
+    const line = { productId: id, manufacturedAt: '2020-01-01', expiryDate: '2099-01-01', quantity: '1', unitPrice: '100' };
+    await new ProductReceiptsService(db).save({ supplierId: id, lines: [line, line, { ...line, expiryDate: '2099-02-01' }] }, user);
+    const created = tx.productReceipt.create.mock.calls[0][0].data.lines.create;
+    expect(created).toHaveLength(2);
+    expect(created[0].lotCode).toMatch(/^LO-TP01-\d{8}-02$/);
+    expect(created[0].quantity.toString()).toBe('2');
+    expect(created[1].lotCode).toMatch(/-03$/);
+    await expect(new ProductReceiptsService(db).save({
+      supplierId: id, lines: [{ ...line, lotCode: 'NCC-01' }],
+    }, user)).rejects.toThrow('đã thuộc phiếu khác');
+  });
+
+  it('từ chối cộng dồn cùng lô nếu hai dòng có đơn giá khác nhau', async () => {
+    const { tx, db } = setup();
+    const line = { materialId: id, lotCode: 'QA-L1', expiryDate: '2099-01-01', quantity: '0.1', unitPrice: '50000' };
+
+    await expect(new InventoryService(db).save({ supplierId: id, lines: [line, { ...line, unitPrice: '50001' }] }, user)).rejects.toThrow('cùng đơn giá');
+    expect(tx.materialReceipt.create).not.toHaveBeenCalled();
+  });
+
   it('nhập NVL chỉ tăng tồn kho một lần', async () => {
     const { tx, db } = setup(); const receipt = { id, status: 'DRAFT', supplier: { status: 'ACTIVE' }, lines: [{ id, lotId: id, quantity: d(5), unitPrice: d(20), lot: { material: { status: 'ACTIVE' }, expiryDate: null } }] };
     tx.materialReceipt.findUniqueOrThrow.mockResolvedValue(receipt);
@@ -149,7 +193,7 @@ describe('Thanh toán cửa hàng', () => {
   it.each(['shortage', 'version', 'draft'])('chặn thu tiền khi %s và không ghi giảm tồn', async scenario => {
     const { tx, db } = setup(); const line = { id, productId: id, quantity: d(2), unitPrice: d(100), sentAt: scenario === 'draft' ? null : new Date() };
     tx.sale.findUniqueOrThrow.mockResolvedValue({ id, version: 1, status: 'CONFIRMED', payment: null, lines: [line], exports: [] }); tx.saleLine.findMany.mockResolvedValue([line]);
-    await expect(new SalesService(db).action(id, 'pay', { method: 'CASH', version: scenario === 'version' ? 0 : 1 }, user)).rejects.toThrow();
+    await expect(new SalesService(db, new PromotionsService(db)).action(id, 'pay', { method: 'CASH', version: scenario === 'version' ? 0 : 1 }, user)).rejects.toThrow();
     expect(tx.payment.create).not.toHaveBeenCalled(); expect(tx.storeMovement.create).not.toHaveBeenCalled(); expect(tx.productLotMovement.createMany).not.toHaveBeenCalled();
   });
   it('thu tiền trừ đúng lô và tồn cửa hàng, không trừ lại kho; chặn thanh toán hai lần', async () => {
@@ -157,7 +201,7 @@ describe('Thanh toán cửa hàng', () => {
     const sale = { id, version: 1, status: 'CONFIRMED', payment: null, lines: [line], exports: [] };
     tx.sale.findUniqueOrThrow.mockResolvedValue(sale); tx.saleLine.findMany.mockResolvedValue([line]); tx.productLot.findMany.mockResolvedValue([lot(id, '2099-01-01', 0, 5)]); tx.storeMovement.findMany.mockResolvedValue([{ movementType: 'IN_TRANSFER', quantity: d(5) }]);
     tx.sale.update.mockImplementation(() => { sale.status = 'COMPLETED'; return sale; });
-    const svc = new SalesService(db); await svc.action(id, 'pay', { method: 'CASH', version: 1 }, user);
+    const svc = new SalesService(db, new PromotionsService(db)); await svc.action(id, 'pay', { method: 'CASH', version: 1 }, user);
     await expect(svc.action(id, 'pay', { method: 'CASH', version: 1 }, user)).rejects.toThrow('chưa thanh toán');
     expect(tx.payment.create).toHaveBeenCalledTimes(1); expect(tx.payment.create.mock.calls[0][0].data.amount).toEqual(d(200));
     expect(tx.productLotMovement.createMany.mock.calls[0][0].data[0].quantity).toEqual(d(-2));

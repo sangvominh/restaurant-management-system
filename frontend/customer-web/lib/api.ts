@@ -1,4 +1,11 @@
-import type { CategoryItem, ProductItem } from "./types";
+import { cleanCategoryName } from "./format";
+import type {
+  CategoryItem,
+  CustomerOrder,
+  DiningTableInfo,
+  OrderDraftPayload,
+  ProductItem,
+} from "./types";
 
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000"
@@ -16,37 +23,50 @@ export class ApiError extends Error {
 
 async function requestPublicApi<T>(
   path: string,
-  signal?: AbortSignal,
+  options?: {
+    method?: "GET" | "POST" | "PUT" | "DELETE";
+    body?: unknown;
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+  },
 ): Promise<T> {
+  const method = options?.method ?? "GET";
+  const hasBody = options?.body !== undefined;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "GET",
+      method,
       headers: {
         Accept: "application/json",
+        ...(hasBody ? { "Content-Type": "application/json" } : {}),
+        ...(options?.headers ?? {}),
       },
+      ...(hasBody ? { body: JSON.stringify(options?.body) } : {}),
       cache: "no-store",
-      signal,
+      signal: options?.signal,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw err;
     }
     throw new ApiError(
-      "Không thể kết nối đến máy chủ thực đơn. Vui lòng kiểm tra kết nối và thử lại.",
+      "Không thể kết nối đến máy chủ nhà hàng. Vui lòng kiểm tra mạng và thử lại.",
       0,
     );
   }
 
   if (!response.ok) {
-    let errorMessage = `Không thể tải dữ liệu (mã lỗi ${response.status}).`;
+    let errorMessage = `Không thể xử lý yêu cầu (mã lỗi ${response.status}).`;
     try {
       const payload = (await response.json()) as {
         message?: string | string[];
       };
       if (Array.isArray(payload?.message) && payload.message.length > 0) {
         errorMessage = payload.message.join(", ");
-      } else if (typeof payload?.message === "string" && payload.message.trim()) {
+      } else if (
+        typeof payload?.message === "string" &&
+        payload.message.trim()
+      ) {
         errorMessage = payload.message.trim();
       }
     } catch {
@@ -64,7 +84,7 @@ async function requestPublicApi<T>(
 export async function fetchCategories(
   signal?: AbortSignal,
 ): Promise<CategoryItem[]> {
-  return requestPublicApi<CategoryItem[]>("/api/public/categories", signal);
+  return requestPublicApi<CategoryItem[]>("/api/public/categories", { signal });
 }
 
 /**
@@ -85,7 +105,7 @@ export async function fetchProducts(
   const path = queryString
     ? `/api/public/products?${queryString}`
     : "/api/public/products";
-  return requestPublicApi<ProductItem[]>(path, signal);
+  return requestPublicApi<ProductItem[]>(path, { signal });
 }
 
 /**
@@ -97,6 +117,99 @@ export async function fetchProductById(
 ): Promise<ProductItem> {
   return requestPublicApi<ProductItem>(
     `/api/public/products/${encodeURIComponent(id.trim())}`,
+    { signal },
+  );
+}
+
+/**
+ * GET /api/public/tables/:code — Tra cứu bàn nghiêm ngặt (ném ApiError 404/409 nếu mã bàn sai hoặc ngừng phục vụ).
+ */
+export async function lookupDiningTableStrict(
+  code: string,
+  signal?: AbortSignal,
+): Promise<DiningTableInfo> {
+  const trimmed = code.trim().slice(0, 60);
+  if (!trimmed) {
+    throw new ApiError("Vui lòng nhập mã bàn hợp lệ.", 400);
+  }
+
+  const data = await requestPublicApi<{
+    id?: string;
+    code?: string;
+    name?: string;
+    area?: string | null;
+    status?: string;
+  }>(`/api/public/tables/${encodeURIComponent(trimmed)}`, { signal });
+
+  const cleanedName = cleanCategoryName(data.name || data.code || trimmed);
+  const cleanedArea = data.area ? cleanCategoryName(data.area) : null;
+
+  return {
+    id: typeof data.id === "string" ? data.id : undefined,
+    code: (data.code || trimmed).trim(),
+    name: cleanedName || trimmed,
+    area: cleanedArea || null,
+    status: data.status,
+  };
+}
+
+/**
+ * GET /api/public/tables/:code — Tra cứu bàn an toàn, fallback nếu mất mạng nhưng trả về cờ verified.
+ */
+export async function fetchDiningTable(
+  code: string,
+  signal?: AbortSignal,
+): Promise<{ table: DiningTableInfo; verified: boolean; error: string | null }> {
+  const trimmed = code.trim().slice(0, 60);
+  if (!trimmed) {
+    return { table: { code: "", name: "" }, verified: false, error: null };
+  }
+
+  try {
+    const resolved = await lookupDiningTableStrict(trimmed, signal);
+    return { table: resolved, verified: true, error: null };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    const apiErr = err instanceof ApiError ? err : null;
+    return {
+      table: { code: trimmed, name: trimmed },
+      verified: false,
+      error:
+        apiErr?.message ??
+        "Chưa xác thực được mã bàn với máy chủ. Vui lòng kiểm tra lại.",
+    };
+  }
+}
+
+/**
+ * POST /api/public/orders — Gửi đơn đặt món lên hệ thống nhà hàng.
+ */
+export async function submitCustomerOrder(
+  payload: OrderDraftPayload,
+  signal?: AbortSignal,
+): Promise<CustomerOrder> {
+  return requestPublicApi<CustomerOrder>("/api/public/orders", {
+    method: "POST",
+    body: payload,
     signal,
+  });
+}
+
+/**
+ * GET /api/public/orders/:code — Theo dõi trạng thái đơn theo mã đơn.
+ */
+export async function fetchOrderByCode(
+  code: string,
+  signal?: AbortSignal,
+): Promise<CustomerOrder> {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) {
+    throw new ApiError("Vui lòng nhập mã đơn hợp lệ.", 400);
+  }
+  return requestPublicApi<CustomerOrder>(
+    `/api/public/orders/${encodeURIComponent(normalized)}`,
+    { signal },
   );
 }

@@ -1,4 +1,5 @@
 import type { DiningTableInfo, MenuCategory, MenuProduct } from '@/types/menu';
+import { cleanDisplayLabel } from '@/utils/format';
 
 import { apiRequest, resolveAssetUrl } from './api-client';
 
@@ -11,6 +12,25 @@ function normalizeProduct(product: MenuProduct): MenuProduct {
   return {
     ...product,
     imageUrl: resolveAssetUrl(product.imageUrl),
+    category: {
+      ...product.category,
+      name: cleanDisplayLabel(product.category.name),
+    },
+  };
+}
+
+function normalizeCategory(category: MenuCategory): MenuCategory {
+  return {
+    ...category,
+    name: cleanDisplayLabel(category.name),
+  };
+}
+
+function normalizeTable(table: DiningTableInfo): DiningTableInfo {
+  return {
+    ...table,
+    name: cleanDisplayLabel(table.name) || table.code,
+    area: cleanDisplayLabel(table.area),
   };
 }
 
@@ -18,7 +38,8 @@ function normalizeProduct(product: MenuProduct): MenuProduct {
  * Lấy danh sách danh mục món ăn đang mở bán (`GET /api/public/categories`).
  */
 export async function getMenuCategories(signal?: AbortSignal): Promise<MenuCategory[]> {
-  return apiRequest<MenuCategory[]>('/api/public/categories', { signal });
+  const categories = await apiRequest<MenuCategory[]>('/api/public/categories', { signal });
+  return categories.map(normalizeCategory);
 }
 
 /**
@@ -67,5 +88,8 @@ export async function lookupDiningTable(
   signal?: AbortSignal,
 ): Promise<DiningTableInfo> {
   const encodedCode = encodeURIComponent(codeOrId.trim());
-  return apiRequest<DiningTableInfo>(`/api/public/tables/${encodedCode}`, { signal });
+  const table = await apiRequest<DiningTableInfo>(`/api/public/tables/${encodedCode}`, {
+    signal,
+  });
+  return normalizeTable(table);
 }

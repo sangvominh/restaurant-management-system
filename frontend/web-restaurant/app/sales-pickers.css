@@ -1,0 +1,143 @@
+.lookup-picker {
+  width: min(480px, calc(100vw - 32px));
+  max-height: 75vh;
+  border: 1px solid #dfe5ec;
+  border-radius: 10px;
+  padding: 16px;
+  color: inherit;
+}
+
+.lookup-picker::backdrop {
+  background: rgb(24 34 46 / 25%);
+}
+
+.lookup-picker header,
+.lookup-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.lookup-picker h3 {
+  margin: 0;
+}
+
+.lookup-picker input,
+.lookup-field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.lookup-picker ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.lookup-picker li button {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  gap: 4px;
+  padding: 8px;
+  margin: 2px 0;
+}
+
+.lookup-picker .lookup-active {
+  background: #e8f1fa;
+  border-color: #93adc8;
+}
+
+.sale-member-fields {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #dfe5ec;
+}
+
+.sale-member-fields label {
+  margin: 0;
+}
+
+.sale-member-fields > small {
+  margin: 0;
+}
+
+.sale-peek-pricing {
+  margin: 0 14px 12px;
+  padding: 10px 12px;
+  border: 1px solid #dfe5ec;
+  border-radius: 8px;
+  background: #f4f6f8;
+}
+
+.sale-peek-pricing > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sale-peek-pricing dd {
+  margin: 0;
+  text-align: right;
+}
+
+.sale-peek-pricing .sale-payable {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.invoice-city-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  border: 1px solid #dfe5ec;
+  padding: 6px 10px;
+  margin-top: 10px;
+}
+
+.invoice-city-filter label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.invoice-city-filter input {
+  width: auto;
+}
+
+.promotion-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  border: 0;
+  padding: 0;
+}
+
+.promotion-fields label,
+.promotion-import {
+  margin: 0;
+  min-width: 0;
+}
+
+.promotion-fields .promotion-wide {
+  grid-column: 1 / -1;
+}
+
+.promotion-import {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.promotion-import input {
+  max-width: 185px;
+}

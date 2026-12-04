@@ -107,15 +107,14 @@ export function MenuPagination<T>({
     <div className="flex justify-center pt-1">
       <nav
         aria-label="Phân trang danh sách món"
-        className="inline-flex max-w-full flex-wrap items-center justify-center rounded-lg border border-[#dfd3c4] bg-white px-2 py-1 shadow-2xs select-none"
+        className="surface-pill inline-flex max-w-full flex-wrap items-center justify-center rounded-full px-2 py-1 select-none"
       >
         <button
           type="button"
           onClick={() => handleGoPage(1)}
           disabled={page <= 1}
           aria-label="Trang đầu"
-          title="Trang đầu"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-sm font-bold text-[#3f332b] transition-colors hover:bg-[#f6efe7] disabled:cursor-not-allowed disabled:text-[#c2b5aa] disabled:hover:bg-transparent"
+          className="press-feedback inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-foreground hover:bg-black/5 disabled:cursor-not-allowed disabled:text-black/25"
         >
           «
         </button>
@@ -124,22 +123,18 @@ export function MenuPagination<T>({
           onClick={() => handleGoPage(page - 1)}
           disabled={page <= 1}
           aria-label="Trang trước"
-          title="Trang trước"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-sm font-bold text-[#3f332b] transition-colors hover:bg-[#f6efe7] disabled:cursor-not-allowed disabled:text-[#c2b5aa] disabled:hover:bg-transparent"
+          className="press-feedback inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-foreground hover:bg-black/5 disabled:cursor-not-allowed disabled:text-black/25"
         >
           ‹
         </button>
 
-        <span
-          aria-hidden="true"
-          className="mx-1 h-4 w-px shrink-0 bg-[#ebe2d6]"
-        />
+        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-black/10" />
 
         {pageTokens.map((token, index) =>
           token === "dots" ? (
             <span
               key={`dots-${index}`}
-              className="px-1 text-[13px] font-semibold text-[#8a7a70]"
+              className="px-1 text-[13px] font-medium text-muted"
               aria-hidden="true"
             >
               …
@@ -151,10 +146,10 @@ export function MenuPagination<T>({
               onClick={() => handleGoPage(token)}
               aria-current={token === page ? "page" : undefined}
               aria-label={`Trang ${token}`}
-              className={`inline-flex h-7 min-w-[26px] items-center justify-center rounded-md px-1.5 text-[13px] tabular-nums transition-colors ${
+              className={`press-feedback inline-flex h-7 min-w-[28px] items-center justify-center rounded-full px-1.5 text-[13px] tabular-nums ${
                 token === page
-                  ? "bg-[#fceee6] font-extrabold text-[#a33f10]"
-                  : "font-medium text-[#5e4f45] hover:bg-[#f6efe7] hover:text-[#1f1712]"
+                  ? "bg-brand font-bold text-white shadow-xs"
+                  : "font-medium text-muted hover:bg-black/5 hover:text-foreground"
               }`}
             >
               {token}
@@ -162,18 +157,14 @@ export function MenuPagination<T>({
           ),
         )}
 
-        <span
-          aria-hidden="true"
-          className="mx-1 h-4 w-px shrink-0 bg-[#ebe2d6]"
-        />
+        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-black/10" />
 
         <button
           type="button"
           onClick={() => handleGoPage(page + 1)}
           disabled={page >= totalPages}
           aria-label="Trang sau"
-          title="Trang sau"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-sm font-bold text-[#3f332b] transition-colors hover:bg-[#f6efe7] disabled:cursor-not-allowed disabled:text-[#c2b5aa] disabled:hover:bg-transparent"
+          className="press-feedback inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-foreground hover:bg-black/5 disabled:cursor-not-allowed disabled:text-black/25"
         >
           ›
         </button>
@@ -182,8 +173,7 @@ export function MenuPagination<T>({
           onClick={() => handleGoPage(totalPages)}
           disabled={page >= totalPages}
           aria-label="Trang cuối"
-          title="Trang cuối"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-sm font-bold text-[#3f332b] transition-colors hover:bg-[#f6efe7] disabled:cursor-not-allowed disabled:text-[#c2b5aa] disabled:hover:bg-transparent"
+          className="press-feedback inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold text-foreground hover:bg-black/5 disabled:cursor-not-allowed disabled:text-black/25"
         >
           »
         </button>

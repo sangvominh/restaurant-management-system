@@ -1,0 +1,624 @@
+/* Bố cục Main–Subform & tiện ích mở rộng cho Bảng lương và Khách thành viên */
+
+.ms-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.ms-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ms-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ms-btn.accent-outline {
+  border-color: #9ec5b0;
+  background: #f2f8f5;
+  color: #1f533e;
+}
+
+.ms-btn.accent-outline:hover {
+  background: #e4f1ea;
+  border-color: #7ab093;
+}
+
+.ms-btn.union-active {
+  background: #1f533e;
+  border-color: #1f533e;
+  color: #ffffff;
+}
+
+.ms-btn.warn-solid {
+  background: #b85d19;
+  border-color: #b85d19;
+  color: #ffffff;
+}
+
+.ms-btn.warn-solid:hover {
+  background: #994c12;
+  border-color: #994c12;
+}
+
+.ms-notice {
+  margin-bottom: 16px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid #cce3d5;
+  background: #eff7f2;
+  color: #1f533e;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Lưới chia đôi Main (trái) – Subform (phải) */
+.ms-split {
+  display: grid;
+  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.ms-split.payroll-layout {
+  grid-template-columns: minmax(340px, 36fr) minmax(0, 64fr);
+}
+
+.payroll-detail {
+  position: sticky;
+  top: 16px;
+}
+
+.form-grid > label.field {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ms-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.ms-card-header {
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
+  background: #fafcfb;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ms-card-header h2 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ms-kbd-hint {
+  font-size: 11px;
+  color: var(--muted);
+  background: #eef2ef;
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+
+/* Bảng Main bên trái: click dòng hoặc phím mũi tên lên/xuống */
+.ms-main-table-wrap {
+  max-height: 620px;
+  overflow: auto;
+}
+
+.ms-main-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.ms-main-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 11px 14px;
+  background: #f6f9f7;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.ms-main-table td {
+  padding: 13px 14px;
+  min-width: 0;
+  border-bottom: 1px solid #eef2ef;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.ms-main-table td:first-child {
+  min-width: 0;
+}
+
+.ms-main-table tbody tr:hover td {
+  background: #f4f8f5;
+}
+
+.ms-main-table tbody tr.is-selected td {
+  background: #e8f3ec;
+}
+
+.ms-main-table tbody tr.is-selected td:first-child {
+  box-shadow: inset 4px 0 0 var(--green);
+}
+
+.ms-main-table:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+}
+
+/* Khối Subform bên phải */
+.ms-subform-body {
+  padding: 18px;
+}
+
+/* Banner Tổng quỹ lương thực lĩnh nổi bật đầu Subform */
+.payroll-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #1f533e 0%, #2d7357 100%);
+  color: #ffffff;
+  margin-bottom: 16px;
+}
+
+.payroll-hero-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  opacity: 0.9;
+}
+
+.payroll-hero-amount {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.payroll-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  opacity: 0.95;
+}
+
+.payroll-hero-meta span {
+  background: rgba(255, 255, 255, 0.15);
+  padding: 5px 10px;
+  border-radius: 6px;
+}
+
+/* Bảng chỉnh sửa trực tiếp dòng lương trong Subform */
+.payroll-lines-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 14px;
+}
+
+.payroll-lines-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+}
+
+.payroll-lines-table th {
+  padding: 10px 10px;
+  background: #f8faf9;
+  font-size: 11px;
+  border-bottom: 1px solid var(--line);
+}
+
+.payroll-lines-table td {
+  padding: 9px 10px;
+  min-width: 0;
+  border-bottom: 1px solid #eef2ef;
+}
+
+.payroll-lines-table td:first-child {
+  min-width: 155px;
+}
+
+.payroll-lines-table input {
+  padding: 7px 8px;
+  font-size: 12.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  min-width: 88px;
+}
+
+.payroll-lines-table input.days-input {
+  min-width: 64px;
+}
+
+.payroll-net-cell {
+  text-align: right;
+  font-weight: 700;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.payroll-tfoot td {
+  background: #f4f8f5;
+  font-weight: 700;
+  border-top: 2px solid #cfe0d5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Khối tạo bảng lương kỳ mới */
+.payroll-gen-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fafcfb;
+}
+
+.payroll-gen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.payroll-gen-field label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.payroll-gen-field select,
+.payroll-gen-field input {
+  padding: 8px 11px;
+  height: 38px;
+  width: auto;
+  min-width: 115px;
+}
+
+/* Bộ lọc Tỉnh/Thành phố Multi-select & Demo Phép Hợp (OR) */
+.city-filter-box {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #d6e4dc;
+  border-radius: 9px;
+  background: #f9fcfa;
+}
+
+.city-filter-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.city-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.city-chip {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid #cfded5;
+  background: #ffffff;
+  color: var(--ink);
+}
+
+.city-chip.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #ffffff;
+}
+
+.union-badge {
+  margin-top: 10px;
+  padding: 9px 13px;
+  border-radius: 7px;
+  background: #e7f4ed;
+  border: 1px solid #add3be;
+  color: #184d37;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Subform thống kê nhanh của Khách thành viên */
+.customer-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.customer-stat-box {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f9fbfa;
+}
+
+.customer-stat-box span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.customer-stat-box strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.status.draft {
+  background: #fff7e6;
+  color: #ad6200;
+}
+
+.status.finalized {
+  background: #eef5ef;
+  color: #29634c;
+}
+
+@media (max-width: 1080px) {
+  .ms-split,
+  .ms-split.payroll-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .payroll-detail {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .customer-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.admin-shell, .admin-shell > main {width:100%;max-width:1640px;margin-inline:auto;box-sizing:border-box}.payroll-detail .payroll-hero{padding:8px 14px}.payroll-lines-table .number,.payroll-value,.payroll-net-cell{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.payroll-value{width:100%;border:0;background:transparent;color:inherit;padding:4px}.payroll-value:hover{background:#edf2f7}
+
+
+/* ============================================================================
+ * BIG UI UPDATE — UNIFIED SPACIOUS DESIGN SYSTEM (web-admin-system)
+ * ============================================================================ */
+body {
+  background: #f6f8fa;
+}
+
+.app-header,
+.section-nav {
+  background: #ffffff;
+}
+
+main {
+  max-width: 1760px !important;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 28px !important;
+}
+
+/* Main–Subform Bảng lương: Trái rộng hơn (1.2fr), Phải Subform chi tiết (1fr) */
+.ms-split.payroll-layout {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+.ms-card {
+  border-color: #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+/* Gỡ min-width: 140px & padding 19px thừa của admin.css trên bảng Main và bảng Lương */
+.ms-main-table th,
+.ms-main-table td,
+.payroll-table th,
+.payroll-table td {
+  padding: 9px 10px !important;
+  min-width: 0 !important;
+  font-size: 12.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-main-table td:first-child,
+.payroll-table td:first-child {
+  min-width: 140px !important;
+  white-space: normal;
+}
+
+/* Thay dải banner xanh đậm dày cộm thành thanh tóm tắt quỹ lương tinh tế, thoáng mắt */
+.payroll-hero,
+.payroll-summary-banner {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0 !important;
+  border-left: 4px solid #1f6347 !important;
+  border-radius: 10px !important;
+  padding: 14px 18px !important;
+}
+
+.payroll-hero strong,
+.payroll-summary-banner strong {
+  color: #1f6347 !important;
+  font-size: 22px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.payroll-hero small,
+.payroll-summary-banner small,
+.payroll-hero span,
+.payroll-summary-banner span {
+  color: #475569 !important;
+}
+
+.payroll-table input[type='number'] {
+  padding: 6px 8px;
+  font-size: 12.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-color: #cbd5e1;
+}
+
+@media (max-width: 1180px) {
+  .ms-split.payroll-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Monochrome cards and controls used by the admin record screens. */
+.admin-monochrome {
+  --ink: #171717;
+  --muted: #525252;
+  --line: #e5e5e5;
+  --green: #262626;
+  color: var(--ink);
+}
+
+.admin-table-card > .table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+
+.admin-table-card > .pagination {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-table-card th,
+.admin-monochrome .payroll-lines-table th,
+.admin-monochrome .payroll-tfoot td {
+  background: #fafafa;
+}
+
+.admin-table-card td,
+.admin-monochrome .payroll-lines-table td {
+  border-color: var(--line);
+}
+
+.admin-table-card tbody tr:hover td {
+  background: #fafafa;
+}
+
+.admin-table-card .avatar,
+.admin-monochrome .hint,
+.admin-monochrome .ms-notice,
+.admin-monochrome .role-guide,
+.admin-monochrome .ms-kbd-hint {
+  background: #f5f5f5;
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.admin-table-card .group-chip {
+  color: var(--muted);
+}
+
+.admin-monochrome .ms-card-header,
+.admin-monochrome .payroll-gen-bar {
+  background: #fff;
+}
+
+.admin-monochrome .payroll-gen-bar[hidden] {
+  display: none;
+}
+
+.admin-monochrome .payroll-detail {
+  top: 72px;
+}
+
+.admin-monochrome .payroll-hero {
+  background: #fafafa !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line) !important;
+}
+
+.admin-monochrome .payroll-hero-meta span {
+  color: var(--muted) !important;
+}
+
+.payroll-period-table {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.payroll-period-table td {
+  padding: 12px 16px;
+  border-color: var(--line);
+}
+
+.payroll-period-table td:first-child {
+  min-width: 0;
+}
+
+.payroll-period-table td:not(.empty) {
+  cursor: pointer;
+}
+
+.payroll-period-table tbody tr:hover td {
+  background: #fafafa;
+}
+
+.payroll-period-table tbody tr.is-selected td {
+  background: #f5f5f5;
+  box-shadow: inset 3px 0 #171717;
+}
+
+.payroll-period-table:focus-visible {
+  outline: 2px solid var(--shadcn-ring);
+  outline-offset: -2px;
+}

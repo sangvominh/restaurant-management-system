@@ -1,4 +1,5 @@
 'use client';
+import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, can, readRights, type Kind, type CatalogItem, type User } from './catalog-api';
 import InventoryApp from './inventory-app';
@@ -11,6 +12,7 @@ import { StatusBadge } from './status-ui';
 import LabelPrint, { type StockLabel } from './label-print';
 const titles: Record<Kind, string> = { units: 'Đơn vị tính', categories: 'Phân loại', materials: 'Nguyên vật liệu', suppliers: 'Nhà cung cấp', products: 'Thành phẩm' };
 type Data = Record<Kind, CatalogItem[]>;
+const workspaceContainer = 'tw:w-full tw:max-w-[1440px] tw:mx-auto tw:px-6';
 const initialData: Data = { units: [], categories: [], materials: [], suppliers: [], products: [] };
 const format = (value?: string) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 export default function WarehouseApp({ user, logout, busy }: { user: User; logout: () => Promise<void>; busy: boolean }) {
@@ -69,12 +71,71 @@ export default function WarehouseApp({ user, logout, busy }: { user: User; logou
     else setOperation(key as Exclude<typeof operation, 'catalog'>);
   }
 
-  return <div className="warehouse-shell"><div className="workspace-bar"><div className="workspace-brand">Kho & Chế biến</div><nav className="workspace-groups" aria-label="Nhóm công việc">{groups.map(g => <button key={g.id} className={activeGroup?.id === g.id ? 'selected' : ''} aria-current={activeGroup?.id === g.id ? 'page' : undefined} onClick={() => openItem(g.items[0].key)}><NavIcon name={g.id} />{g.title}</button>)}</nav><div className="workspace-profile"><span><strong>{user.name}</strong><small>{user.username}</small></span><button disabled={busy} onClick={() => void logout()}>Đăng xuất</button></div></div><nav className="workspace-tabs" aria-label="Chức năng">{activeGroup?.items.map(i => <button key={i.key} className={(operation === 'catalog' ? section === i.key : operation === i.key) ? 'selected' : ''} aria-current={(operation === 'catalog' ? section === i.key : operation === i.key) ? 'page' : undefined} onClick={() => openItem(i.key)}>{i.label}</button>)}</nav>{operation === 'catalog' ? <main><h1 className="sr-only">{titles[section]}</h1>
+  return <div className="warehouse-shell tw:min-h-screen tw:bg-[#fafafa]">
+    <header className="tw:sticky tw:top-0 tw:z-10 tw:m-0 tw:block tw:border-b tw:border-solid tw:border-neutral-200 tw:h-14 tw:bg-white/90 tw:backdrop-blur-md tw:font-sans tw:text-neutral-950">
+      <div className={`${workspaceContainer} tw:flex tw:h-full tw:items-center tw:max-sm:px-2`}>
+        <div className="tw:flex tw:shrink-0 tw:items-center">
+          <span className="tw:mr-2 tw:flex tw:h-[26px] tw:w-[26px] tw:shrink-0 tw:items-center tw:justify-center tw:rounded-[7px] tw:bg-neutral-950 tw:text-white tw:shadow-xs">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+              <path d="M7.1 1c.4 2.2 1.7 3.1 2.8 4.4.9 1 1.5 2 1.5 3.3a4.4 4.4 0 0 1-8.8 0c0-1.6.8-3 2.1-4.1-.1 1 .3 1.5.8 1.8 1.2-1.4 1.7-3.2 1.6-5.4Z" />
+              <path fill="#f97316" d="M7.4 7.5c.2 1.2 1.4 1.7 1.4 2.8a1.8 1.8 0 0 1-3.6 0c0-.9.8-1.4 1.3-2 .1.4.2.6.4.8.3-.5.5-1 .5-1.6Z" />
+            </svg>
+          </span>
+          <span className="tw:text-[15px] tw:leading-none tw:font-semibold tw:tracking-[-0.03em] tw:whitespace-nowrap tw:text-neutral-950">bbqHouse</span>
+          <span aria-hidden="true" className="tw:mx-1.5 tw:max-sm:hidden tw:text-base tw:font-light tw:text-neutral-300 tw:select-none">/</span>
+          <span className="tw:rounded-md tw:border tw:border-solid tw:border-neutral-200/80 tw:max-sm:hidden tw:bg-neutral-100 tw:px-2 tw:py-0.5 tw:text-xs tw:font-medium tw:whitespace-nowrap tw:text-neutral-600">Kho &amp; Chế biến</span>
+        </div>
+        <span aria-hidden="true" className="tw:mx-3 tw:h-5 tw:w-px tw:shrink-0 tw:bg-neutral-200 tw:max-sm:mx-2" />
+        <nav className="tw:flex tw:h-full tw:min-w-0 tw:flex-1 tw:gap-4 tw:overflow-x-auto tw:[scrollbar-width:none]" aria-label="Nhóm công việc">
+          {groups.map(g => (
+            <Button
+              key={g.id}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-current={activeGroup?.id === g.id ? 'page' : undefined}
+              className="tw:h-full tw:rounded-none tw:border-b-2 tw:border-solid tw:border-transparent tw:bg-transparent tw:px-3 tw:text-muted-foreground tw:hover:bg-transparent tw:hover:text-neutral-950 tw:focus-visible:ring-inset tw:aria-[current=page]:border-neutral-950 tw:aria-[current=page]:text-neutral-950"
+              onClick={() => openItem(g.items[0].key)}
+            >
+              <NavIcon name={g.id} />
+              {g.title}
+            </Button>
+          ))}
+        </nav>
+        <div className="tw:flex tw:ml-2 tw:shrink-0 tw:items-center tw:gap-3">
+          <div className="tw:hidden tw:max-w-36 tw:text-right tw:lg:block">
+            <strong className="tw:block tw:truncate tw:text-label-sm" title={user.name}>{user.name}</strong>
+            <small className="tw:m-0 tw:block tw:truncate tw:text-xs tw:text-muted-foreground" title={user.username}>{user.username}</small>
+          </div>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void logout()}>Đăng xuất</Button>
+        </div>
+      </div>
+    </header>
+    <main className={`${workspaceContainer} tw:py-6 tw:[&_.table-wrap]:rounded-lg tw:[&_.table-wrap]:border tw:[&_.table-wrap]:border-solid tw:[&_.table-wrap]:border-neutral-200 tw:[&_.table-wrap]:bg-white`}>
+      {activeGroup && (
+        <nav className="tw:mb-4 tw:flex tw:gap-1 tw:overflow-x-auto tw:rounded-lg tw:border tw:border-solid tw:border-neutral-200 tw:bg-white tw:p-1" aria-label="Chức năng">
+          {activeGroup.items.map(i => (
+            <Button
+              key={i.key}
+              type="button"
+              variant="ghost"
+              aria-current={(operation === 'catalog' ? section === i.key : operation === i.key) ? 'page' : undefined}
+              className="tw:text-muted-foreground tw:aria-[current=page]:bg-muted tw:aria-[current=page]:text-neutral-950"
+              onClick={() => openItem(i.key)}
+            >
+              {i.label}
+            </Button>
+          ))}
+        </nav>
+      )}
+      {operation === 'catalog' ? <><h1 className="sr-only">{titles[section]}</h1>
     <section className="panel">
     {['materials', 'products'].includes(section) && (!data.units.length || !data.categories.some(c => c.objectType === (section === 'materials' ? 'MATERIAL' : 'PRODUCT'))) && !loading && !error && <p className="hint">Cần tạo đơn vị tính và phân loại phù hợp trước khi thêm {section === 'materials' ? 'NVL' : 'thành phẩm'}.</p>}
     <div className="list-controls"><div className="filters"><button type="button" disabled={loading || !!deleting} onClick={() => void load()}>Tải lại</button><input aria-label="Tìm kiếm" placeholder="Tìm mã, tên hoặc phân loại…" value={search} onChange={e => setSearch(e.target.value)} />{section !== 'units' && <select aria-label="Bộ lọc" value={filter} onChange={e => setFilter(e.target.value)}><option value="">{section === 'categories' ? 'Mọi loại đối tượng' : 'Mọi trạng thái'}</option>{section === 'categories' ? <><option value="MATERIAL">Nguyên vật liệu</option><option value="PRODUCT">Thành phẩm</option></> : <><option value="ACTIVE">Hoạt động</option><option value="INACTIVE">Ngừng sử dụng</option></>}</select>}</div>{editable && <button className="primary" disabled={loading || !!error || (['materials', 'products'].includes(section) && (!data.units.length || !data.categories.some(c => c.objectType === (section === 'materials' ? 'MATERIAL' : 'PRODUCT'))))} onClick={() => setEditing(null)}>+ Thêm mới</button>}</div>
     {error && <p className="error" role="alert">{error}</p>}{loading ? <p className="empty" role="status">Đang tải dữ liệu…</p> : <div className="table-wrap"><table><thead><tr><th>{section === 'units' ? 'Ký hiệu' : section === 'categories' ? 'Loại đối tượng' : 'Mã'}</th><th>Tên</th>{['materials', 'products'].includes(section) && <><th>Đơn vị / Phân loại</th></>}{section === 'products' && <th>Công thức hiện hành</th>}{section === 'suppliers' && <th>Liên hệ</th>}{hasState && <th>Trạng thái</th>}{(editable || ['materials', 'products'].includes(section)) && <th className="row-actions-cell">Thao tác</th>}</tr></thead><tbody>{pager.rows.map(row => <tr key={row.id}><td>{section === 'units' ? row.symbol : section === 'categories' ? row.objectType === 'MATERIAL' ? 'Nguyên vật liệu' : 'Thành phẩm' : row.code}</td><td><strong>{row.name}</strong></td>{['materials', 'products'].includes(section) && <><td>{row.unit?.name}<small>{row.category?.name}</small></td></>}{section === 'products' && <td>{row.supplyType === 'PURCHASED' ? <small>Nhập trực tiếp<small>Không dùng công thức</small></small> : row.currentBom ? <><button className="formula-link" onClick={() => setFormulaProductId(row.id)}>Công thức v{row.currentBom.version} →</button>{row.currentBom.lines.some(l => l.material.status !== 'ACTIVE') && <small className="danger">Có nguyên liệu ngừng sử dụng</small>}</> : <small className="formula-missing">Chưa có công thức hiệu lực<small>Chưa thể giao chế biến</small></small>}</td>}{section === 'suppliers' && <td>{row.phone || '—'}<small>{row.address}</small></td>}{hasState && <td><StatusBadge area="catalog" code={row.status || 'INACTIVE'} /></td>}{(editable || ['materials', 'products'].includes(section)) && <td className="row-actions-cell"><div className="row-actions">{['materials', 'products'].includes(section) && <button className="row-primary" onClick={() => setLabel({ reference: row.id, name: row.name, code: row.code || row.id, kind: section === 'materials' ? 'Nguyên liệu' : 'Thành phẩm' })}>In tem</button>}{editable && <>{row.canEdit !== false && <button className="row-primary" disabled={!!deleting} onClick={() => setEditing(row)}>{'Sửa thông tin'}</button>}{row.canDelete !== false && <button className="row-delete" title={`Xóa ${row.name}`} aria-label={`Xóa ${row.name}`} disabled={!!deleting} onClick={() => void remove(row)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7" /></svg></button>}{row.canEdit === false && row.canDelete === false && <small>Đã sử dụng · chỉ xem</small>}</>}</div></td>}</tr>)}{!rows.length && <tr><td colSpan={8} className="empty">{error ? 'Không tải được dữ liệu.' : 'Chưa có dữ liệu phù hợp.'}</td></tr>}</tbody></table></div>}<Pagination pager={pager} disabled={loading || !!deleting} /></section>
-  </main> : <main><h1 className="sr-only">{activeGroup?.items.find(i => i.key === operation)?.label}</h1>{operation === 'productReceipts' ? <ProductReceipts user={user} /> : operation === 'exports' || operation === 'finished' || operation === 'report' ? <FinishedApp key={operation} mode={operation} user={user} /> : operation === 'boms' || operation === 'orders' ? <ProductionApp key={operation} user={user} mode={operation} /> : <InventoryApp key={operation} user={user} mode={operation} />}</main>}{label && <Drawer title="In tem mặt hàng" onClose={() => setLabel(undefined)}><LabelPrint label={label} /></Drawer>}{formulaProduct?.currentBom && <Drawer title={`Công thức hiện hành · ${formulaProduct.name}`} onClose={() => setFormulaProductId(undefined)}><div className="formula-meta"><strong>Phiên bản v{formulaProduct.currentBom.version} · Định mức cho {format(formulaProduct.currentBom.outputQuantity)} {formulaProduct.unit?.symbol}</strong><span>Hiệu lực từ {new Date(formulaProduct.currentBom.effectiveAt).toLocaleString('vi-VN')}</span></div><div className="table-wrap"><table><thead><tr><th>Nguyên liệu</th><th>Định mức</th></tr></thead><tbody>{formulaProduct.currentBom.lines.map(l => <tr key={l.id}><td>{l.material.name}{l.material.status !== 'ACTIVE' && <small className="danger">Ngừng sử dụng</small>}</td><td>{format(l.quantity)} {l.material.unit.symbol}</td></tr>)}</tbody></table></div></Drawer>}{editing !== undefined && <Editor key={section + ':' + (editing?.id || 'new')} kind={section} item={editing} data={data} close={() => setEditing(undefined)} saved={load} />}</div>;
+      </> : <><h1 className="sr-only">{activeGroup?.items.find(i => i.key === operation)?.label}</h1>{operation === 'productReceipts' ? <ProductReceipts user={user} /> : operation === 'exports' || operation === 'finished' || operation === 'report' ? <FinishedApp key={operation} mode={operation} user={user} /> : operation === 'boms' || operation === 'orders' ? <ProductionApp key={operation} user={user} mode={operation} /> : <InventoryApp key={operation} user={user} mode={operation} />}</>}
+    </main>
+    {label && <Drawer title="In tem mặt hàng" onClose={() => setLabel(undefined)}><LabelPrint label={label} /></Drawer>}{formulaProduct?.currentBom && <Drawer title={`Công thức hiện hành · ${formulaProduct.name}`} onClose={() => setFormulaProductId(undefined)}><div className="formula-meta"><strong>Phiên bản v{formulaProduct.currentBom.version} · Định mức cho {format(formulaProduct.currentBom.outputQuantity)} {formulaProduct.unit?.symbol}</strong><span>Hiệu lực từ {new Date(formulaProduct.currentBom.effectiveAt).toLocaleString('vi-VN')}</span></div><div className="table-wrap"><table><thead><tr><th>Nguyên liệu</th><th>Định mức</th></tr></thead><tbody>{formulaProduct.currentBom.lines.map(l => <tr key={l.id}><td>{l.material.name}{l.material.status !== 'ACTIVE' && <small className="danger">Ngừng sử dụng</small>}</td><td>{format(l.quantity)} {l.material.unit.symbol}</td></tr>)}</tbody></table></div></Drawer>}{editing !== undefined && <Editor key={section + ':' + (editing?.id || 'new')} kind={section} item={editing} data={data} close={() => setEditing(undefined)} saved={load} />}</div>;
 }
 
 function Editor({ kind, item, data, close, saved }: { kind: Kind; item: CatalogItem | null; data: Data; close: () => void; saved: () => Promise<void> }) {

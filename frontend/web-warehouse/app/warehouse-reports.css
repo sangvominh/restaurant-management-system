@@ -1,3 +1,173 @@
 .warehouse-reports{max-width:1500px;margin:auto}.report-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:24px}.report-heading h1{font-size:26px}.report-heading p:last-child{font-size:12px;color:var(--muted);margin:10px 0 0;line-height:1.7}.report-period{margin-bottom:16px}.report-period fieldset{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.report-period label{display:block;font-size:11px;color:var(--muted);min-width:110px;margin:0;flex:1}.report-period input,.report-period select{display:block;margin-top:7px}.report-period button{white-space:nowrap}.report-applied{font-size:12px;color:var(--muted);line-height:1.8;margin:14px 0}.report-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0 24px}.report-kpis>div{border:1px solid var(--line);border-radius:9px;background:#fff;padding:18px}.report-kpis small{font-size:11px;margin:0}.report-kpis strong{display:block;font-size:25px;font-variant-numeric:tabular-nums;margin:13px 0}.report-kpis em{font-size:11px;font-style:normal;font-weight:400;color:var(--muted)}.report-kpis span{font-size:11px;line-height:1.7;color:var(--muted);display:block}.report-tabs{display:flex;gap:5px;border-bottom:1px solid var(--line);overflow-x:auto;margin-bottom:20px}.report-tabs button{white-space:nowrap;padding:13px 16px;border:0;border-radius:7px 7px 0 0;background:transparent;font-size:12px;color:var(--muted);border-bottom:2px solid transparent}.report-tabs button.selected{background:#eaf3e8;border-bottom-color:var(--green);color:var(--green)}.report-filters{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:22px}.report-filters>input{max-width:360px;flex:1;min-width:180px}.report-filters>select{width:180px}.report-filters>button{margin-left:auto;font-size:12px}.report-check{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);line-height:1.6}.report-check input{width:16px;height:16px;margin:0}.report-explanation{background:#f3f7ef;border:1px solid #e0e8db;padding:16px;border-radius:8px;margin-bottom:24px}.report-explanation strong{font-size:13px}.report-explanation p,.report-caption{font-size:12px;line-height:1.8;color:var(--muted)}.report-explanation p{margin:8px 0 0}.warehouse-reports h2{font-size:17px;margin:24px 0 14px}.report-caption{max-width:1000px;margin:0 0 18px}.report-table td{font-size:12px;min-width:90px;font-variant-numeric:tabular-nums}.report-table td:first-child{min-width:180px}.report-table th{font-size:11px;white-space:normal;line-height:1.6}.report-table small{font-size:11px;line-height:1.7}.report-link{font-size:11px;border:0;background:none;color:var(--green);padding:5px 0;white-space:nowrap;text-align:left}.report-link:hover{background:none;text-decoration:underline}.report-warning{color:#96621c}.report-methods{font-size:12px;color:var(--muted);margin:20px 0;min-width:0}.report-methods summary{cursor:pointer}.report-methods p{max-width:1000px;line-height:1.9}.report-detail-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0}.report-detail-numbers span{font-size:11px;background:#f5f8f3;padding:12px;border-radius:7px;color:var(--muted)}.report-detail-numbers strong{display:block;font-size:19px;margin-top:8px;color:var(--ink)}.report-trend{max-height:330px;overflow-y:auto;padding:0 4px}.report-trend>p{font-size:11px;color:var(--muted)}.report-trend-row{display:grid;grid-template-columns:90px minmax(0,1fr) 110px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.report-trend-row small{font-size:11px;margin:0}.report-trend-row>span{font-size:11px;text-align:right;font-variant-numeric:tabular-nums}.report-bar{height:7px;border-radius:3px;margin:3px 0}.report-bar.incoming{background:#6d9e7c}.report-bar.outgoing{background:#d7a257}@media(max-width:1100px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.report-heading h1{font-size:23px}.report-kpis{gap:8px}.report-kpis>div{padding:13px}.report-kpis strong{font-size:21px}.report-period fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.report-period label{min-width:0}.report-period button{grid-column:1/-1}.report-filters{align-items:stretch;flex-direction:column}.report-filters>input,.report-filters>select{max-width:none;width:100%;flex:auto}.report-filters>button{align-self:flex-start;margin:0}.report-tabs button{padding:12px;font-size:11px}.report-detail-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.report-trend-row{grid-template-columns:75px minmax(0,1fr) 80px;gap:7px}}
 .report-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:24px}.warehouse-reports .report-section-heading h2{margin:0 0 14px}.report-section-heading button{font-size:12px;margin-bottom:14px}
 .warehouse-shell .warehouse-reports .report-table th{white-space:normal;min-width:95px}.warehouse-reports .report-period{padding:18px 0;margin-bottom:16px}.report-priorities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.report-priorities>button{padding:16px;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:7px;border-color:var(--line);font-size:12px;font-weight:400}.report-priorities strong{font-size:13px;color:var(--green)}.report-priorities span{line-height:1.7;color:var(--muted)}@media(max-width:700px){.report-priorities{grid-template-columns:1fr}}
+
+
+/* === Modern Enterprise Warehouse Dashboard Upgrade === */
+.warehouse-reports .report-heading {
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 20px 24px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.warehouse-reports .report-heading h1 {
+  color: #0f172a;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.wh-snapshot-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.wh-snapshot-pill.cached {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+.wh-snapshot-pill.fresh {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+.wh-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wh-header-actions button {
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.wh-btn-primary { background: #4f46e5; color: #fff; }
+.wh-btn-primary:hover:not(:disabled) { background: #4338ca; }
+.wh-btn-excel { background: #059669; color: #fff; }
+.wh-btn-excel:hover:not(:disabled) { background: #047857; }
+.wh-btn-print { background: #fff; color: #1e293b; border-color: #cbd5e1 !important; }
+.wh-btn-print:hover:not(:disabled) { background: #f1f5f9; }
+.wh-quick-ranges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.wh-quick-ranges button {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wh-quick-ranges button:hover {
+  border-color: #4f46e5;
+  color: #4f46e5;
+  background: #eef2ff;
+}
+.warehouse-reports .report-kpis > div {
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #4f46e5;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.warehouse-reports .report-kpis > div:nth-child(2) { border-top-color: #0284c7; }
+.warehouse-reports .report-kpis > div:nth-child(3) { border-top-color: #f59e0b; }
+.warehouse-reports .report-kpis > div:nth-child(4) { border-top-color: #e11d48; }
+.warehouse-reports .report-kpis > div:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
+}
+.warehouse-reports .report-priorities > button {
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.warehouse-reports .report-priorities > button:hover {
+  border-color: #4f46e5;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.08);
+}
+.warehouse-reports .report-priorities strong {
+  color: #4f46e5;
+}
+.warehouse-reports .report-tabs {
+  background: #f1f5f9;
+  padding: 5px;
+  border-radius: 12px;
+  border-bottom: 0;
+  width: fit-content;
+}
+.warehouse-reports .report-tabs button {
+  border-radius: 8px;
+  border-bottom: 0;
+  padding: 9px 16px;
+  font-weight: 600;
+  color: #475569;
+}
+.warehouse-reports .report-tabs button.selected {
+  background: #ffffff;
+  color: #4f46e5;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+
+/* === Clean SaaS Bento Visuals for Warehouse Reports === */
+.wh-btn-primary { background: #5b5ce6; color: #fff; }
+.wh-btn-primary:hover:not(:disabled) { background: #4b4cd4; }
+.wh-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #ffffff;
+  border: 1px solid #eaecf0;
+  border-radius: 14px;
+  overflow: hidden;
+  margin: 14px 0 18px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+.wh-metric-strip > div {
+  padding: 16px 20px;
+  border-right: 1px solid #f2f4f7;
+}
+.wh-metric-strip > div:last-child { border-right: 0; }
+.wh-metric-strip small { display: block; font-size: 12px; color: #667085; margin-bottom: 4px; }
+.wh-metric-strip strong { display: block; font-size: 20px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
+.wh-metric-strip strong.accent { color: #5b5ce6; }
+.wh-metric-strip span { display: block; margin-top: 4px; font-size: 12px; color: #667085; }
+.wh-bento-charts {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.wh-col-8 { grid-column: span 8; }
+.wh-col-4 { grid-column: span 4; }
+.wh-chart-card {
+  background: #ffffff;
+  border: 1px solid #eaecf0;
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+.wh-chart-card h3 { margin: 0; font-size: 15px; font-weight: 700; color: #101828; }
+.wh-chart-card p { margin: 3px 0 12px; font-size: 12.5px; color: #667085; }
+@media (max-width: 1024px) {
+  .wh-col-8, .wh-col-4 { grid-column: span 12; }
+  .wh-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

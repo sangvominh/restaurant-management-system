@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 export type StatusArea = 'receipt' | 'order' | 'issue' | 'run' | 'return' | 'waste' | 'export' | 'catalog' | 'bom';
 const entries: Record<StatusArea, Record<string, [string, string]>> = {
   receipt: { DRAFT: ['Nháp · chưa nhập kho', 'draft'], POSTED: ['Đã nhập kho', 'done'] },
@@ -11,4 +12,21 @@ const entries: Record<StatusArea, Record<string, [string, string]>> = {
   bom: { DRAFT: ['Nháp · chưa áp dụng', 'draft'], CURRENT: ['Đang dùng cho lệnh mới', 'done'], SCHEDULED: ['Chưa đến ngày hiệu lực', 'pending'], HISTORY: ['Phiên bản trước', 'muted'] },
 };
 export function statusInfo(area: StatusArea, code: string) { const [label, tone] = entries[area][code] || [code, 'muted']; return { label, tone }; }
-export function StatusBadge({ area, code }: { area: StatusArea; code: string }) { const { label, tone } = statusInfo(area, code); return <span className={`document-status ${tone}`}><span className="status-dot" aria-hidden="true" />{label}</span>; }
+const tones: Record<string, string> = {
+  draft: 'tw:bg-muted tw:text-muted-foreground',
+  muted: 'tw:bg-muted tw:text-muted-foreground',
+  done: 'tw:bg-emerald-50 tw:text-emerald-800',
+  info: 'tw:bg-blue-50 tw:text-blue-800',
+  pending: 'tw:bg-warning-background tw:text-warning-foreground',
+  rejected: 'tw:bg-red-50 tw:text-red-800',
+};
+
+export function StatusBadge({ area, code }: { area: StatusArea; code: string }) {
+  const { label, tone } = statusInfo(area, code);
+  return (
+    <Badge variant="secondary" className={tones[tone]}>
+      <span className="tw:size-1.5 tw:rounded-full tw:bg-current" aria-hidden="true" />
+      {label}
+    </Badge>
+  );
+}

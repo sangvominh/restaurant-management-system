@@ -1,4 +1,4 @@
-/// DON_BAN — tổng tiền tính từ các dòng, không lưu cột
+/// DON_BAN — lưu subtotalAmount, discountAmount để truy vấn danh sách & báo cáo tốc độ cao
 model Sale {
   id String @id @default(uuid()) @db.Uuid
   code String @unique
@@ -12,12 +12,23 @@ model Sale {
   table DiningTable? @relation(fields: [tableId], references: [id], onDelete: Restrict)
   createdById String @db.Uuid
   createdBy Employee @relation("Sale_createdBy", fields: [createdById], references: [id], onDelete: Restrict)
+  customerId String? @db.Uuid
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  promotionId String? @db.Uuid
+  promotion Promotion? @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  voucherCode String?
+  subtotalAmount Decimal @default(0) @db.Decimal(18, 2)
+  discountAmount Decimal @default(0) @db.Decimal(18, 2)
   lines SaleLine[] @relation("SaleLine_sale")
   exports ProductExport[] @relation("ProductExport_sale")
   payment Payment? @relation("Payment_sale")
   customerOrders CustomerOrder[]
 
   @@index([createdById])
+  @@index([customerId])
+  @@index([promotionId])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
 }
 
 /// CT_DON_BAN — lưu tên/giá tại thời điểm bán

@@ -1,3 +1,4 @@
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,7 +12,7 @@ import {
   View,
 } from 'react-native';
 
-import { MaxContentWidth, Radius, Shadows, Spacing } from '@/constants/theme';
+import { AirbnbColors, MaxContentWidth, Overlay, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api-client';
 import { lookupDiningTable } from '@/services/menu-api';
@@ -121,14 +122,14 @@ export function TableSelectorModal({
         <View
           style={[
             styles.sheet,
-            Shadows.floating,
+            Shadows.raised,
             {
               backgroundColor: theme.surface,
               borderColor: theme.border,
             },
           ]}>
           <View style={styles.sheetHeader}>
-            <View>
+            <View style={styles.headerTextCol}>
               <Text style={[styles.sheetTitle, { color: theme.text }]}>
                 Hình thức dùng bữa
               </Text>
@@ -139,8 +140,14 @@ export function TableSelectorModal({
             <Pressable
               onPress={onClose}
               hitSlop={8}
-              style={[styles.closeButton, { backgroundColor: theme.mutedBg }]}>
-              <Text style={[styles.closeIcon, { color: theme.textSecondary }]}>✕</Text>
+              accessibilityRole="button"
+              accessibilityLabel="Đóng"
+              style={[styles.closeButton, { backgroundColor: theme.backgroundElement }]}>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                size={14}
+                tintColor={theme.textSecondary}
+              />
             </Pressable>
           </View>
 
@@ -154,17 +161,35 @@ export function TableSelectorModal({
                 borderColor: !selectedTable ? theme.primary : theme.border,
               },
             ]}>
-            <Text style={styles.optionEmoji}>🥡</Text>
+            <View
+              style={[
+                styles.optionIconWrap,
+                {
+                  backgroundColor: !selectedTable
+                    ? theme.surface
+                    : theme.backgroundElement,
+                },
+              ]}>
+              <SymbolView
+                name={{ ios: 'bag', android: 'takeout_dining', web: 'takeout_dining' }}
+                size={18}
+                tintColor={!selectedTable ? theme.primary : theme.textSecondary}
+              />
+            </View>
             <View style={styles.optionTextWrap}>
               <Text style={[styles.optionTitle, { color: theme.text }]}>
-                Đặt mang đi (Takeaway)
+                Đặt mang đi
               </Text>
               <Text style={[styles.optionDesc, { color: theme.textSecondary }]}>
-                Nhận món đóng gói trực tiếp tại quầy nhà hàng
+                Nhận món đóng gói trực tiếp tại quầy
               </Text>
             </View>
             {!selectedTable ? (
-              <Text style={[styles.activeCheck, { color: theme.primary }]}>✓</Text>
+              <SymbolView
+                name={{ ios: 'checkmark', android: 'check', web: 'check' }}
+                size={16}
+                tintColor={theme.primary}
+              />
             ) : null}
           </Pressable>
 
@@ -207,7 +232,7 @@ export function TableSelectorModal({
                   },
                 ]}>
                 {submitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={theme.onPrimary} />
                 ) : (
                   <Text style={styles.confirmBtnText}>Chọn bàn</Text>
                 )}
@@ -239,12 +264,21 @@ export function TableSelectorModal({
                         borderColor: isSelected ? theme.primary : theme.border,
                       },
                     ]}>
+                    <SymbolView
+                      name={{
+                        ios: 'fork.knife',
+                        android: 'table_restaurant',
+                        web: 'table_restaurant',
+                      }}
+                      size={13}
+                      tintColor={isSelected ? theme.primary : theme.textSecondary}
+                    />
                     <Text
                       style={[
                         styles.presetChipText,
                         { color: isSelected ? theme.primary : theme.textSecondary },
                       ]}>
-                      🪑 {preset.code}
+                      {preset.code}
                     </Text>
                   </Pressable>
                 );
@@ -260,121 +294,116 @@ export function TableSelectorModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(12, 22, 17, 0.55)',
+    backgroundColor: Overlay.scrim,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: Spacing.three,
+    padding: Spacing.base,
   },
   sheet: {
     width: '100%',
     maxWidth: MaxContentWidth - 24,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    padding: 20,
-    gap: 16,
+    padding: Spacing.base,
+    gap: Spacing.base,
   },
   sheetHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: 12,
+    gap: Spacing.md,
+  },
+  headerTextCol: {
+    flex: 1,
   },
   sheetTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    ...Typography.titleMd,
   },
   sheetSubtitle: {
-    fontSize: 12.5,
-    marginTop: 3,
+    ...Typography.captionSm,
+    marginTop: Spacing.xxs,
   },
   closeButton: {
     width: 30,
     height: 30,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  closeIcon: {
-    fontSize: 13,
-    fontWeight: '800',
   },
   takeawayOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 13,
+    padding: Spacing.md,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    gap: 12,
+    gap: Spacing.md,
   },
-  optionEmoji: {
-    fontSize: 22,
+  optionIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   optionTextWrap: {
     flex: 1,
-    gap: 2,
+    gap: Spacing.xxs,
   },
   optionTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
+    ...Typography.caption,
   },
   optionDesc: {
-    fontSize: 12,
-  },
-  activeCheck: {
-    fontSize: 17,
-    fontWeight: '800',
+    ...Typography.captionSm,
   },
   inputSection: {
-    gap: 10,
+    gap: Spacing.sm,
   },
   label: {
-    fontSize: 13.5,
-    fontWeight: '700',
+    ...Typography.caption,
   },
   inputRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: Spacing.sm,
   },
   input: {
+    ...Typography.caption,
     flex: 1,
     height: 44,
     borderRadius: Radius.md,
     borderWidth: 1,
-    paddingHorizontal: 13,
-    fontSize: 14,
-    fontWeight: '600',
+    paddingHorizontal: Spacing.md,
   },
   confirmBtn: {
     height: 44,
-    paddingHorizontal: 16,
+    paddingHorizontal: Spacing.base,
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 96,
   },
   confirmBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '700',
+    ...Typography.buttonSm,
+    color: AirbnbColors.onPrimary,
   },
   errorText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...Typography.microLabel,
   },
   quickPickRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 2,
+    gap: Spacing.sm,
+    marginTop: Spacing.xxs,
   },
   presetChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: Radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.full,
     borderWidth: 1,
   },
   presetChipText: {
-    fontSize: 12,
-    fontWeight: '700',
+    ...Typography.microLabel,
   },
 });

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { AdminAuthService, type AdminUser } from './admin-auth.service.js';
-import { AdminAuthGuard, AdminToken, CurrentAdmin } from './admin-auth.guard.js';
+import { AdminAuthGuard, AdminToken, AdminWorkspaceAccess, CurrentAdmin } from './admin-auth.guard.js';
+@AdminWorkspaceAccess()
 @Controller('api/admin/auth')
 export class AdminAuthController {
   constructor(private readonly auth: AdminAuthService) {}

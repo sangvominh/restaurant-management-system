@@ -23,6 +23,7 @@ import {
   MAX_ORDER_NOTE_LENGTH,
   calculateLineTotal,
   clampQuantityToAvailable,
+  cleanDisplayLabel,
   formatQuantity,
   getDefaultAddQuantity,
   getQuantityStep,
@@ -38,6 +39,17 @@ interface PersistedCartState {
   orderNote: string;
 }
 
+function normalizeDiningTable(table: DiningTableInfo | null | undefined): DiningTableInfo | null {
+  if (!table) {
+    return null;
+  }
+  return {
+    ...table,
+    name: cleanDisplayLabel(table.name) || table.code,
+    area: cleanDisplayLabel(table.area),
+  };
+}
+
 function readPersistedCart(): PersistedCartState | null {
   if (Platform.OS !== 'web' || typeof globalThis.localStorage === 'undefined') {
     return null;
@@ -50,7 +62,7 @@ function readPersistedCart(): PersistedCartState | null {
     const parsed = JSON.parse(raw) as Partial<PersistedCartState>;
     return {
       items: Array.isArray(parsed.items) ? parsed.items : [],
-      selectedTable: parsed.selectedTable ?? null,
+      selectedTable: normalizeDiningTable(parsed.selectedTable),
       orderNote: typeof parsed.orderNote === 'string' ? parsed.orderNote : '',
     };
   } catch {
@@ -387,7 +399,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSelectedTable = useCallback((table: DiningTableInfo | null) => {
-    setSelectedTableState(table);
+    setSelectedTableState(normalizeDiningTable(table));
   }, []);
 
   const setOrderNote = useCallback((note: string) => {

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Radius } from '@/constants/theme';
+import { ControlSize, Radius, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatQuantity, parseDecimal, roundQuantity } from '@/utils/format';
 
@@ -41,14 +41,15 @@ export function QuantityStepper({
       <Pressable
         onPress={onIncrement}
         disabled={!canIncrement}
-        hitSlop={8}
+        hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel="Thêm vào giỏ hàng"
         style={({ pressed }) => [
           styles.addOnlyButton,
           {
-            backgroundColor: canIncrement ? theme.primary : theme.mutedBg,
-            opacity: pressed && canIncrement ? 0.85 : 1,
+            backgroundColor: !canIncrement
+              ? theme.primaryDisabled
+              : pressed ? theme.primaryPressed : theme.primary,
           },
         ]}>
         <Text
@@ -75,7 +76,6 @@ export function QuantityStepper({
       <Pressable
         onPress={onDecrement}
         disabled={!canDecrement}
-        hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel="Giảm số lượng"
         style={({ pressed }) => [
@@ -103,7 +103,6 @@ export function QuantityStepper({
       <Pressable
         onPress={onIncrement}
         disabled={!canIncrement}
-        hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel="Tăng số lượng"
         style={({ pressed }) => [
@@ -128,62 +127,62 @@ export function QuantityStepper({
 
 const styles = StyleSheet.create({
   addOnlyButton: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.pill,
+    width: Spacing.xl,
+    height: Spacing.xl,
+    borderRadius: Radius.full,
     justifyContent: 'center',
     alignItems: 'center',
   },
   addOnlyIcon: {
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 19,
+    lineHeight: 21,
     fontWeight: '700',
   },
   stepperContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Radius.pill,
+    borderRadius: Radius.full,
     borderWidth: 1,
   },
   compactContainer: {
-    padding: 3,
-    gap: 6,
+    padding: Spacing.xxs,
+    gap: Spacing.xs,
   },
   regularContainer: {
-    padding: 4,
-    gap: 10,
+    padding: Spacing.xs,
+    gap: Spacing.sm,
   },
   stepButton: {
-    borderRadius: Radius.pill,
+    borderRadius: Radius.full,
     justifyContent: 'center',
     alignItems: 'center',
   },
   compactButton: {
-    width: 28,
-    height: 28,
+    width: ControlSize.touch,
+    height: ControlSize.touch,
   },
   regularButton: {
-    width: 36,
-    height: 36,
+    width: ControlSize.touch,
+    height: ControlSize.touch,
   },
   stepSymbol: {
-    fontSize: 18,
-    lineHeight: 20,
+    fontSize: 17,
+    lineHeight: 19,
     fontWeight: '700',
   },
   valueText: {
-    fontWeight: '700',
+    ...Typography.titleMd,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   compactValueText: {
-    minWidth: 28,
-    fontSize: 13,
-    paddingHorizontal: 2,
+    minWidth: 24,
+    ...Typography.microLabel,
+    paddingHorizontal: Spacing.xxs,
   },
   regularValueText: {
     minWidth: 54,
-    fontSize: 15,
-    paddingHorizontal: 4,
+    ...Typography.titleSm,
+    paddingHorizontal: Spacing.xs,
   },
 });

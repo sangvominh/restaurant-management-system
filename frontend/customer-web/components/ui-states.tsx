@@ -1,23 +1,26 @@
 import Link from "next/link";
 
-export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
+export function ProductGridSkeleton({
+  count = 6,
+  gridClassName = "grid grid-cols-1 gap-4 sm:grid-cols-2",
+}: {
+  count?: number;
+  gridClassName?: string;
+}) {
   return (
     <div
       aria-busy="true"
       aria-label="Đang tải danh sách món ăn"
-      className="grid grid-cols-2 gap-3 max-[350px]:grid-cols-1 sm:gap-4 lg:grid-cols-4"
+      className={gridClassName}
     >
       {Array.from({ length: count }).map((_, idx) => (
-        <div
-          key={idx}
-          className="flex flex-col rounded-xl border border-[#e8dfd3] bg-white p-2.5"
-        >
-          <div className="aspect-[16/11] w-full animate-pulse rounded-lg bg-[#efe6db]" />
-          <div className="mt-2.5 h-3.5 w-3/4 animate-pulse rounded bg-[#efe6db]" />
-          <div className="mt-3 flex items-center justify-between gap-2 pt-1.5">
-            <div className="h-4 w-18 animate-pulse rounded bg-[#efe6db]" />
-            <div className="h-8 w-20 animate-pulse rounded-lg bg-[#efe6db]" />
+        <div key={idx} className="flex items-center gap-3 border-b border-neutral-100 py-3">
+          <div className="size-[72px] shrink-0 animate-pulse rounded-xl bg-surface-strong" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="h-4 w-3/4 animate-pulse rounded bg-surface-strong" />
+            <div className="h-4 w-1/2 animate-pulse rounded bg-surface-strong" />
           </div>
+          <div className="size-8 shrink-0 animate-pulse rounded-full bg-surface-strong" />
         </div>
       ))}
     </div>
@@ -33,9 +36,9 @@ export function ApiErrorState({ message, onRetry }: ApiErrorStateProps) {
   return (
     <div
       role="alert"
-      className="rounded-2xl border border-[#efc9bf] bg-[#fff5f2] p-6 text-center sm:p-8"
+      className="surface-card rounded-[26px] border border-danger/20 p-6 text-center sm:p-8"
     >
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#fde4dc] text-[#a63420]">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-danger/10 text-danger">
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -43,7 +46,7 @@ export function ApiErrorState({ message, onRetry }: ApiErrorStateProps) {
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-6 w-6"
+          className="h-5 w-5"
           aria-hidden="true"
         >
           <circle cx="12" cy="12" r="10" />
@@ -51,17 +54,17 @@ export function ApiErrorState({ message, onRetry }: ApiErrorStateProps) {
           <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
       </div>
-      <h2 className="text-base font-bold text-[#6e1f12] sm:text-lg">
-        Không thể tải dữ liệu thực đơn
+      <h2 className="text-base font-bold text-foreground">
+        Không thể tải dữ liệu
       </h2>
-      <p className="mx-auto mt-1.5 max-w-md text-sm text-[#8c3b2b]">
+      <p className="mx-auto mt-1.5 max-w-md text-xs text-muted sm:text-sm">
         {message}
       </p>
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-4 inline-flex h-10 items-center justify-center rounded-full bg-[#a33f10] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#87320b]"
+          className="primary-action press-feedback mt-4 inline-flex h-10 items-center justify-center rounded-full px-5 text-xs font-semibold text-white sm:text-sm"
         >
           Thử tải lại
         </button>
@@ -86,31 +89,31 @@ export function EmptyStateCard({
   actionHref,
 }: EmptyStateCardProps) {
   return (
-    <div className="rounded-2xl border border-dashed border-[#dccfc0] bg-white px-6 py-12 text-center">
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#f7ede2] text-[#a33f10]">
+    <div className="surface-card rounded-[26px] px-6 py-10 text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
         <svg
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.8"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-6 w-6"
+          className="h-5 w-5"
           aria-hidden="true"
         >
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
       </div>
-      <h2 className="text-base font-bold text-[#1f1712] sm:text-lg">{title}</h2>
-      <p className="mx-auto mt-1.5 max-w-md text-sm text-[#6e6056]">
+      <h2 className="text-base font-bold text-foreground">{title}</h2>
+      <p className="mx-auto mt-1.5 max-w-md text-xs text-muted sm:text-sm">
         {description}
       </p>
       {actionLabel && onAction ? (
         <button
           type="button"
           onClick={onAction}
-          className="mt-5 inline-flex h-10 items-center justify-center rounded-full bg-[#a33f10] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#87320b]"
+          className="primary-action press-feedback mt-4 inline-flex h-10 items-center justify-center rounded-full px-5 text-xs font-semibold text-white sm:text-sm"
         >
           {actionLabel}
         </button>
@@ -118,7 +121,7 @@ export function EmptyStateCard({
       {actionLabel && !onAction && actionHref ? (
         <Link
           href={actionHref}
-          className="mt-5 inline-flex h-10 items-center justify-center rounded-full bg-[#a33f10] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#87320b]"
+          className="primary-action press-feedback mt-4 inline-flex h-10 items-center justify-center rounded-full px-5 text-xs font-semibold text-white sm:text-sm"
         >
           {actionLabel}
         </Link>

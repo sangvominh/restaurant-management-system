@@ -1,180 +1,356 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing, TabBar, Typography } from '@/constants/theme';
+import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
+import { cleanDisplayLabel, formatVnd } from '@/utils/format';
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
+interface AccountRowProps {
+  icon: SymbolViewProps['name'];
+  title: string;
+  subtitle: string;
+  onPress?: () => void;
+  actionLabel?: string;
+  isLast?: boolean;
+}
+
+function AccountGroupRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+  actionLabel,
+  isLast = false,
+}: AccountRowProps) {
   const theme = useTheme();
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+  const content = (
+    <View style={styles.rowInner}>
+      <View style={[styles.rowIconWrap, { backgroundColor: theme.backgroundElement }]}>
+        <SymbolView name={icon} size={18} tintColor={theme.textSecondary} />
+      </View>
+
+      <View style={styles.rowTextCol}>
+        <Text style={[styles.rowTitle, { color: theme.text }]}>{title}</Text>
+        <Text style={[styles.rowSubtitle, { color: theme.textSecondary }]}>{subtitle}</Text>
+      </View>
+
+      {actionLabel ? (
+        <Text style={[styles.rowActionLabel, { color: theme.primary }]}>{actionLabel}</Text>
+      ) : null}
+
+      {onPress ? (
+        <SymbolView
+          name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+          size={15}
+          tintColor={theme.textMuted}
+        />
+      ) : null}
+    </View>
+  );
 
   return (
-    <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+    <View
+      style={[
+        !isLast && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: theme.border,
+        },
+      ]}>
+      {onPress ? (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.rowPressable,
+            pressed && { backgroundColor: theme.backgroundElement },
+          ]}>
+          {content}
+        </Pressable>
+      ) : (
+        <View style={styles.rowPressable}>{content}</View>
+      )}
+    </View>
+  );
+}
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
+export default function AccountScreen() {
+  const theme = useTheme();
+  const { bottom } = useSafeAreaInsets();
+  const { selectedTable, lineCount, subtotal } = useCart();
+
+  const tableName = selectedTable ? cleanDisplayLabel(selectedTable.name) : '';
+  const tableArea = selectedTable ? cleanDisplayLabel(selectedTable.area) : '';
+  const sessionSubtitle = selectedTable
+    ? `Bàn đang chọn: Bàn ${tableName}${tableArea ? ` · ${tableArea}` : ''}`
+    : 'Hình thức hiện tại: Mang đi';
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <SafeAreaView edges={['top']} style={styles.safeTop}>
+        <View style={styles.topHeader}>
+          <Text style={[styles.kicker, { color: theme.accent }]}>KHÔNG GIAN CỦA BẠN</Text>
+          <Text style={[styles.screenTitle, { color: theme.text }]}>Tài khoản</Text>
+        </View>
+      </SafeAreaView>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottom + TabBar.space + Spacing.base },
+        ]}>
+        <View style={styles.container}>
+          {/* Thẻ hồ sơ khách thành viên */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}>
+            <View style={styles.profileHeader}>
+              <View style={[styles.avatarCircle, { backgroundColor: theme.primarySoft }]}>
                 <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
+                  name={{
+                    ios: 'person.crop.circle',
+                    android: 'person',
+                    web: 'person',
+                  }}
+                  size={24}
+                  tintColor={theme.primary}
                 />
-              </ThemedView>
+              </View>
+
+              <View style={styles.profileInfo}>
+                <Text style={[styles.profileTitle, { color: theme.text }]}>
+                  Xin chào bạn!
+                </Text>
+                <Text style={[styles.profileDesc, { color: theme.textSecondary }]}>
+                  Bạn đang trải nghiệm với tư cách khách.
+                </Text>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() => router.navigate('/')}
+              accessibilityRole="button"
+              style={[styles.browseButton, { backgroundColor: theme.primarySoft }]}>
+              <Text style={[styles.browseText, { color: theme.accent }]}>Khám phá thực đơn</Text>
+              <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={17} tintColor={theme.accent} />
             </Pressable>
-          </ExternalLink>
-        </ThemedView>
+          </View>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
+          {/* Nhóm phiên gọi món hiện tại */}
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+              PHIÊN DÙNG BỮA HIỆN TẠI
+            </Text>
+            <View
+              style={[
+                styles.groupedCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}>
+              <AccountGroupRow
+                icon={
+                  selectedTable
+                    ? { ios: 'fork.knife', android: 'table_restaurant', web: 'table_restaurant' }
+                    : { ios: 'bag', android: 'takeout_dining', web: 'takeout_dining' }
+                }
+                title={selectedTable ? `Bàn ${tableName}` : 'Mang đi'}
+                subtitle={sessionSubtitle}
+                actionLabel="Thực đơn"
+                onPress={() => router.push('/')}
+                isLast={lineCount === 0}
               />
-            </ThemedView>
-          </Collapsible>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+              {lineCount > 0 ? (
+                <AccountGroupRow
+                  icon={{
+                    ios: 'bag.fill',
+                    android: 'shopping_bag',
+                    web: 'shopping_bag',
+                  }}
+                  title="Giỏ hàng đang chọn"
+                  subtitle={`${lineCount} món · Tạm tính ${formatVnd(subtotal)}`}
+                  actionLabel="Xem giỏ"
+                  onPress={() => router.push('/cart')}
+                  isLast
+                />
+              ) : null}
+            </View>
+          </View>
 
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+          {/* Nhóm quyền lợi thành viên & lịch sử */}
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+              Tài khoản của bạn
+            </Text>
+            <View
+              style={[
+                styles.groupedCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}>
+              <AccountGroupRow
+                icon={{ ios: 'tag', android: 'local_offer', web: 'local_offer' }}
+                title="Ưu đãi & Điểm tích lũy"
+                subtitle="Đăng nhập để tích điểm sau mỗi bữa ăn"
+              />
+              <AccountGroupRow
+                icon={{ ios: 'doc.text', android: 'receipt_long', web: 'receipt_long' }}
+                title="Lịch sử đơn hàng"
+                subtitle="Chưa có đơn hàng được lưu"
+              />
+              <AccountGroupRow
+                icon={{ ios: 'person', android: 'person', web: 'person' }}
+                title="Thông tin cá nhân"
+                subtitle="Quản lý thông tin của bạn"
+                actionLabel="Sắp có"
+              />
+              <AccountGroupRow
+                icon={{ ios: 'mappin', android: 'location_on', web: 'location_on' }}
+                title="Địa chỉ đã lưu"
+                subtitle="Quản lý địa chỉ nhận món"
+                actionLabel="Sắp có"
+                isLast
+              />
+            </View>
+          </View>
 
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
-    </ScrollView>
+          {/* Thông tin nhà hàng */}
+          <View style={styles.sectionBlock}>
+            <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+              Hỗ trợ
+            </Text>
+            <View
+              style={[
+                styles.groupedCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}>
+              <AccountGroupRow
+                icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
+                title="Giờ phục vụ"
+                subtitle="bbqHouse • Mở cửa 10:00 – 22:00"
+              />
+              <AccountGroupRow
+                icon={{ ios: 'bubble', android: 'chat', web: 'chat' }}
+                title="Liên hệ và góp ý"
+                subtitle="Chia sẻ trải nghiệm của bạn"
+                actionLabel="Sắp có"
+              />
+              <AccountGroupRow
+                icon={{ ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' }}
+                title="Chính sách bảo mật"
+                subtitle="Thông tin và quyền riêng tư"
+                actionLabel="Sắp có"
+                isLast
+              />
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
+  screen: {
     flex: 1,
   },
-  contentContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+  safeTop: {
+    zIndex: 5,
+  },
+  topHeader: { paddingTop: 28, paddingHorizontal: 20, gap: 5 },
+  kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  screenTitle: { fontSize: 26, fontWeight: '800', letterSpacing: -0.8 },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    alignItems: 'center',
   },
   container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
     width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
+    maxWidth: MaxContentWidth,
+    gap: Spacing.base,
   },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
+  card: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    gap: Spacing.md,
+  },
+  profileHeader: {
+    padding: 20,
+    paddingBottom: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  avatarCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileInfo: {
+    flex: 1,
+    gap: Spacing.xs,
+  },
+  profileTitle: {
+    ...Typography.titleMd,
+  },
+  profileDesc: {
+    ...Typography.captionSm,
+  },
+  browseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  browseText: { fontWeight: '700', fontSize: 13 },
+  sectionBlock: {
+    gap: Spacing.sm,
+  },
+  sectionLabel: {
+    ...Typography.badge,
+    paddingHorizontal: Spacing.xs,
+  },
+  groupedCard: {
+    borderRadius: Spacing.base,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  rowPressable: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+  },
+  rowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  rowIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.xxs,
+  },
+  rowTitle: {
+    ...Typography.caption,
+  },
+  rowSubtitle: {
+    ...Typography.captionSm,
+  },
+  rowActionLabel: {
+    ...Typography.caption,
   },
 });

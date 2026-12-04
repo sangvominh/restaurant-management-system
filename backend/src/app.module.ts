@@ -9,9 +9,19 @@ import { InventoryModule } from './inventory/inventory.module.js';
 import { ProductionModule } from './production/production.module.js';
 import { SalesModule } from './sales/sales.module.js';
 import { CustomerModule } from './customer/customer.module.js';
+import { PromotionsModule } from './promotions/promotions.module.js';
 
 @Module({
-  imports: [PrismaModule, AdminModule, CatalogModule, InventoryModule, ProductionModule, SalesModule, CustomerModule],
+  imports: [
+    PrismaModule,
+    AdminModule,
+    CatalogModule,
+    InventoryModule,
+    ProductionModule,
+    SalesModule,
+    CustomerModule,
+    PromotionsModule,
+  ],
   controllers: [AppController, HealthController],
   providers: [AppService],
 })
