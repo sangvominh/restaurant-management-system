@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Table as DataTable, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Clock, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
 import { api } from './catalog-api';
@@ -107,6 +107,15 @@ export default function WarehouseReports() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockRows.map(r => ({
       'Mã': r.code, 'Mặt hàng': r.name, 'ĐVT': r.unit, 'Tồn đầu': num(r.opening), 'Nhập': num(r.incoming), 'Xuất': num(r.outgoing), 'Tồn cuối': num(r.closing), 'Xuất kỳ trước': num(r.previousOut),
     }))), 'NhapXuatTon');
+    for (const name of wb.SheetNames) {
+      const sheet = wb.Sheets[name];
+      if (!sheet['!ref']) continue;
+      const range = XLSX.utils.decode_range(sheet['!ref']);
+      for (let col = range.s.c; col <= range.e.c; col++) {
+        const cell = sheet[XLSX.utils.encode_cell({ r: range.s.r, c: col })];
+        if (cell) cell.s = { font: { bold: true, color: { rgb: '243B34' } }, fill: { fgColor: { rgb: 'E2ECE7' } } };
+      }
+    }
     XLSX.writeFile(wb, `bao-cao-kho-${data.period.start}-${data.period.end}.xlsx`);
   }
   return <div className="tw:font-sans tw:text-foreground tw:tabular-nums tw:[&_small]:text-muted-foreground"><header className="tw:mb-5 tw:flex tw:flex-wrap tw:items-start tw:gap-4 tw:[&_p:last-of-type]:text-muted-foreground"><div>{snapshot && <Badge variant="secondary" className={`tw:mt-3 ${snapshot.fromSnapshot ? 'tw:bg-muted tw:text-muted-foreground' : 'tw:bg-emerald-50 tw:text-emerald-800'}`}><Clock size={13} />{snapshot.fromSnapshot ? 'Bản chụp gần nhất' : 'Vừa cập nhật'}: {new Date(snapshot.generatedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}{snapshot.createdBy ? ` · ${snapshot.createdBy}` : ''}</Badge>}</div><div className="tw:flex tw:flex-wrap tw:gap-2"><Button disabled={loading || refreshing || cooldownLeft > 0} onClick={() => void load(true)}><RefreshCw size={14} />{refreshing ? 'Đang cập nhật…' : cooldownLeft > 0 ? `Cập nhật lại (${cooldownLeft}s)` : 'Cập nhật báo cáo'}</Button><Button variant="outline" disabled={!data} onClick={exportWorkbook}><FileSpreadsheet size={14} />Xuất Excel (.xlsx)</Button><Button variant="outline" disabled={!data} onClick={() => window.print()}><Printer size={14} />In / Lưu PDF</Button></div></header>
