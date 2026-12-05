@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PromotionPicker } from '@/components/promotion-picker';
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { TableSelectorModal } from "@/components/table-selector-modal";
@@ -72,7 +73,7 @@ export default function CheckoutPage() {
     const trimmedName = customerName.trim();
     const trimmedPhone = customerPhone.trim();
 
-    if (!hasTable && !trimmedName && !trimmedPhone) {
+    if (!hasTable && !trimmedName && !trimmedPhone && !localStorage.getItem('customer-token')) {
       setSubmitError(
         "Đơn mang đi cần nhập tên hoặc số điện thoại để nhân viên liên hệ khi có món.",
       );
@@ -93,6 +94,7 @@ export default function CheckoutPage() {
 
       triggerHaptic([15, 40, 20]);
       recordOrder(created);
+      try { localStorage.removeItem('customer-promotion'); } catch { /* Order was accepted. */ }
       clearCart();
       router.replace(
         `/orders/${encodeURIComponent(created.code)}?justPlaced=1`,
@@ -131,6 +133,7 @@ export default function CheckoutPage() {
         </div>
 
         {/* Section 1: Table / Takeaway & Auto Session Context */}
+        <PromotionPicker />
         <section className="surface-card rounded-[26px] p-4.5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -290,7 +293,7 @@ export default function CheckoutPage() {
 
           <div className="mt-3 flex items-baseline justify-between border-t border-black/8 pt-3.5">
             <span className="text-sm font-semibold text-muted">
-              Tổng tạm tính
+              Tổng trước giảm
             </span>
             <strong className="text-xl font-bold tabular-nums text-brand">
               {formatVnd(subtotal)}
@@ -315,7 +318,7 @@ export default function CheckoutPage() {
             >
               {submitting
                 ? "Đang gửi đơn đến nhà hàng..."
-                : `Gửi đơn đặt món · ${formatVnd(subtotal)}`}
+                : 'Gửi đơn đặt món'}
             </button>
           </div>
         </section>
@@ -326,7 +329,7 @@ export default function CheckoutPage() {
         <div className="surface-raised mx-auto flex max-w-lg items-center gap-3 rounded-[26px] p-2.5">
           <div className="min-w-0 pl-2">
             <span className="block text-[10.5px] font-medium text-muted">
-              Tổng cộng
+              Tổng trước giảm
             </span>
             <strong className="text-[15px] font-bold tabular-nums text-foreground">
               {formatVnd(subtotal)}

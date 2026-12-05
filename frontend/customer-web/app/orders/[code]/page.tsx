@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OrderReceipt } from '@/components/order-receipt';
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ApiErrorState, EmptyStateCard } from "@/components/ui-states";
@@ -161,6 +162,7 @@ function OrderDetailScreen() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3.5 pt-4 pb-28 sm:px-6 sm:pt-5 lg:px-8 lg:pb-12">
+      <OrderReceipt order={order} />
       <div className="flex items-center justify-between gap-2">
         <Link
           href="/orders"

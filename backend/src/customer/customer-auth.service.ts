@@ -17,6 +17,8 @@ export interface CustomerUser {
   phone: string;
   name: string;
   createdAt: Date;
+  city?: string;
+  address?: string;
 }
 
 interface CustomerSession {
@@ -58,6 +60,12 @@ function validatePassword(value: unknown): string {
     throw new BadRequestException('Mật khẩu cần từ 6 đến 128 ký tự');
   }
   return value;
+}
+
+function profileText(value: unknown, limit: number): string {
+  if (value === undefined) return '';
+  if (typeof value !== 'string' || value.trim().length > limit) throw new BadRequestException('Thông tin địa chỉ không hợp lệ');
+  return value.trim();
 }
 
 function hashPassword(password: string): string {
@@ -103,8 +111,8 @@ export class CustomerAuthService {
 
     const passwordHash = hashPassword(password);
     const customer = await this.db.customer.create({
-      data: { phone, name, passwordHash, status: 'ACTIVE' },
-      select: { id: true, phone: true, name: true, createdAt: true },
+      data: { phone, name, passwordHash, status: 'ACTIVE', city: profileText(b.city, 100), address: profileText(b.address, 300) },
+      select: { id: true, phone: true, name: true, createdAt: true, city: true, address: true },
     });
 
     const token = this.createSession(customer.id, passwordHash);
@@ -142,6 +150,7 @@ export class CustomerAuthService {
         phone: customer.phone,
         name: customer.name,
         createdAt: customer.createdAt,
+        city: customer.city, address: customer.address,
       },
     };
   }
@@ -165,6 +174,7 @@ export class CustomerAuthService {
       phone: customer.phone,
       name: customer.name,
       createdAt: customer.createdAt,
+      city: customer.city, address: customer.address,
     };
   }
 
@@ -186,5 +196,12 @@ export class CustomerAuthService {
   logout(token: string) {
     this.sessions.delete(hashToken(token));
     return { message: 'Đã đăng xuất' };
+  }
+
+  async updateProfile(id: string, input: unknown) {
+    const b = asObject(input);
+    return this.db.customer.update({ where: { id }, data: {
+      name: validateName(b.name), city: profileText(b.city, 100), address: profileText(b.address, 300),
+    }, select: { id: true, phone: true, name: true, city: true, address: true, createdAt: true } });
   }
 }

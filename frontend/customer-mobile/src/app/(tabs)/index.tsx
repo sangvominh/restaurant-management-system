@@ -45,7 +45,7 @@ const SORT_LABELS: Record<SortOption, string> = {
 
 export default function HomeScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ table?: string }>();
+  const params = useLocalSearchParams<{ table?: string; categoryId?: string; reselect?: string }>();
   const {
     selectedTable,
     getItemQuantity,
@@ -64,6 +64,15 @@ export default function HomeScreen() {
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const selectionRoute = `${params.categoryId ?? ''}:${params.reselect ?? ''}`;
+  const [previousSelectionRoute, setPreviousSelectionRoute] = useState('');
+  if (previousSelectionRoute !== selectionRoute) {
+    setPreviousSelectionRoute(selectionRoute);
+    if (typeof params.categoryId === 'string') {
+      setSelectedCategoryId(params.categoryId);
+      setSearchQuery('');
+    }
+  }
   const debouncedQuery = useDebouncedValue(searchQuery, 300);
   const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   const [sortOption, setSortOption] = useState<SortOption>('default');

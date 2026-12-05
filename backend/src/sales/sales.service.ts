@@ -728,6 +728,10 @@ export class SalesService {
     if (promotion) {
       // Ràng buộc nghiệp vụ: Voucher chỉ dùng 1 lần cho mỗi tài khoản khách hàng
       if (promotion.category === 'VOUCHER' && customerId) {
+        const pendingCustomerOrder = await tx.customerOrder.count({ where: {
+          customerId, promotionId: promotion.id, status: 'PENDING',
+        } });
+        if (pendingCustomerOrder) throw new BadRequestException('Voucher đang được sử dụng trong đơn khách chờ duyệt');
         const alreadyUsedCount = await tx.sale.count({
           where: {
             customerId,
@@ -742,7 +746,10 @@ export class SalesService {
           );
         }
       }
-      discountAmount = this.promotions.calculateDiscount(
+      const committed = current && !hasPromoIdProp && !hasVoucherProp
+        ? await tx.customerOrder.findFirst({ where: { saleId: current.id, promotionId: promotion.id, status: 'APPROVED' }, include: { lines: true } }) : null;
+      const committedSubtotal = committed ? Prisma.Decimal.sum(0, ...committed.lines.map(line => line.quantity.mul(line.unitPrice))).toDecimalPlaces(2) : null;
+      discountAmount = committed && committedSubtotal?.eq(subtotalAmount) ? committed.discountAmount : this.promotions.calculateDiscount(
         promotion,
         activeLines,
         subtotalAmount,

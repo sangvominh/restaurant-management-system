@@ -40,14 +40,14 @@
 
 ### 2.3. Chương trình Khuyến mãi & Voucher (3 Tab riêng biệt)
 - [x] **Đủ 3 Tab riêng biệt:** (1) Theo mức hóa đơn, (2) Theo sản phẩm, (3) Mã voucher; có đủ Ngày bắt đầu, Ngày kết thúc, Trạng thái, Điều kiện áp dụng.
-- [X] **Voucher dùng 1 lần cho từng tài khoản khách hàng:** Test thực tế gắn 1 SĐT khách hàng dùng mã Voucher `X` thanh toán xong → Tạo đơn mới cho đúng SĐT đó áp lại mã `X` → Hệ thống chặn báo *"Khách hàng này đã sử dụng mã voucher này rồi"* và ẩn mã đó khỏi danh sách khả dụng.
-- [X] **Phát hành 100 mã Voucher hàng loạt:** Backend đã có sẵn `POST /api/restaurant/promotions/batch-generate` (sinh tối đa 200 mã `PREFIX-001..100`). *(Cần kiểm tra/vibe thêm nút mở popup gọi API này ngay trên UI Tab Voucher nếu chưa có nút)*.
+- [x] **Voucher dùng 1 lần cho từng tài khoản khách hàng:** Test thực tế gắn 1 SĐT khách hàng dùng mã Voucher `X` thanh toán xong → Tạo đơn mới cho đúng SĐT đó áp lại mã `X` → Hệ thống chặn báo *"Khách hàng này đã sử dụng mã voucher này rồi"* và ẩn mã đó khỏi danh sách khả dụng.
+- [x] **Phát hành 100 mã Voucher hàng loạt:** Backend đã có sẵn `POST /api/restaurant/promotions/batch-generate` (sinh tối đa 200 mã `PREFIX-001..100`). *(Cần kiểm tra/vibe thêm nút mở popup gọi API này ngay trên UI Tab Voucher nếu chưa có nút)*.
 - [x] **Đọc & Ghi Excel Khuyến mãi:** Tải file mẫu `.xlsx`, nhập hàng loạt từ Excel và xuất danh sách ra Excel hoạt động mượt.
 
 ### 2.4. Thống kê & Biểu đồ (5 Báo cáo bắt buộc — Phần cô soi kỹ nhất)
 - [x] **Bố cục chuẩn:** Mở ra thấy ngay 4 thẻ KPI tổng quan ở trên; phía dưới chia đôi **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ**.
 - [x] **KHÔNG cuộn ngang khi xem 4 Quý:** Bảng 6 cột (`Đối tượng | Q1 | Q2 | Q3 | Q4 | Tổng cộng`) hiển thị vừa khít khung bên trái trên màn hình desktop, không xuất hiện thanh cuộn ngang.
-- [ ] **Đủ 5 loại báo cáo:**
+- [x] **Đủ 5 loại báo cáo:**
   1. [x] **Tổng tiền hóa đơn từ Ngày A → Ngày B** (chọn `Khoảng ngày` và kiểm tra tổng tiền + số đơn).
   2. [x] **Tổng Thu – Tổng Chi – Lợi nhuận** theo ngày/tháng/quý/năm và **so sánh 3 năm gần đây** (Chi = Nhập NVL + Nhập TP + Lương chốt đúng kỳ tháng/năm).
   3. [x] **Doanh thu theo Sản phẩm & 4 Quý / Tháng:** Mặc định hiển thị **Top 10**, cho đổi **Top 5 / Top 10 / Tất cả**, có dòng **Tổng cộng**.
@@ -55,6 +55,7 @@
   5. [x] **Tổng tiền hóa đơn theo Nhân viên** (`NV1, NV2...` + Tổng cộng) và **theo Khách hàng** (`KH1, KH2...` + Tổng cộng) theo Tháng/Quý/Năm.
 - [x] *(Cần kiểm tra/vibe thêm)*: Biểu đồ cột nhóm **4 khoảng (4 Quý) × 10 cột (Top 10 sản phẩm)** trong `report-charts.tsx` và preset lọc `3 tháng / 6 tháng / 9 tháng`.
 - [x] **Kiểm tra Real-time sau khi thanh toán:** Tạo & thanh toán 1 hóa đơn mới ở POS → Qua ngay tab Thống kê → Số liệu doanh thu tăng ngay lập tức (không bị dính snapshot cũ).
+
 ### 2.5. Tồn kho POS, Xuất Excel, In PDF & Bàn phím
 - [x] **Cập nhật tồn kho Real-time:** Chọn món trên POS thấy ngay số lượng `Còn X`, không cho chọn vượt tồn, chọn trùng món tự cộng dồn không tạo dòng lặp; xác nhận giữ hàng, thanh toán trừ tồn cửa hàng.
 - [x] **Xuất Excel:** Xuất được danh sách Hóa đơn, Bảng Thống kê, Danh sách Khuyến mãi ra `.xlsx`.
@@ -97,11 +98,11 @@
   - [ ] Lọc theo **Tổng chi tiêu** (`≥`, `>`, `≤`, `<`, `=`) và sắp xếp `Tên A → Z / Z → A`, `Chi tiêu cao/thấp`.
   - [ ] Tải mẫu Excel, **Nhập (Import) Excel khách hàng hàng loạt** và Xuất Excel hoạt động đúng.
 - [ ] **4.3. Vai trò & Mẫu vai trò:**
-  - [ ] Vào *Mẫu vai trò* → `Sửa mẫu` → Bấm **`Lưu mẫu`** → Lưu thành công (đã sửa bug `type="submit"`).
+  - [ ] Vào _Mẫu vai trò_ → `Sửa mẫu` → Bấm **`Lưu mẫu`** → Lưu thành công (đã sửa bug `type="submit"`).
 - [ ] **4.4. Báo cáo thống kê Admin:**
   - [ ] Tab **Quỹ lương 12 tháng** và **Khách thành viên** hiển thị **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ**.
   - [ ] Xuất Excel báo cáo (3 sheets) hoạt động đúng.
-- [ ] *(Cần kiểm tra/vibe thêm nếu muốn nâng cấp tiếp)*:
+- [ ] _(Cần kiểm tra/vibe thêm nếu muốn nâng cấp tiếp)_:
   - [ ] Thêm nút `...` chọn Nhân viên / Vai trò khi tạo Tài khoản.
   - [ ] Chuyển Khách hàng / Nhân viên từ Drawer đè bảng sang Main-Sub Form nếu cô yêu cầu.
 
@@ -111,9 +112,11 @@
 
 - [ ] **5.1. Luồng đặt món cơ bản:**
   - [ ] `customer-web`: Quét QR / chọn bàn → Xem thực đơn → Thêm vào giỏ → Gửi đơn (`/checkout`) → Theo dõi trạng thái đơn (`/orders/[code]`).
-  - [ ] *(Cần vibe thêm)* `customer-mobile`: Nối API `POST /api/public/orders` tại `src/app/checkout.tsx` (hiện đang báo chờ kết nối), lưu giỏ bằng `AsyncStorage`, bổ sung màn hình Theo dõi đơn hàng.
+  - [xong] `customer-mobile`: Đã nối API gửi đơn, lưu giỏ và lịch sử nhiều đơn bằng AsyncStorage; Theo dõi đơn hàng hiển thị danh sách để chạm xem, không cần nhập mã. Cần kiểm thử trên điện thoại: đặt hai đơn → nhân viên duyệt/từ chối → chạm đơn xem trạng thái; đóng/mở app để kiểm tra giỏ, lịch sử và thứ tự mới nhất trước.
 - [ ] **5.2. Tính tiện dụng Giỏ hàng & Xung đột Real-time (Yêu cầu của Phúc & An):**
-  - [ ] *(Cần vibe thêm cho cả Web & Mobile)*: Khi món trong giỏ vừa hết hàng hoặc bàn đang chọn vừa bị người khác đặt mất → Hiện **thông báo ngay trong giỏ hàng** kèm **nút `"Chọn lại"`** dẫn khách quay về đúng **Danh mục món** hoặc **Khu vực bàn** đã chọn trước đó.
+  - [ xong ] _(Cần vibe thêm cho cả Web & Mobile)_: Khi món trong giỏ vừa hết hàng hoặc bàn đang chọn vừa bị người khác đặt mất → Hiện **thông báo ngay trong giỏ hàng** kèm **nút `"Chọn lại"`** dẫn khách quay về đúng **Danh mục món** hoặc **Khu vực bàn** đã chọn trước đó.
+    - Đã thêm đối chiếu món mỗi 5 giây khi giỏ mở trên Web/Mobile, cảnh báo kèm Chọn lại về danh mục của món. Bàn bị xóa/ngừng phục vụ có cảnh báo mở lại chọn bàn. Phần giữ bàn theo khách và quay về danh sách bàn theo khu vực chưa hoàn thành: backend hiện cho phép gộp các lần gọi món vào bàn có hóa đơn mở, giao diện chọn bàn hiện chỉ nhập mã.
 - [ ] **5.3. Tài khoản thành viên, Voucher & 3 mức giá phía Khách hàng:**
-  - [ ] *(Cần vibe thêm cho cả Web & Mobile)*: Kết nối Đăng nhập / Đăng ký / Hồ sơ (có chọn Tỉnh/TP: `TP.HCM`, `Hà Nội`...) với `CustomerAuthService` ở Backend.
-  - [ ] *(Cần vibe thêm cho cả Web & Mobile)*: Cho khách chọn/áp 3 loại Khuyến mãi/Voucher (voucher dùng 1 lần tự mất sau khi dùng) và hiển thị rõ **Giá trước giảm – Mã Voucher áp dụng – Giá sau giảm** trên Giỏ hàng, Checkout & Chi tiết đơn (+ nút In/Tải PDF hóa đơn).
+  - [x] Đã nối Đăng nhập / Đăng ký / Hồ sơ trên Web và Mobile với `CustomerAuthService`; có Tỉnh/TP (TP.HCM, Hà Nội hoặc nhập tỉnh khác), địa chỉ và đăng xuất.
+  - [x] Đã nối ưu đãi ORDER / PRODUCT / VOUCHER, chọn một ưu đãi mỗi đơn; backend tính giá, lưu mã giảm và chặn dùng lại voucher theo tài khoản. Giỏ, Checkout và Chi tiết đơn hiển thị giá trước giảm, mã/số tiền giảm và giá sau giảm. Có In/Lưu PDF trên Web, In/Chia sẻ PDF trên Mobile.
+  - [ ] Kiểm thử giao diện trên trình duyệt và điện thoại thật theo [hướng dẫn 5.3](TEST_CUSTOMER_MEMBERSHIP.md), nhất là hộp thoại in/chia sẻ PDF. Kiểm thử API thực tế đã đạt, bao gồm hai yêu cầu dùng cùng voucher đồng thời.

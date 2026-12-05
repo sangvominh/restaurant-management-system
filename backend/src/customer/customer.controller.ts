@@ -65,6 +65,16 @@ export class PublicController {
     return this.customerService.createOrder(body, customer);
   }
 
+  @Get('promotions')
+  async promotions(@Headers('authorization') authHeader?: string) {
+    return this.customerService.listPromotions(await this.customerAuth.tryAuthenticate(authHeader));
+  }
+
+  @Post('orders/quote')
+  async quote(@Body() body: unknown, @Headers('authorization') authHeader?: string) {
+    return this.customerService.quoteOrder(body, await this.customerAuth.tryAuthenticate(authHeader));
+  }
+
   @Get('orders/:code')
   order(@Param('code') code: string) {
     return this.customerService.getOrderByCode(code);
@@ -94,6 +104,12 @@ export class CustomerAccountController {
   @UseGuards(CustomerAuthGuard)
   me(@Req() req: CustomerReq) {
     return req.customerUser;
+  }
+
+  @Put('profile')
+  @UseGuards(CustomerAuthGuard)
+  profile(@Req() req: CustomerReq, @Body() body: unknown) {
+    return this.auth.updateProfile(req.customerUser.id, body);
   }
 
   @Post('auth/logout')

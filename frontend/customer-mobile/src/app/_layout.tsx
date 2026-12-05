@@ -18,6 +18,7 @@ export default function RootLayout() {
   const navigator = (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="orders" options={{ presentation: 'card' }} />
       <Stack.Screen
         name="product/[id]"
         options={{

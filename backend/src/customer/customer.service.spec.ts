@@ -63,7 +63,7 @@ describe('CustomerService', () => {
 
     // Trường hợp bàn ngừng phục vụ
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         diningTable: { findFirst: vi.fn().mockResolvedValue({ id: TABLE_ID, name: 'BBQ-A01', status: 'INACTIVE' }) },
       }),
     );
@@ -74,7 +74,7 @@ describe('CustomerService', () => {
     // Trường hợp đặt vượt tồn còn bán được
     vi.spyOn(availabilityModule, 'productAvailability').mockResolvedValue(makeAvailability('1'));
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         diningTable: { findFirst: vi.fn().mockResolvedValue({ id: TABLE_ID, name: 'BBQ-A01', status: 'ACTIVE' }) },
         product: {
           findMany: vi.fn().mockResolvedValue([
@@ -108,8 +108,7 @@ describe('CustomerService', () => {
           id: LINE_ID,
           productId: PRODUCT_ID,
           productName: 'Sườn nướng',
-          unitPrice: new Prisma.Decimal('100000'),
-          quantity: new Prisma.Decimal('1'),
+          quantity: new Prisma.Decimal('1'), unitPrice: new Prisma.Decimal('100000'),
           note: '',
           product: { id: PRODUCT_ID, code: 'BBQ-TP-RIBS', imageUrl: null, unit: { symbol: 'kg' } },
         },
@@ -117,7 +116,7 @@ describe('CustomerService', () => {
     });
     vi.spyOn(availabilityModule, 'productAvailability').mockResolvedValue(makeAvailability('5'));
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         diningTable: { findFirst: vi.fn().mockResolvedValue({ id: TABLE_ID, name: 'BBQ-A01', status: 'ACTIVE' }) },
         product: {
           findMany: vi.fn().mockResolvedValue([
@@ -152,7 +151,7 @@ describe('CustomerService', () => {
           id: LINE_ID,
           productId: PRODUCT_ID,
           productName: 'Sườn nướng',
-          quantity: new Prisma.Decimal('1'),
+          quantity: new Prisma.Decimal('1'), unitPrice: new Prisma.Decimal('100000'),
           note: '',
           product: { id: PRODUCT_ID, name: 'Sườn nướng', status: 'ACTIVE', sellingPrice: new Prisma.Decimal('100000'), unit: { symbol: 'kg' } },
         },
@@ -180,8 +179,7 @@ describe('CustomerService', () => {
           id: LINE_ID,
           productId: PRODUCT_ID,
           productName: 'Sườn nướng',
-          unitPrice: new Prisma.Decimal('100000'),
-          quantity: new Prisma.Decimal('1'),
+          quantity: new Prisma.Decimal('1'), unitPrice: new Prisma.Decimal('100000'),
           note: '',
           product: { id: PRODUCT_ID, code: 'BBQ-TP-RIBS', imageUrl: null, unit: { symbol: 'kg' } },
         },
@@ -189,8 +187,7 @@ describe('CustomerService', () => {
     });
 
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
-        $queryRaw: vi.fn(),
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         employee: { findUnique: vi.fn().mockResolvedValue({ id: 'emp1', status: 'ACTIVE' }) },
         customerOrder: { findUnique: vi.fn().mockResolvedValue(pendingOrder), update: orderUpdate },
         sale: { findFirst: vi.fn().mockResolvedValue(null), create: saleCreate },
@@ -209,15 +206,14 @@ describe('CustomerService', () => {
     const saleUpdate = vi.fn().mockResolvedValue({ id: SALE_ID });
 
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
-        $queryRaw: vi.fn(),
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         employee: { findUnique: vi.fn().mockResolvedValue({ id: 'emp1', status: 'ACTIVE' }) },
         customerOrder: { findUnique: vi.fn().mockResolvedValue(pendingOrder), update: orderUpdate },
         sale: {
           findFirst: vi.fn().mockResolvedValue({
             id: SALE_ID,
             lines: [{ id: 'old-line', batch: 2 }],
-            exports: [],
+            exports: [], subtotalAmount: new Prisma.Decimal('100000'),
           }),
           update: saleUpdate,
         },
@@ -234,15 +230,14 @@ describe('CustomerService', () => {
     expect(saleUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: SALE_ID },
-        data: { status: 'CONFIRMED', version: { increment: 1 } },
+        data: { status: 'CONFIRMED', version: { increment: 1 }, subtotalAmount: new Prisma.Decimal('200000') },
       }),
     );
 
     // Case 3: Thiếu tồn khi duyệt -> throw ConflictException
     vi.spyOn(availabilityModule, 'productAvailability').mockResolvedValue(makeAvailability('0', newSaleLineId, '1'));
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
-        $queryRaw: vi.fn(),
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         employee: { findUnique: vi.fn().mockResolvedValue({ id: 'emp1', status: 'ACTIVE' }) },
         customerOrder: { findUnique: vi.fn().mockResolvedValue(pendingOrder), update: orderUpdate },
         sale: { findFirst: vi.fn().mockResolvedValue(null), create: saleCreate },
@@ -263,8 +258,7 @@ describe('CustomerService', () => {
     );
 
     (db.$transaction as ReturnType<typeof vi.fn>).mockImplementationOnce(async fn =>
-      fn({
-        $queryRaw: vi.fn(),
+      fn({ $queryRaw: vi.fn().mockResolvedValue([]),
         employee: { findUnique: vi.fn().mockResolvedValue({ id: 'emp1', status: 'ACTIVE' }) },
         customerOrder: {
           findUnique: vi.fn().mockResolvedValue({ id: ORDER_ID, status: 'PENDING' }),
