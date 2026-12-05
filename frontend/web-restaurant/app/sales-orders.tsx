@@ -15,7 +15,7 @@ import { api, can, money, statuses, type Sale, type User } from './sales-api';
 import { datePreset, dateVN, dayVN, todayVN } from './sales-dates';
 import { exportRowsToXlsx } from './excel-utils';
 import { normalizeVi } from './lookup-picker-modal';
-import { shortOrderCode } from './tables-panel';
+import InvoiceEmployeeFilter, { type InvoiceEmployee } from './invoice-employee-filter';
 
 interface SalesOrdersProps {
   sales: Sale[];
@@ -30,7 +30,6 @@ interface PagedSalesResponse {
   pageSize: number;
   totalPages: number;
   filterOptions?: {
-    employees: { id: string; name: string }[];
     tables: string[];
   };
 }
@@ -44,6 +43,25 @@ const comparators = {
 };
 type Comparator = keyof typeof comparators;
 const givenName = (name: string) => name.trim().split(/\s+/).at(-1) ?? '';
+
+function highlightMatch(value: string, keyword: string) {
+  if (!keyword) return value;
+  const index = normalizeVi(value).indexOf(keyword);
+  if (index < 0) return value;
+
+  let offset = 0;
+  let start = 0;
+  for (const match of value.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    const end = match.index + match[0].length;
+    const next = offset + normalizeVi(match[0]).length;
+    if (offset <= index && index < next) start = match.index;
+    if (next >= index + keyword.length) {
+      return <>{value.slice(0, start)}<mark className="tw:rounded-sm tw:bg-yellow-200 tw:text-black">{value.slice(start, end)}</mark>{value.slice(end)}</>;
+    }
+    offset = next;
+  }
+  return value;
+}
 
 /**
  * Trang Quản lý Hóa đơn dạng Main-Subform (Master–Detail):
@@ -60,7 +78,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [serverPageSize, setServerPageSize] = useState(20);
   const [serverTotal, setServerTotal] = useState(0);
   const [serverTotalPages, setServerTotalPages] = useState(1);
-  const [serverEmployees, setServerEmployees] = useState<{ id: string; name: string }[]>([]);
   const [serverTables, setServerTables] = useState<string[]>([]);
 
   // Bộ lọc tìm kiếm cơ bản & nâng cao (mặc định mở sẵn ngoài)
@@ -78,7 +95,8 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [sort, setSort] = useState<'oldest' | 'newest' | 'amount_desc' | 'amount_asc' | 'employee_name_asc'>('newest');
   const [kind, setKind] = useState<'' | 'TABLE' | 'TAKEAWAY'>('');
   const [tableFilter, setTableFilter] = useState('');
-  const [employee, setEmployee] = useState('');
+  const [chosenEmployee, setChosenEmployee] = useState<InvoiceEmployee | null>(null);
+  const employee = chosenEmployee?.id ?? '';
   const [status, setStatus] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'' | 'CASH' | 'TRANSFER'>('');
   const [operator, setOperator] = useState<Comparator>('>=');
@@ -109,6 +127,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       status: tab,
       page: String(serverPage),
       pageSize: String(serverPageSize),
+      includeEmployees: 'false',
       sort,
     });
     if (start) params.set('from', start);
@@ -132,7 +151,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         setServerTotal(res.total);
         setServerTotalPages(res.totalPages);
         if (res.filterOptions) {
-          setServerEmployees(res.filterOptions.employees);
           setServerTables(res.filterOptions.tables);
         }
       })
@@ -171,13 +189,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const validDateRange = !visibleStart || !visibleEnd || visibleStart <= visibleEnd;
   const amountValue = amount === '' ? null : Number(amount);
   // Danh sách nhân viên & bàn lấy động từ dữ liệu hóa đơn
-  const employeeOptions = useMemo(() => {
-    if (tab !== 'OPEN' && serverEmployees.length > 0) return serverEmployees;
-    return [...new Map(sales.map((s) => [s.createdBy.id, s.createdBy])).values()].sort((a, b) =>
-      a.name.localeCompare(b.name, 'vi'),
-    );
-  }, [tab, serverEmployees, sales]);
-
   const tableOptions = useMemo(() => {
     if (tab !== 'OPEN' && serverTables.length > 0) return serverTables;
     return [...new Set(sales.map((s) => s.table?.name).filter((n): n is string => Boolean(n)))].sort(
@@ -214,10 +225,8 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         if (amountValue !== null && !comparators[operator](Number(s.total), amountValue)) return false;
 
         if (query) {
-          const haystack = normalizeVi(
-            `${s.code} ${s.table?.name || 'Mang di'} ${s.createdBy.name} ${s.customer?.name || ''} ${s.customer?.phone || ''} ${s.voucherCode || ''} ${s.lines.map((l) => l.productName).join(' ')}`,
-          );
-          if (!haystack.includes(query)) return false;
+          const fields = [s.code, s.table?.name || 'Mang đi', s.createdBy.name, s.customer?.name, s.customer?.phone, s.voucherCode];
+          if (!fields.some(value => value && normalizeVi(value).includes(query))) return false;
         }
         return true;
       })
@@ -273,6 +282,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   );
 
   const visibleRows = tab === 'OPEN' ? pager.rows : loadingHistory ? [] : historySales;
+  const keyword = normalizeVi((tab === 'OPEN' ? search : debouncedSearch).trim());
 
   // Hóa đơn đang mở ở Subform bên phải (tự đồng bộ khi `sales` reload)
   const selectedSale = useMemo(
@@ -321,12 +331,11 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       clear: () => setStatus(''),
     });
   }
-  if (employee) {
-    const empName = employeeOptions.find((e) => e.id === employee)?.name || employee;
+  if (chosenEmployee) {
     activeChips.push({
       key: 'employee',
-      label: `Người lập: ${empName}`,
-      clear: () => setEmployee(''),
+      label: `Người lập: ${chosenEmployee.name}`,
+      clear: () => setChosenEmployee(null),
     });
   }
   if (paymentMethod) {
@@ -365,7 +374,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     setSearch('');
     setKind('');
     setTableFilter('');
-    setEmployee('');
+    setChosenEmployee(null);
     setStatus('');
     setPaymentMethod('');
     setAmount('');
@@ -379,11 +388,11 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   }
 
   function selectRelative(offset: number) {
-    const index = shown.findIndex(row => row.id === selectedId);
-    const next = Math.max(0, Math.min(shown.length - 1, index === -1 ? (tab === 'OPEN' ? pager.start : 0) : index + offset));
-    if (shown[next]) {
-      setSelectedId(shown[next].id);
-      if (tab === 'OPEN') pager.setPage(Math.floor(next / pager.size) + 1);
+    const index = visibleRows.findIndex(row => row.id === selectedId);
+    const next = Math.max(0, Math.min(visibleRows.length - 1, index < 0 ? 0 : index + offset));
+    if (visibleRows[next]) {
+      setSelectedId(visibleRows[next].id);
+      resultsTable.current?.querySelectorAll('tbody tr')[next]?.scrollIntoView({ block: 'nearest' });
     }
   }
 
@@ -411,15 +420,19 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         <Card className="tw:gap-0 tw:py-0">
           {/* Hàng 1: Tìm kiếm + Trạng thái + Sắp xếp + Xuất Excel */}
           <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:py-2.5">
-            <Input
-              ref={searchInput}
-              type="search"
-              aria-label="Tìm kiếm hóa đơn"
-              placeholder="Tìm mã đơn, bàn, món, khách hoặc nhân viên… (hỗ trợ không dấu)"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="tw:h-8 tw:min-w-48 tw:flex-1 tw:text-sm"
-            />
+            <div className="tw:min-w-52 tw:flex-1">
+              <Input
+                ref={searchInput}
+                type="search"
+                aria-label="Tìm kiếm hóa đơn"
+                aria-describedby="invoice-search-fields"
+                placeholder="Nhập từ khóa, có thể gõ không dấu"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="tw:h-8 tw:w-full tw:text-sm"
+              />
+              <small id="invoice-search-fields" className={detailClass}>Tìm theo mã đơn, bàn, người lập, tên hoặc SĐT khách, mã voucher.</small>
+            </div>
             <WorkspaceSelect
               label="Trạng thái hóa đơn"
               value={tab}
@@ -457,8 +470,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 options={[[ '', 'Mọi loại đơn' ], [ 'TABLE', 'Tại bàn' ], [ 'TAKEAWAY', 'Mang đi' ]]} className="tw:w-full" />
               <WorkspaceSelect label="Bàn phục vụ" value={tableFilter} onChange={setTableFilter}
                 options={[[ '', 'Tất cả bàn' ], ...tableOptions.map(name => [name, name] as const)]} className="tw:w-full tw:tabular-nums" />
-              <WorkspaceSelect label="Người lập đơn" value={employee} onChange={setEmployee}
-                options={[[ '', 'Mọi nhân viên' ], ...employeeOptions.map(p => [p.id, p.name] as const)]} className="tw:w-full" />
+              <InvoiceEmployeeFilter value={chosenEmployee} onChange={setChosenEmployee} />
               {tab === 'OPEN' ? (
                 <WorkspaceSelect label="Trạng thái đơn mở" value={status} onChange={setStatus}
                   options={[[ '', 'Mọi đơn mở' ], [ 'DRAFT', 'Nháp' ], [ 'CONFIRMED', 'Đang phục vụ' ]]} className="tw:w-full" />
@@ -525,15 +537,15 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 tabIndex={0}
                 aria-label="Danh sách hóa đơn. Dùng phím mũi tên để chọn, Enter để mở."
                 onKeyDown={event => {
-                  if (!visibleRows.length) return;
+                  if (event.target !== event.currentTarget || !visibleRows.length) return;
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
                     selectRelative(event.key === 'ArrowDown' ? 1 : -1);
                   }
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    if (!selectedSale) selectRelative(1);
-                    else open(selectedSale);
+                    const focusedSale = visibleRows.find(row => row.id === selectedId) ?? visibleRows[0];
+                    setSelectedId(focusedSale.id);
                   }
                 }}
               >
@@ -544,7 +556,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                       <TableHead className="tw:text-right tw:tabular-nums">Tổng tiền</TableHead>
                       <TableHead>Voucher / Giảm giá</TableHead>
                       <TableHead>Trạng thái</TableHead>
-                      <TableHead>Bàn / loại</TableHead>
+                      <TableHead>Bàn / Khách hàng</TableHead>
                       <TableHead>Người lập</TableHead>
                       {tab !== 'OPEN' && (
                         <TableHead>{tab === 'COMPLETED' ? 'Thanh toán' : 'Hủy lúc'}</TableHead>
@@ -566,9 +578,9 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                           }}
                           aria-selected={isSelected}
                         >
-                          <TableCell>
-                            <strong className="tw:font-mono tw:font-medium tw:tabular-nums" title={s.code}>
-                              {shortOrderCode(s.code)}
+                          <TableCell className="tw:whitespace-normal tw:wrap-anywhere">
+                            <strong className="tw:font-mono tw:font-medium tw:tabular-nums">
+                              {highlightMatch(s.code, keyword)}
                             </strong>
                             <small className={detailClass}>{dateVN(s.createdAt)}</small>
                           </TableCell>
@@ -578,7 +590,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                           <TableCell className="tw:tabular-nums">
                             {s.voucherCode || discountNum > 0 ? (
                               <>
-                                <strong className="tw:font-mono tw:text-xs">{s.voucherCode || 'Giảm giá'}</strong>
+                                <strong className="tw:font-mono tw:text-xs">{s.voucherCode ? highlightMatch(s.voucherCode, keyword) : 'Giảm giá'}</strong>
                                 {discountNum > 0 && (
                                   <small className={detailClass}>−{money(discountNum)}</small>
                                 )}
@@ -595,8 +607,12 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                               <small className={detailClass}>Có món nháp</small>
                             )}
                           </TableCell>
-                          <TableCell>{s.table?.name || 'Mang đi'}</TableCell>
-                          <TableCell>{s.createdBy.name}</TableCell>
+                          <TableCell className="tw:whitespace-normal tw:wrap-anywhere">
+                            <div>{highlightMatch(s.table?.name || 'Mang đi', keyword)}</div>
+                            <small className={detailClass}>{s.customer ? highlightMatch(s.customer.name, keyword) : 'Khách lẻ'}</small>
+                            {s.customer?.phone && <small className={detailClass}>{highlightMatch(s.customer.phone, keyword)}</small>}
+                          </TableCell>
+                          <TableCell>{highlightMatch(s.createdBy.name, keyword)}</TableCell>
                           {tab !== 'OPEN' && (
                             <TableCell className="tw:tabular-nums">
                               {dateVN(

@@ -1,14 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { alertClass, detailClass } from './sales-workspace-ui';
 import { exportRowsToXlsx, readObjectsFromXlsx } from './excel-utils';
 import { normalizeVi } from './lookup-picker-modal';
 import PromotionForm, { type ManagedPromotion } from './promotion-form';
-import VoucherBatchForm from './voucher-batch-form';
 import { api, money, type Product, type PromotionCategory } from './sales-api';
 import { dayVN, shiftDay, todayVN } from './sales-dates';
 
-const categories: Record<PromotionCategory, string> = {
+type PromotionFilter = 'ALL' | PromotionCategory;
+
+const categories: Record<PromotionFilter, string> = {
+  ALL: 'Tất cả',
   ORDER: 'Theo mức hóa đơn',
   PRODUCT: 'Theo sản phẩm',
   VOUCHER: 'Mã voucher',
@@ -50,14 +59,14 @@ const excelFields = {
 };
 
 export default function PromotionsManager({ products }: { products: Product[] }) {
-  const [category, setCategory] = useState<PromotionCategory>('ORDER');
+  const [category, setCategory] = useState<PromotionFilter>('ALL');
   const [promotions, setPromotions] = useState<ManagedPromotion[]>([]);
   const [selected, setSelected] = useState<string | null | undefined>();
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(true);
-  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchPending, setBatchPending] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLDivElement>(null);
@@ -87,7 +96,7 @@ export default function PromotionsManager({ products }: { products: Product[] })
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (batchPending || event.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]')) return;
       const typing = event.target instanceof HTMLElement && event.target.matches('input, select, textarea, [contenteditable]');
       if (event.key === 'Escape') setSelected(undefined);
       if ((event.ctrlKey && event.key.toLowerCase() === 'k') || (!typing && event.key === '/')) {
@@ -97,12 +106,12 @@ export default function PromotionsManager({ products }: { products: Product[] })
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [batchPending]);
 
   // [REUSE-LIST-SEARCH]: Lọc mã, tên và món trên danh sách khuyến mãi đã tải trong RAM.
   const rows = useMemo(() => {
     const keyword = normalizeVi(search.trim());
-    return promotions.filter(promo => promo.category === category && normalizeVi(
+    return promotions.filter(promo => (category === 'ALL' || promo.category === category) && normalizeVi(
       [promo.code, promo.name, promo.product?.name].filter(Boolean).join(' '),
     ).includes(keyword));
   }, [promotions, category, search]);
@@ -144,40 +153,38 @@ export default function PromotionsManager({ products }: { products: Product[] })
 
   return (
     <div className={`sales-master-detail promotions-workspace ${active || selected === null ? 'has-peek' : ''}`}>
-      <section className="panel sales-orders sales-main-pane" aria-label="Danh sách khuyến mãi">
-        <div className="tw:mb-3 tw:flex tw:flex-wrap tw:justify-end tw:gap-2">
-          {category === 'VOUCHER' && (
-            <button type="button" disabled={busy} onClick={() => setBatchOpen(true)}>Phát hành lô mã</button>
-          )}
-          <button type="button" className="primary" disabled={busy} onClick={() => setSelected(null)}>Tạo khuyến mãi</button>
-        </div>
-        <div className="sales-view-tabs">
-          {Object.entries(categories).map(([key, name]) => (
-            <button type="button" key={key} aria-pressed={category === key} className={category === key ? 'selected' : ''} onClick={() => {
-              setCategory(key as PromotionCategory);
-              setSelected(undefined);
-            }}>
-              {name}
-            </button>
-          ))}
-        </div>
-        <div className="adv-search-bar tw:flex-wrap tw:[&_input]:min-w-0">
-          <input ref={searchInput} type="search" aria-label="Tìm khuyến mãi" placeholder="Tìm mã, tên hoặc món…" value={search} onChange={event => setSearch(event.target.value)} />
-          <button type="button" onClick={template} disabled={busy}>Tải mẫu Excel</button>
-          <button type="button" disabled={busy} onClick={() => upload.current?.click()}>Nhập Excel (.xlsx)</button>
-          <button type="button" disabled={busy} onClick={() => exportRowsToXlsx('khuyen-mai', 'Khuyến mãi', Object.values(excelFields), rows.map(row => [
+      <Card className="sales-main-pane tw:gap-0 tw:py-0" aria-label="Danh sách khuyến mãi" inert={batchPending}>
+        <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-3 tw:px-3 tw:py-3">
+          <div role="group" aria-label="Loại khuyến mãi" className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            {(Object.keys(categories) as PromotionFilter[]).map(key => (
+              <Button type="button" size="sm" key={key} aria-pressed={category === key} variant={category === key ? 'default' : 'outline'} onClick={() => {
+                setCategory(key);
+                setSelected(undefined);
+              }}>
+                {categories[key]}
+              </Button>
+            ))}
+          </div>
+          <Button type="button" size="sm" disabled={busy} onClick={() => setSelected(null)}>Tạo khuyến mãi</Button>
+        </CardContent>
+        <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:pb-3">
+          <Input ref={searchInput} type="search" className="tw:h-8 tw:min-w-48 tw:flex-1" aria-label="Tìm khuyến mãi" placeholder="Tìm mã, tên hoặc món…" value={search} onChange={event => setSearch(event.target.value)} />
+          <Button type="button" size="sm" variant="outline" onClick={template} disabled={busy}>Tải mẫu Excel</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => upload.current?.click()}>Nhập Excel (.xlsx)</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => exportRowsToXlsx('khuyen-mai', 'Khuyến mãi', Object.values(excelFields), rows.map(row => [
             row.code, row.name, row.category, row.discountType, row.discountValue, row.minOrderAmount, row.maxDiscountAmount,
             row.product?.code, row.usageLimit, dayVN(row.startAt), dayVN(row.endAt), row.status, row.description,
-          ]))}>Xuất Excel (.xlsx)</button>
+          ]))}>Xuất Excel (.xlsx)</Button>
             <input hidden ref={upload} type="file" accept=".xlsx" disabled={busy} onChange={event => {
               const file = event.target.files?.[0];
               event.currentTarget.value = '';
               if (file) void importExcel(file);
             }} />
-        </div>
-        {error && <p className="error" role="alert">{error} <button type="button" onClick={() => void refresh()}>Tải lại</button></p>}
-        {notice && <p role="status">{notice}</p>}
-        <div className="table-wrap" tabIndex={0} ref={table} onKeyDown={event => {
+        </CardContent>
+        {error && <p className={alertClass} role="alert">{error} <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>Tải lại</Button></p>}
+        {notice && <p className="tw:mx-3 tw:mb-3 tw:text-sm tw:text-muted-foreground" role="status">{notice}</p>}
+        <Separator />
+        <div className="tw:min-w-0 tw:focus-visible:ring-2 tw:focus-visible:ring-ring" aria-label="Danh sách khuyến mãi. Dùng phím mũi tên để chọn." tabIndex={0} ref={table} onKeyDown={event => {
           if (event.target !== event.currentTarget || !rows.length || !['ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) return;
           event.preventDefault();
           const index = rows.findIndex(row => row.id === selected);
@@ -191,47 +198,46 @@ export default function PromotionsManager({ products }: { products: Product[] })
           setSelected(rows[next].id);
           table.current?.querySelectorAll('tbody tr')[next]?.scrollIntoView({ block: 'nearest' });
         }}>
-          <table>
-            <thead><tr><th>Chương trình</th><th>Giảm</th><th>Thời hạn</th><th>Trạng thái</th><th>Điều kiện áp dụng</th><th>Lượt dùng</th></tr></thead>
-            <tbody>
+          <Table className="tw:tabular-nums">
+            <TableHeader className="tw:bg-background"><TableRow><TableHead>Chương trình</TableHead>{category === 'ALL' && <TableHead>Loại</TableHead>}<TableHead>Giảm</TableHead><TableHead>Thời hạn</TableHead><TableHead>Trạng thái</TableHead><TableHead>Điều kiện áp dụng</TableHead><TableHead>Lượt dùng</TableHead></TableRow></TableHeader>
+            <TableBody>
               {rows.map(row => (
-                <tr key={row.id} className={`sales-row-clickable ${selected === row.id ? 'selected-row' : ''}`} aria-selected={row.id === selected} onClick={() => {
+                <TableRow key={row.id} className="tw:cursor-pointer" data-state={selected === row.id ? 'selected' : undefined} aria-selected={row.id === selected} onClick={() => {
                   setSelected(row.id);
                   table.current?.focus({ preventScroll: true });
                 }}>
-                  <td><button type="button" className="tw:border-0 tw:bg-transparent tw:p-0 tw:text-left" onClick={event => { event.stopPropagation(); setSelected(row.id); }}>{row.name}</button><small>{row.code}{row.product && ` · ${row.product.name}`}</small></td>
-                  <td>{row.discountType === 'PERCENT' ? row.discountValue + '%' : money(row.discountValue)}</td>
-                  <td>{dayVN(row.startAt)} – {dayVN(row.endAt)}</td>
-                  <td>{promotionStatus(row, now)}</td>
-                  <td><ul className="tw:m-0 tw:list-none tw:space-y-1 tw:p-0">
+                  <TableCell className="tw:whitespace-normal"><Button type="button" variant="link" className="tw:h-auto tw:px-0 tw:text-left tw:whitespace-normal" onClick={event => { event.stopPropagation(); setSelected(row.id); }}>{row.name}</Button><small className={detailClass}>{row.code}{row.product && ` · ${row.product.name}`}</small></TableCell>
+                  {category === 'ALL' && <TableCell>{categories[row.category]}</TableCell>}
+                  <TableCell>{row.discountType === 'PERCENT' ? row.discountValue + '%' : money(row.discountValue)}</TableCell>
+                  <TableCell>{dayVN(row.startAt)} – {dayVN(row.endAt)}</TableCell>
+                  <TableCell><Badge variant="outline">{promotionStatus(row, now)}</Badge></TableCell>
+                  <TableCell className="tw:whitespace-normal"><ul className="tw:m-0 tw:list-none tw:space-y-1 tw:p-0">
                     {promotionConditions(row).map(condition => <li key={condition}>{condition}</li>)}
-                  </ul></td>
-                  <td>{row.usedCount}{row.usageLimit !== null && ` / ${row.usageLimit}`}</td>
-                </tr>
+                  </ul></TableCell>
+                  <TableCell>{row.usedCount}{row.usageLimit !== null && ` / ${row.usageLimit}`}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
-        {!rows.length && <p className="empty">{busy ? 'Đang tải khuyến mãi…' : 'Không có khuyến mãi phù hợp.'}</p>}
-      </section>
-      {batchOpen && (
-        <VoucherBatchForm
-          onClose={() => setBatchOpen(false)}
-          onIssued={({ created, prefix }) => {
-            setBatchOpen(false);
-            setSearch(prefix + '-');
-            setNotice(`Đã phát hành ${created} mã voucher đợt ${prefix}.`);
-            void refresh();
-          }}
-        />
-      )}
+        {!rows.length && <p className="tw:m-0 tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">{busy ? 'Đang tải khuyến mãi…' : 'Không có khuyến mãi phù hợp.'}</p>}
+      </Card>
       {(active || selected === null) && (
         <PromotionForm
           key={active?.id || `new-${category}`}
           promotion={active ?? null}
-          category={category}
+          category={active?.category ?? (category === 'ALL' ? undefined : category)}
           products={products}
           onClose={() => setSelected(undefined)}
+          batchPending={batchPending}
+          onBatchPendingChange={setBatchPending}
+          onBatchIssued={({ created, prefix }) => {
+            setSelected(undefined);
+            setCategory('VOUCHER');
+            setSearch(prefix + '-');
+            setNotice(`Đã phát hành ${created} mã voucher đợt ${prefix}.`);
+            void refresh();
+          }}
           onSaved={async id => {
             await load();
             setSelected(id ?? undefined);

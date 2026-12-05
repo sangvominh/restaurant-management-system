@@ -127,6 +127,15 @@
   min-width: 0;
 }
 
+.promotion-fields :is(input, select, textarea) {
+  color: var(--shadcn-foreground);
+  background: var(--shadcn-card);
+  border-color: var(--shadcn-input);
+}
+.promotion-fields :is(input, select, textarea):focus-visible {
+  outline-color: var(--shadcn-ring);
+}
+
 .promotion-fields .promotion-wide {
   grid-column: 1 / -1;
 }
