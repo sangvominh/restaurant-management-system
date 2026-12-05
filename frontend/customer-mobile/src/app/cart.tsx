@@ -139,7 +139,8 @@ export default function CartScreen() {
       setCheckingStock(false);
     }
 
-    router.push('/checkout');
+    // Replace the form sheet so it cannot remain above the confirmation screen.
+    router.replace('/checkout');
   }, [clampItemsToAvailable, hasStockIssues, lineCount, syncWithMenuProducts]);
 
   return (
@@ -150,7 +151,7 @@ export default function CartScreen() {
         <View style={styles.headerRow}>
           <Pressable onPress={() => setConfirmingClear(true)} disabled={!lineCount} accessibilityRole="button"
             style={styles.headerAction}>
-            <Text style={{ color: lineCount ? theme.textMuted : theme.mutedSoft }}>Xoá</Text>
+            <Text style={{ color: theme.textMuted, opacity: lineCount ? 1 : 0.5 }}>Xoá</Text>
           </Pressable>
           <Text style={[styles.headerTitle, { color: theme.text }]}>Xác nhận đơn hàng</Text>
           <Pressable onPress={navigateBackToMenu} accessibilityLabel="Đóng giỏ hàng" accessibilityRole="button"

@@ -41,6 +41,17 @@ This command will move the starter code to the **example** directory and create 
 - If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
 - Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
 
+## Kiểm thử đặt món và theo dõi đơn
+
+1. Chạy backend và cấu hình địa chỉ API để điện thoại truy cập được (cùng Wi-Fi; không dùng `localhost` của điện thoại). Cài dependencies bằng `npm install`, sau đó chạy `npx expo start` trong thư mục mobile.
+2. Thêm món, ghi chú và chọn bàn nếu ăn tại bàn. Đóng/mở lại app: giỏ, ghi chú và bàn phải được khôi phục bằng AsyncStorage.
+3. Vào giỏ → Đặt hàng → Xác nhận đặt món → Gửi đơn hàng. Đơn mang đi cần tên hoặc số điện thoại. App kiểm tra lại thực đơn trước khi POST `/api/public/orders`; khi thành công xóa giỏ, giữ bàn và chuyển sang màn hình theo dõi.
+4. Duyệt hoặc từ chối đơn trên web nhà hàng. Màn hình theo dõi lấy GET `/api/public/orders/:code` mỗi 8 giây khi đang mở, dừng khi đơn kết thúc; có nút cập nhật thủ công.
+5. Đặt ít nhất hai đơn rồi vào tab tài khoản → Theo dõi đơn hàng: các đơn tự xuất hiện trong lịch sử, mới nhất trước. Chạm một đơn để xem chi tiết và cập nhật trạng thái, không cần nhập lại mã. Đóng/mở app để kiểm tra lịch sử vẫn còn. Mã đơn gần nhất của phiên bản cũ được giữ lại; các đơn cũ khác chưa từng lưu cần tra cứu một lần bằng mã. Lịch sử lưu trên thiết bị, chưa đồng bộ theo tài khoản và sẽ mất khi xóa dữ liệu ứng dụng.
+6. Thử tắt backend trước khi gửi: giỏ phải còn nguyên. Nếu mất kết nối sau khi đã gửi POST, hỏi nhân viên trước khi gửi lại vì máy chủ có thể đã nhận đơn.
+
+Kiểm tra tự động: `npx tsc --noEmit`, `npm run lint`, `node --test tests/*.test.mjs`.
+
 ## Learn more
 
 To learn more about developing your project with Expo, look at the following resources:

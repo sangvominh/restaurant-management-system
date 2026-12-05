@@ -1,6 +1,10 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ApiError } from '@/services/api-client';
+import { getMenuProducts } from '@/services/menu-api';
+import { rememberOrder, submitOrder } from '@/services/order-api';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AirbnbColors, ControlSize, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
@@ -16,8 +20,54 @@ import {
 export default function CheckoutScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { items, selectedTable, orderNote, subtotal, toOrderDraftPayload } = useCart();
+  const { items, selectedTable, orderNote, subtotal, toOrderDraftPayload, clearCart, syncWithMenuProducts } = useCart();
   const draftPayload = toOrderDraftPayload();
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [error, setError] = useState('');
+  const submitLock = useRef(false);
+
+  async function handleSubmit() {
+    if (submitLock.current || !items.length || uncertain) return;
+    if (!selectedTable && !customerName.trim() && !customerPhone.trim()) {
+      setError('Đơn mang đi cần tên hoặc số điện thoại để nhân viên liên hệ.');
+      return;
+    }
+    submitLock.current = true;
+    setSubmitting(true); setError('');
+    let posted = false;
+    let accepted = false;
+    try {
+      const products = await getMenuProducts();
+      const priceChanged = items.some(item => {
+        const product = products.find(p => p.id === item.productId);
+        return product && Number(product.sellingPrice) !== Number(item.unitPrice);
+      });
+      const issues = syncWithMenuProducts(products);
+      if (issues.length) throw new Error('Có món hết hàng hoặc không đủ số lượng. Vui lòng quay lại sửa giỏ hàng.');
+      if (priceChanged) throw new Error('Giá món vừa thay đổi. Hãy xem lại tổng tiền rồi xác nhận gửi đơn.');
+      posted = true;
+      const order = await submitOrder({ ...draftPayload,
+        ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+        ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
+      });
+      accepted = true;
+      // Persistence errors must never make an accepted order look like a failed POST.
+      await rememberOrder(order).catch(() => {});
+      clearCart();
+      router.replace({ pathname: '/orders', params: { code: order.code } });
+    } catch (cause) {
+      if (posted && cause instanceof ApiError && (cause.isNetworkError || cause.statusCode >= 500)) {
+        setUncertain(true);
+        setError('Chưa xác định được nhà hàng đã nhận đơn chưa. Vui lòng hỏi nhân viên trước khi gửi lại để tránh trùng đơn.');
+      } else setError(cause instanceof Error ? cause.message : 'Không gửi được đơn. Vui lòng thử lại.');
+    } finally {
+      if (!accepted) submitLock.current = false;
+      setSubmitting(false);
+    }
+  }
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -28,7 +78,8 @@ export default function CheckoutScreen() {
             { backgroundColor: theme.surface, borderBottomColor: theme.border },
           ]}>
           <Pressable
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/cart'))}
+            disabled={submitting}
+            onPress={() => router.replace('/cart')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Quay lại giỏ hàng"
@@ -49,6 +100,7 @@ export default function CheckoutScreen() {
       </SafeAreaView>
 
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}>
         <View
@@ -124,9 +176,17 @@ export default function CheckoutScreen() {
             { backgroundColor: theme.primarySoft, borderColor: theme.border },
           ]}>
           <Text style={[styles.noticeText, { color: theme.primary }]}>
-            Tính năng gửi đơn trực tuyến đang được kết nối. Bạn có thể quay lại chỉnh sửa giỏ hàng hoặc đưa màn hình này cho nhân viên xác nhận tại quầy.
+            Sau khi gửi, đơn sẽ chờ nhà hàng xác nhận. Bạn có thể theo dõi trạng thái ở màn hình tiếp theo.
           </Text>
         </View>
+        {!items.length && <Text style={{ color: theme.textMuted }}>Giỏ hàng đang trống. Hãy chọn món trước khi gửi đơn.</Text>}
+        <TextInput accessibilityLabel="Tên khách hàng" placeholder="Tên khách hàng" placeholderTextColor={theme.textMuted}
+          value={customerName} onChangeText={setCustomerName} maxLength={100} editable={!submitting}
+          style={[styles.card, { color: theme.text, backgroundColor: theme.surface, borderColor: theme.border }]} />
+        <TextInput accessibilityLabel="Số điện thoại" placeholder="Số điện thoại" placeholderTextColor={theme.textMuted}
+          value={customerPhone} onChangeText={setCustomerPhone} maxLength={20} keyboardType="phone-pad" editable={!submitting}
+          style={[styles.card, { color: theme.text, backgroundColor: theme.surface, borderColor: theme.border }]} />
+        {!!error && <Text accessibilityRole="alert" style={{ color: theme.dangerText }}>{error}</Text>}
       </ScrollView>
 
       <View
@@ -140,6 +200,7 @@ export default function CheckoutScreen() {
           },
         ]}>
         <Pressable
+          disabled={submitting}
           onPress={() => router.replace('/')}
           style={({ pressed }) => [
             styles.secondaryBtn,
@@ -151,12 +212,14 @@ export default function CheckoutScreen() {
         </Pressable>
 
         <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/cart'))}
+          onPress={() => void handleSubmit()}
+          disabled={submitting || !items.length || uncertain}
+          accessibilityRole="button"
           style={({ pressed }) => [
             styles.primaryBtn,
-            { backgroundColor: theme.primary, opacity: pressed ? 0.88 : 1 },
+            { backgroundColor: theme.primary, opacity: submitting || !items.length || uncertain ? 0.5 : pressed ? 0.88 : 1 },
           ]}>
-          <Text style={styles.primaryBtnText}>Sửa giỏ hàng</Text>
+          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Gửi đơn hàng</Text>}
         </Pressable>
       </View>
     </View>

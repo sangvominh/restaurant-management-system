@@ -7,7 +7,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Platform } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createWriteQueue, decodeCart } from '@/utils/cart-storage';
 
 import type {
   AddToCartResult,
@@ -50,16 +52,10 @@ function normalizeDiningTable(table: DiningTableInfo | null | undefined): Dining
   };
 }
 
-function readPersistedCart(): PersistedCartState | null {
-  if (Platform.OS !== 'web' || typeof globalThis.localStorage === 'undefined') {
-    return null;
-  }
+async function readPersistedCart(): Promise<PersistedCartState | null> {
   try {
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw) as Partial<PersistedCartState>;
+    const parsed = decodeCart(await AsyncStorage.getItem(STORAGE_KEY));
+    if (!parsed) return null;
     return {
       items: Array.isArray(parsed.items) ? parsed.items : [],
       selectedTable: normalizeDiningTable(parsed.selectedTable),
@@ -70,16 +66,7 @@ function readPersistedCart(): PersistedCartState | null {
   }
 }
 
-function writePersistedCart(state: PersistedCartState): void {
-  if (Platform.OS !== 'web' || typeof globalThis.localStorage === 'undefined') {
-    return;
-  }
-  try {
-    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Bỏ qua nếu bộ nhớ trình duyệt đầy hoặc chế độ ẩn danh chặn ghi
-  }
-}
+const enqueueCartWrite = createWriteQueue(value => AsyncStorage.setItem(STORAGE_KEY, value));
 
 function sanitizeNote(note: string | undefined, maxLength: number): string {
   if (!note) {
@@ -147,18 +134,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [selectedTable, setSelectedTableState] = useState<DiningTableInfo | null>(null);
   const [orderNote, setOrderNoteState] = useState<string>('');
-  const [isHydrated, setIsHydrated] = useState<boolean>(Platform.OS !== 'web');
+  const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      return;
-    }
     let cancelled = false;
-    queueMicrotask(() => {
+    void readPersistedCart().then(restored => {
       if (cancelled) {
         return;
       }
-      const restored = readPersistedCart();
       if (restored) {
         setItems(restored.items);
         setSelectedTableState(restored.selectedTable);
@@ -175,7 +158,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!isHydrated) {
       return;
     }
-    writePersistedCart({ items, selectedTable, orderNote });
+    void enqueueCartWrite(JSON.stringify({ items, selectedTable, orderNote })).catch(() => {
+      console.warn('Không lưu được giỏ hàng trên thiết bị.');
+    });
   }, [items, selectedTable, orderNote, isHydrated]);
 
   const getItem = useCallback(
@@ -588,7 +573,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
+  return <CartContext.Provider value={value}>{isHydrated ? children : (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <ActivityIndicator accessibilityLabel="Đang khôi phục giỏ hàng" />
+    </View>
+  )}</CartContext.Provider>;
 }
 
 export function useCart(): CartContextValue {
