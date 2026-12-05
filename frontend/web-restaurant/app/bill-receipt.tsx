@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: bill-receipt.tsx
+ * VAI TRÒ: Hiển thị bản xem trước hóa đơn/phiếu tạm tính khổ giấy nhiệt 80mm và cung cấp hàm in trực tiếp (`printSaleReceipt`).
+ * LUỒNG NGHIỆP VỤ: Dùng trong `sale-editor.tsx` (tab xem hóa đơn) và `sales-orders.tsx` / `sale-side-peek.tsx` (in nhanh hóa đơn).
+ */
 
 import { useRef, useState } from 'react';
 import { fmt, money, type Sale } from './sales-api';
@@ -12,22 +17,27 @@ const htmlEntities: Record<string, string> = {
   "'": '&#39;',
 };
 
+// Thoát ký tự HTML đặc biệt trước khi ghép vào template HTML của cửa sổ in
 function escHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
 
 /** Mở cửa sổ in / lưu PDF hóa đơn khổ 80mm trực tiếp từ dữ liệu Sale */
 export function printSaleReceipt(sale: Sale): string | null {
+  // Bước 1: Xác định tiêu đề hóa đơn dựa trên trạng thái đơn (CANCELLED -> Đơn đã hủy; có payment -> Hóa đơn thanh toán; ngược lại -> Phiếu tạm tính)
   const cancelled = sale.status === 'CANCELLED';
   const title = cancelled ? 'ĐƠN ĐÃ HỦY' : sale.payment ? 'HÓA ĐƠN THANH TOÁN' : 'PHIẾU TẠM TÍNH';
+  // Đọc tên, địa chỉ, số điện thoại nhà hàng từ biến môi trường Next.js
   const name = process.env.NEXT_PUBLIC_RESTAURANT_NAME || 'NHÀ HÀNG';
   const address = process.env.NEXT_PUBLIC_RESTAURANT_ADDRESS;
   const phone = process.env.NEXT_PUBLIC_RESTAURANT_PHONE;
+  // Mở cửa sổ popup riêng kích thước tương ứng giấy nhiệt 80mm; nếu bị trình duyệt chặn thì trả về chuỗi thông báo lỗi
   const popup = window.open('', '_blank', 'width=440,height=760');
   if (!popup) {
     return 'Trình duyệt đang chặn cửa sổ in. Cho phép cửa sổ bật lên rồi bấm in lại.';
   }
   popup.opener = null;
+  // Bước 2: Lọc bỏ các dòng món đã hủy hoàn toàn (quantity <= 0) rồi dựng HTML bảng món bằng money()/fmt() từ sales-api.ts và escHtml() chống XSS
   const activeLines = sale.lines.filter((line) => Number(line.quantity) > 0);
   const rowsHtml = activeLines
     .map(
@@ -39,6 +49,7 @@ export function printSaleReceipt(sale: Sale): string | null {
     )
     .join('');
 
+  // Dựng toàn bộ phần thân hóa đơn (header, thông tin đơn dùng dateVN() từ sales-dates.ts, tổng tiền, danh sách món và khối thanh toán)
   const receiptHtml = `<article class="receipt-paper">
     <header class="receipt-brand">
       <strong>${escHtml(name)}</strong>
@@ -75,6 +86,7 @@ export function printSaleReceipt(sale: Sale): string | null {
     </footer>
   </article>`;
 
+  // Bước 3: Ghi tài liệu HTML + CSS khổ 80mm vào cửa sổ in và gọi lệnh in của trình duyệt
   popup.document.write(`<!doctype html>
     <html lang="vi">
       <head>
@@ -96,7 +108,11 @@ export function printSaleReceipt(sale: Sale): string | null {
   return null;
 }
 
+/**
+ * Component xem trước hóa đơn nhiệt 80mm trên giao diện kèm nút mở cửa sổ In / Lưu PDF.
+ */
 export default function BillReceipt({ sale, disabled = false }: { sale: Sale; disabled?: boolean }) {
+  // State báo lỗi nếu trình duyệt chặn popup; ref receipt trỏ tới thẻ <article> xem trước để lấy outerHTML khi in
   const [error, setError] = useState('');
   const receipt = useRef<HTMLElement>(null);
   const cancelled = sale.status === 'CANCELLED';
@@ -105,7 +121,9 @@ export default function BillReceipt({ sale, disabled = false }: { sale: Sale; di
   const address = process.env.NEXT_PUBLIC_RESTAURANT_ADDRESS;
   const phone = process.env.NEXT_PUBLIC_RESTAURANT_PHONE;
 
+  // Sao chép nội dung thẻ <article> xem trước sang cửa sổ popup kèm CSS 80mm để in
   function print() {
+    // Bước 1: Xóa lỗi cũ và mở cửa sổ popup in hóa đơn
     setError('');
     const popup = window.open('', '_blank', 'width=440,height=760');
     if (!popup) {
@@ -113,6 +131,7 @@ export default function BillReceipt({ sale, disabled = false }: { sale: Sale; di
       return;
     }
     popup.opener = null;
+    // Bước 2: Escape tiêu đề cửa sổ, chèn HTML của thẻ receipt kèm CSS in khổ 80mm rồi gọi popup.print()
     const windowTitle = (title + ' ' + sale.code).replace(/[&<>"']/g, character => htmlEntities[character]);
     popup.document.write(`<!doctype html>
       <html lang="vi">

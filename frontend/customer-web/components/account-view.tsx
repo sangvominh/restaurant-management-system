@@ -1,3 +1,9 @@
+/**
+ * FILE: account-view.tsx
+ * VAI TRÒ: Giao diện tổng thể trang Tài khoản khách hàng (khu vực thành viên, liên kết khám phá thực đơn, các nhóm tùy chọn cá nhân và hỗ trợ).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng tài khoản thành viên; được gọi bởi app/account/page.tsx và nhúng MemberAccount (components/member-account.tsx).
+ */
+
 import { ChevronRight, ClipboardList, MapPin, MessageCircle, ShieldCheck, UserRound } from './reference-icons'
 import Link from 'next/link'
 import { MemberAccount } from './member-account'
@@ -14,6 +20,9 @@ const supportOptions = [
   { icon: ShieldCheck, label: 'Chính sách bảo mật', description: 'Thông tin và quyền riêng tư' },
 ]
 
+/**
+ * Component hiển thị một nhóm tùy chọn tài khoản/hỗ trợ kèm icon, mô tả và đường dẫn tương ứng.
+ */
 function OptionGroup({ title, options }: { title: string; options: typeof accountOptions }) {
   return <section className="account-section" aria-label={title}>
     <h2>{title}</h2>
@@ -27,6 +36,9 @@ function OptionGroup({ title, options }: { title: string; options: typeof accoun
   </section>
 }
 
+/**
+ * Component bố cục trang Tài khoản khách hàng: tích hợp thẻ thành viên MemberAccount và danh sách tiện ích.
+ */
 export function AccountView({ onBrowseMenu, browseLink }: { onBrowseMenu?: () => void; browseLink?: ReactNode }) {
   return <div className="account-page">
     <header className="account-header"><p>KHÔNG GIAN CỦA BẠN</p><h1>Tài khoản</h1></header>

@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: customers-manager.tsx
+ * VAI TRÒ: Màn hình quản lý Khách hàng thành viên theo bố cục Main–Sub Form 2/3 – 1/3, hỗ trợ tìm kiếm không dấu, lọc nâng cao (OR/NOT tỉnh thành, toán tử chi tiêu, sắp xếp) và nhập/xuất Excel.
+ * LUỒNG NGHIỆP VỤ: Phân hệ Khách thành viên -> gọi `POST /api/admin/customers/bulk`, liên kết `customer-editor.tsx`, `admin-excel.ts` và `list-pagination.tsx`.
+ */
 
 import {
   useEffect,
@@ -30,8 +35,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+// Danh sách tỉnh/TP mặc định để hiển thị nút lọc nhanh tiêu biểu
 const demoCities = ['TP.HCM', 'Hà Nội'];
 
+// Chuẩn hóa chuỗi tiếng Việt về chữ thường không dấu để tìm kiếm gần đúng chính xác
 function normalize(text: string) {
   return text
     .toLocaleLowerCase('vi')
@@ -41,6 +48,10 @@ function normalize(text: string) {
     .trim();
 }
 
+/**
+ * Component quản lý danh sách Khách hàng thành viên (`CustomersManager`).
+ * Nhận mảng `customers` từ `AdminRecords` và hàm `onReload` để đồng bộ dữ liệu sau khi nhập Excel hoặc lưu sub-form.
+ */
 export default function CustomersManager({
   customers,
   onReload,
@@ -48,6 +59,7 @@ export default function CustomersManager({
   customers: CustomerAdminDto[];
   onReload: () => Promise<void>;
 }) {
+  // Nhóm state bộ lọc: từ khóa tìm kiếm, mảng tỉnh/TP đang chọn, chế độ OR/NOT, toán tử & mốc chi tiêu và thứ tự sắp xếp
   const [search, setSearch] = useState('');
   const [cities, setCities] = useState<string[]>([]);
   const [cityMode, setCityMode] = useState<'OR' | 'NOT'>('OR');
@@ -57,15 +69,18 @@ export default function CustomersManager({
     'default' | 'name_az' | 'name_za' | 'spent_desc' | 'spent_asc'
   >('default');
 
+  // State điều khiển Main–Subform: ID khách hàng đang chọn ở bảng trái và cờ chế độ tạo mới ở khung phải
   const [selectedId, setSelectedId] = useState<string>(customers[0]?.id ?? '');
   const [isCreating, setIsCreating] = useState<boolean>(false);
 
+  // State nhập Excel (`importing`), lỗi (`error`), thông báo (`notice`) và ref trỏ tới ô tìm kiếm / input chọn file ẩn
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  // Gom toàn bộ tỉnh/TP không trùng từ `demoCities` + dữ liệu `customers` và sắp xếp theo bảng chữ cái tiếng Việt
   const cityOptions = useMemo(
     () =>
       Array.from(
@@ -82,7 +97,7 @@ export default function CustomersManager({
     const keyword = normalize(search);
     const numSpent = spentValue.trim() === '' ? null : Number(spentValue);
     const list = customers.filter((customer) => {
-      // Các tỉnh/TP cùng trường dùng phép hợp (OR) hoặc phủ định (NOT). Kết hợp với từ khóa & chi tiêu theo phép giao (AND).
+      // Điều kiện 1 (Tỉnh/TP): Các tỉnh/TP cùng trường dùng phép hợp (OR) hoặc phủ định (NOT). Kết hợp với từ khóa & chi tiêu theo phép giao (AND).
       const matchesCity =
         cities.length === 0
           ? true
@@ -91,6 +106,7 @@ export default function CustomersManager({
             : !cities.includes(customer.city);
       if (!matchesCity) return false;
 
+      // Điều kiện 2 (Tổng chi tiêu): So sánh `customer.totalSpent` theo toán tử `spentOp` (>=, >, <=, <, =)
       if (numSpent !== null && !Number.isNaN(numSpent)) {
         const spent = Number(customer.totalSpent || 0);
         if (spentOp === 'gte' && !(spent >= numSpent)) return false;
@@ -100,11 +116,13 @@ export default function CustomersManager({
         if (spentOp === 'eq' && !(spent === numSpent)) return false;
       }
 
+      // Điều kiện 3 (Từ khóa): So khớp không dấu qua `normalize()` trên SĐT, tên, tỉnh/TP và địa chỉ
       return normalize(
         [customer.phone, customer.name, customer.city, customer.address].join(' '),
       ).includes(keyword);
     });
 
+    // Bước sắp xếp danh sách kết quả theo `sortBy` (tên A->Z/Z->A hoặc tổng chi tiêu cao/thấp)
     const sorted = [...list];
     if (sortBy === 'name_az') sorted.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     else if (sortBy === 'name_za') sorted.sort((a, b) => b.name.localeCompare(a.name, 'vi'));
@@ -116,11 +134,13 @@ export default function CustomersManager({
     return sorted;
   }, [customers, search, cities, cityMode, spentOp, spentValue, sortBy]);
 
+  // Gọi hook `usePagination()` (từ `list-pagination.tsx`) để cắt trang mảng `filtered`; tự quay về trang 1 khi bất kỳ bộ lọc nào đổi
   const pager = usePagination(
     filtered,
     JSON.stringify([search, cities, cityMode, spentOp, spentValue, sortBy]),
   );
 
+  // Xác định khách hàng đang hiển thị ở Sub-Form bên phải: ưu tiên `selectedId`, fallback về dòng đầu của trang hiện tại
   const activeCustomer = useMemo(() => {
     return (
       filtered.find((item) => item.id === selectedId) ??
@@ -138,6 +158,7 @@ export default function CustomersManager({
     ? `${cityMode === 'OR' ? 'Phép hợp (OR)' : 'Phép phủ định (NOT)'} · ${cities.join(cityMode === 'OR' ? ' ∪ ' : ', ')}`
     : 'Mọi tỉnh/thành phố';
 
+  // Gắn phím tắt Ctrl+K hoặc '/' để nhảy nhanh vào ô tìm kiếm khách hàng
   useEffect(() => {
     function focusSearch(event: globalThis.KeyboardEvent) {
       const target = event.target;
@@ -155,6 +176,7 @@ export default function CustomersManager({
     return () => window.removeEventListener('keydown', focusSearch);
   }, []);
 
+  // Bật/tắt một tỉnh/thành phố trong mảng bộ lọc hiện tại
   function toggleCity(city: string) {
     setCities((previous) =>
       previous.includes(city)
@@ -163,6 +185,7 @@ export default function CustomersManager({
     );
   }
 
+  // Điều hướng dòng trong bảng khách hàng bằng phím mũi tên Lên/Xuống và Enter
   function handleTableKeyDown(event: ReactKeyboardEvent<HTMLTableElement>) {
     if (!pager.rows.length) return;
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') {
@@ -188,6 +211,7 @@ export default function CustomersManager({
 
   // [REALTIME-SYNC]: Nhập Excel theo số điện thoại rồi tải lại danh sách từ DB.
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
+    // Bước 1: Lấy file người dùng chọn và reset input để có thể chọn lại cùng file nếu cần
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file || importing) return;
@@ -196,6 +220,7 @@ export default function CustomersManager({
     setError('');
     setNotice('');
     try {
+      // Bước 2: Gọi `parseCustomerExcelFile(file)` (từ `admin-excel.ts`) đọc file .xlsx, kiểm tra trùng SĐT và hỏi xác nhận ghi đè
       const rows = await parseCustomerExcelFile(file);
       const existing = new Set(customers.map((customer) => customer.phone));
       const overlaps = rows.some((row) => existing.has(row.phone.replace(/[\s.-]/g, '')));
@@ -205,6 +230,7 @@ export default function CustomersManager({
       ) {
         return;
       }
+      // Bước 3: Gọi `api('customers/bulk', 'POST', ...)` (từ `admin-api.ts`) để nhập hàng loạt rồi gọi prop `onReload()` đồng bộ từ DB
       const result = await api<{ message: string }>('customers/bulk', 'POST', {
         customers: rows,
       });
@@ -234,9 +260,11 @@ export default function CustomersManager({
             />
           </div>
           <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+            {/* Gọi `downloadCustomerExcelTemplate()` (từ `admin-excel.ts`) tải file .xlsx mẫu */}
             <Button type="button" onClick={downloadCustomerExcelTemplate} variant="outline">
               <Icon name="download" /> Tải mẫu Excel
             </Button>
+            {/* Kích hoạt input file ẩn để chọn file .xlsx rồi chạy `importFile()` */}
             <Button
               type="button"
               variant="outline"
@@ -252,6 +280,7 @@ export default function CustomersManager({
               accept=".xlsx"
               onChange={(event) => void importFile(event)}
             />
+            {/* Gọi `exportCustomersToExcel()` (từ `admin-excel.ts`) xuất đúng danh sách `filtered` đang lọc ra .xlsx */}
             <Button
               type="button"
               variant="outline"

@@ -1,3 +1,8 @@
+/**
+ * FILE: payroll.service.ts
+ * VAI TRÒ: Xử lý nghiệp vụ tính lương nhân viên theo tháng (lập bảng lương nháp, tự động tính thưởng 2% doanh số, chỉnh sửa chi tiết và chốt bảng lương).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi PayrollController; truy vấn bảng employee, sale/payment và ghi vào payrollSheet, payrollLine.
+ */
 import {
   BadRequestException,
   ConflictException,
@@ -9,11 +14,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { AdminUser } from './admin-auth.service.js';
 import { payrollPermission } from './admin-workspace-access.js';
 
+// ALLOWED_PAYROLL_PERMISSIONS: danh sách mã quyền được phép thao tác phân hệ bảng lương (* = toàn quyền, payrollPermission từ admin-workspace-access.ts)
 const ALLOWED_PAYROLL_PERMISSIONS = [
   '*',
   payrollPermission,
 ];
 
+// Kiểm tra payload đầu vào là object phẳng hợp lệ
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new BadRequestException('Dữ liệu bảng lương không hợp lệ');
@@ -21,6 +28,7 @@ function asObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+// Kiểm tra chuỗi định dạng UUID hợp lệ cho khóa chính/khóa ngoại
 function validateUuid(value: unknown, label = 'ID'): string {
   if (
     typeof value !== 'string' ||
@@ -33,6 +41,7 @@ function validateUuid(value: unknown, label = 'ID'): string {
   return value.trim();
 }
 
+// Chuyển giá trị đầu vào sang số không âm (dùng fallback nếu để trống)
 function toNonNegativeNumber(value: unknown, label: string, fallback = 0): number {
   if (value === undefined || value === null || value === '') {
     return fallback;
@@ -44,6 +53,7 @@ function toNonNegativeNumber(value: unknown, label: string, fallback = 0): numbe
   return num;
 }
 
+// Công thức tính lương thực lĩnh: (Lương cơ bản * Ngày công / 26) + Phụ cấp + Thưởng doanh số - Khấu trừ (không âm)
 function computeNetSalary(
   workDays: number,
   baseSalary: number,
@@ -55,6 +65,7 @@ function computeNetSalary(
   return Math.max(0, Math.round(raw));
 }
 
+// Xác định khoảng thời gian [từ đầu tháng, đến đầu tháng sau) theo múi giờ Việt Nam (+07:00)
 function resolveVnMonthRange(year: number, month: number): { from: Date; until: Date } {
   const startStr = `${year}-${String(month).padStart(2, '0')}-01T00:00:00+07:00`;
   const nextYear = month === 12 ? year + 1 : year;
@@ -265,6 +276,7 @@ export class PayrollService {
       },
     });
 
+    // Bước 1: Tính tổng doanh thu các hóa đơn PAID trong tháng theo từng nhân viên (createdById) để tính thưởng 2%
     const revenueByEmployee = new Map<string, number>();
     for (const sale of paidSales) {
       const amount = Number(sale.payment?.amount ?? 0);
@@ -274,10 +286,12 @@ export class PayrollService {
       }
     }
 
+    // Bước 2: Lập Map các dòng lương cũ (nếu đang làm mới bảng lương DRAFT) để giữ lại ngày công/lương cơ bản/phụ cấp/khấu trừ đã nhập
     const existingLineByEmp = new Map(
       (existing?.lines ?? []).map((line) => [line.employeeId, line]),
     );
 
+    // Bước 3: Duyệt từng nhân viên đang hoạt động, tính thưởng 2% doanh số và gọi computeNetSalary (hàm nội bộ đầu file)
     const preparedLines = activeEmployees.map((emp) => {
       const prevLine = existingLineByEmp.get(emp.id);
       const workDays = prevLine ? Number(prevLine.workDays) : 26;
@@ -306,8 +320,10 @@ export class PayrollService {
       };
     });
 
+    // Bước 4: Lưu bảng lương và các dòng chi tiết trong 1 transaction (nếu đã có bản DRAFT thì khóa lạc quan và ghi đè dòng mới)
     // [QUERY-DB]: Ghi nhận bảng lương nháp và danh sách dòng lương nhân viên trong một giao dịch
     const saved = await this.db.$transaction(async (tx) => {
+      // Nhánh cập nhật lại bảng lương DRAFT đã tồn tại
       if (existing) {
         const locked = await tx.payrollSheet.updateMany({
           where: { id: existing.id, status: 'DRAFT' },
@@ -328,6 +344,7 @@ export class PayrollService {
         });
       }
 
+      // Nhánh tạo mới hoàn toàn bảng lương kỳ tháng/năm
       return tx.payrollSheet.create({
         data: {
           code,
@@ -373,15 +390,18 @@ export class PayrollService {
       typeof b.note === 'string' ? b.note.trim().slice(0, 500) : undefined;
     const rawLines = Array.isArray(b.lines) ? b.lines : [];
 
+    // Bước 1: Tạo tập tra cứu các dòng lương hiện có theo lineId và employeeId để xác thực đầu vào
     const existingLineIds = new Set(sheet.lines.map((l) => l.id));
     const existingByEmployee = new Map(
       sheet.lines.map((l) => [l.employeeId, l.id]),
     );
 
+    // Bước 2: Duyệt từng dòng gửi lên, kiểm tra hợp lệ các khoản tiền/ngày công và tính lại thực lĩnh (computeNetSalary)
     const updates = rawLines.map((item) => {
       const row = asObject(item);
       let targetLineId: string | undefined;
 
+      // Tìm đúng dòng lương cần sửa theo ID dòng hoặc theo mã nhân viên
       if (typeof row.id === 'string' && existingLineIds.has(row.id)) {
         targetLineId = row.id;
       } else if (

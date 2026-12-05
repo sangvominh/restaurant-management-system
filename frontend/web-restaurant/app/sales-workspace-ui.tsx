@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: sales-workspace-ui.tsx
+ * VAI TRÒ: Chứa các lớp CSS Tailwind dùng chung và 2 component chuẩn hóa giao diện (`WorkspaceSelect`, `WorkspacePagination`) dựa trên shadcn/ui.
+ * LUỒNG NGHIỆP VỤ: Dùng trong các màn hình quản lý danh sách hiện đại như `sales-orders.tsx`, `store-inventory.tsx`, `sales-settings.tsx`.
+ */
 
 import type { ComponentProps } from 'react';
 import { Button } from '@/components/ui/button';
@@ -10,6 +15,9 @@ export const hintClass = 'tw:m-0 tw:text-sm tw:text-muted-foreground';
 export const alertClass = 'tw:m-0 tw:rounded-md tw:border tw:border-solid tw:border-destructive/25 tw:bg-card tw:px-4 tw:py-3 tw:text-sm tw:text-destructive';
 export const detailClass = 'tw:mt-1 tw:block tw:text-xs tw:text-muted-foreground';
 
+/**
+ * Component hộp chọn (Select) bọc Radix Select, tự mã hóa tiền tố `option:` để hỗ trợ giá trị rỗng `""` cho bộ lọc "Tất cả".
+ */
 export function WorkspaceSelect({
   label, value, options, onChange, className, required, disabled, placeholder, onEscapeKeyDown,
 }: {
@@ -40,6 +48,9 @@ export function WorkspaceSelect({
   );
 }
 
+/**
+ * Component thanh phân trang phiên bản Tailwind/shadcn kết nối trực tiếp với hook `usePagination`.
+ */
 export function WorkspacePagination({ pager }: { pager: ReturnType<typeof usePagination> }) {
   const { total, page, pages, size, start, setPage, setSize } = pager;
   return (

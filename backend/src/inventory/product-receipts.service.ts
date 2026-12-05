@@ -1,3 +1,8 @@
+/**
+ * FILE: product-receipts.service.ts
+ * VAI TRÒ: Xử lý nghiệp vụ phiếu nhập thành phẩm mua trực tiếp (supplyType = PURCHASED), sinh lô thành phẩm khi ghi sổ và hủy lô thành phẩm hết hạn trong kho.
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi ProductReceiptsController; ghi đồng thời sổ cái tổng (productMovement) và sổ theo lô (productLotMovement).
+ */
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
@@ -5,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { AdminUser } from '../admin/admin-auth.service.js';
 import { lotDates, lotStocks } from './product-lots.js';
 
+// include: cấu hình Prisma join sẵn nhà cung cấp, người lập, người ghi sổ và các dòng thành phẩm/lô
 const include = {
   supplier: true,
   createdBy: { select: { id: true, name: true, accountId: true } },
@@ -44,12 +50,14 @@ function amount(v: unknown, price = false) {
   return d;
 }
 
+// Tìm hồ sơ nhân viên (Employee) đang ACTIVE gắn với tài khoản đang đăng nhập
 async function person(tx: Prisma.TransactionClient, user: AdminUser) {
   const p = await tx.employee.findUnique({ where: { accountId: user.id } });
   if (!p || p.status !== 'ACTIVE') throw new ForbiddenException('Cần hồ sơ người sử dụng đang hoạt động');
   return p;
 }
 
+// lock: hàm lấy khóa giao dịch PostgreSQL (advisory lock 8112028) để đồng bộ tồn thành phẩm
 const lock = (tx: Prisma.TransactionClient) => tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(8112028)::text');
 
 @Injectable()
@@ -125,6 +133,7 @@ export class ProductReceiptsService {
       const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
       if (supplier?.status !== 'ACTIVE') throw new BadRequestException('Nhà cung cấp không hoạt động');
 
+      // Bước 2: Duyệt từng dòng nhập để xác thực thành phẩm mua ngoài (PURCHASED) và cấp mã lô duy nhất (tự sinh hoặc kiểm tra trùng)
       for (const l of lines) {
         const product = await tx.product.findUniqueOrThrow({ where: { id: l.productId } });
         if (product.supplyType !== 'PURCHASED' || product.status !== 'ACTIVE') {
@@ -133,6 +142,7 @@ export class ProductReceiptsService {
         const automatic = !l.lotCode;
         const stamp = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).replaceAll('-', '');
         let sequence = 1;
+        // Vòng lặp kiểm tra trùng mã lô với các dòng cùng phiếu, lô đã ghi sổ (productLot) và phiếu nháp khác (productReceiptLine)
         for (;;) {
           if (automatic) l.lotCode = `LO-${product.code}-${stamp}-${String(sequence++).padStart(2, '0')}`;
           const duplicate = lines.some(other => other !== l && other.productId === l.productId
@@ -171,7 +181,9 @@ export class ProductReceiptsService {
     });
   }
 
+  // Xóa phiếu nhập thành phẩm đang ở trạng thái nháp (DRAFT)
   remove(key: string, user: AdminUser) {
+    // [QUERY-DB]: Khóa giao dịch và xóa phiếu nhập thành phẩm nháp
     return this.db.$transaction(async tx => {
       await lock(tx);
       await person(tx, user);
@@ -192,6 +204,7 @@ export class ProductReceiptsService {
       if (doc.status !== 'DRAFT') throw new ConflictException('Phiếu đã ghi sổ');
       if (doc.supplier.status !== 'ACTIVE') throw new ConflictException('Nhà cung cấp đã ngừng hoạt động');
 
+      // Bước 2: Duyệt từng dòng trên phiếu để xác thực lại NSX/HSD (gọi lotDates từ product-lots.ts), tạo ProductLot và cộng tồn WAREHOUSE
       for (const l of doc.lines) {
         if (l.product.supplyType !== 'PURCHASED' || l.product.status !== 'ACTIVE') {
           throw new ConflictException('Thành phẩm không còn đủ điều kiện nhập mua');
@@ -227,22 +240,27 @@ export class ProductReceiptsService {
     });
   }
 
+  // Lấy danh sách tồn kho & cửa hàng chi tiết theo từng lô của một thành phẩm
   lots(productId: string) {
     return this.db.$transaction(tx => lotStocks(tx, id(productId)), { isolationLevel: 'RepeatableRead' });
   }
 
+  // Hủy lô thành phẩm tại kho (ghi phiếu ProductLotDisposal và trừ đồng thời sổ tổng + sổ lô WAREHOUSE)
   discard(key: string, input: unknown, user: AdminUser) {
     const b = body(input);
     const quantity = amount(b.quantity);
     const reason = text(b.reason, 'Lý do hủy');
+    // [QUERY-DB]: Khóa giao dịch, kiểm tra tồn khả dụng chưa giữ chỗ của lô và ghi sổ hủy lô
     return this.db.$transaction(async tx => {
       await lock(tx);
       const p = await person(tx, user);
       const lot = await tx.productLot.findUniqueOrThrow({ where: { id: id(key) } });
+      // Gọi lotStocks (từ product-lots.ts) để lấy tồn kho thực tế và lượng đang giữ cho phiếu chuyển PENDING của lô
       const row = (await lotStocks(tx, lot.productId)).find(l => l.id === lot.id)!;
       if (row.warehouse.minus(row.warehouseHeld).lt(quantity)) {
         throw new ConflictException('Vượt lượng lô chưa giữ cho phiếu chuyển. Từ chối phiếu chờ trước khi hủy');
       }
+      // Tạo phiếu hủy lô (ProductLotDisposal) và ghi đồng thời giảm sổ tổng (HUY_LO) + giảm sổ lô WAREHOUSE
       const doc = await tx.productLotDisposal.create({ data: { lotId: lot.id, quantity, reason, createdById: p.id } });
       await tx.productMovement.create({
         data: { productId: lot.productId, quantity, movementType: 'HUY_LO', lotDisposalId: doc.id },

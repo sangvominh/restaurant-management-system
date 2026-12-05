@@ -1,3 +1,8 @@
+/**
+ * FILE: stock-insights.service.ts
+ * VAI TRÒ: Cung cấp phân tích cảnh báo tồn kho theo thời gian thực (tồn còn hạn, sắp hết hạn <= 7 ngày, đã hết hạn, thiếu so với tồn tối thiểu hoặc phiếu chờ).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi InventoryController (GET /api/warehouse/stock-insights?kind=materials|products).
+ */
 import { lotStocks } from './product-lots.js';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -7,12 +12,15 @@ type Lot = { id: string; code: string; materialId: string; expiryDate: string | 
 @Injectable()
 export class StockInsightsService {
   constructor(private readonly db: PrismaService) {}
+  // Đọc báo cáo phân tích tồn kho theo loại (materials = kho NVL, products = kho Thành phẩm) trong transaction RepeatableRead
   async read(kind: string) {
     if (!['materials', 'products'].includes(kind)) throw new BadRequestException('Loại kho không hợp lệ');
     const now = new Date();
     const today = vietnamDay(now);
     return this.db.$transaction(async tx => {
+      // Nhánh 1: Phân tích tồn kho nguyên vật liệu (tồn dùng được, hết hạn, sắp hết hạn, thiếu hụt so với minStock)
       if (kind === 'materials') {
+        // [QUERY-DB]: Tải song song danh mục NVL, tồn theo lô và lịch sử hủy lô tại kho
         const [materials, lots, cancellations] = await Promise.all([
           tx.material.findMany({ include: { unit: true, category: true }, orderBy: { code: 'asc' } }),
           tx.$queryRaw<Lot[]>`SELECT l.id,l.code,l."materialId",to_char(l."expiryDate",'YYYY-MM-DD') AS "expiryDate",COALESCE(SUM(
@@ -29,6 +37,8 @@ export class StockInsightsService {
           return { id: m.id, code: m.code, name: m.name, status: m.status, unit: m.unit.symbol, category: m.category.name, stock, usable, expired, expiring, minimum: m.minStock, shortage: m.status === 'ACTIVE' ? Prisma.Decimal.max(0, m.minStock.minus(usable)) : new Prisma.Decimal(0), lots: own };
         }) };
       }
+      // Nhánh 2: Phân tích tồn kho thành phẩm (tồn kho, tồn cửa hàng, nhu cầu từ phiếu chuyển PENDING và cảnh báo HSD)
+      // [QUERY-DB]: Tải song song danh mục thành phẩm, sổ biến động kho/cửa hàng và phiếu chuyển chờ duyệt
       const [products, moves, storeMoves, pendingLines] = await Promise.all([
         tx.product.findMany({ include: { unit: true, category: true }, orderBy: { code: 'asc' } }),
         tx.productMovement.findMany(),

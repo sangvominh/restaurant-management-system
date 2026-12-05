@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: execution-panel.tsx
+ * VAI TRÒ: Ngăn kéo điều hành chi tiết một lệnh chế biến: nhận/hủy lệnh, lập phiếu làm việc (`WorkerTicket`), duyệt cấp/hoàn/hao hụt/nghiệm thu, đối chiếu số dư NVL và đóng lệnh.
+ * LUỒNG NGHIỆP VỤ: Được mở từ `production-app.tsx`; gọi API `production/orders/:id/execution`, `production/orders/:id/(receive|cancel)` và nhúng `worker-ticket.tsx`, `material-shortages.tsx`, `production-print.tsx`.
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, type User } from './catalog-api';
 import { Drawer } from './workspace-ui';
@@ -13,23 +18,32 @@ import type { Detail } from './execution-types';
 export type { Detail } from './execution-types';
 const todayVN = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 const fmt = (v: string | null) => Number(v || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+/** Ngăn kéo điều hành trọn vòng đời một lệnh chế biến (tự đồng bộ định kỳ 15s, 4 tab: Làm việc / Chờ xử lý / Lịch sử / Thông tin & In). */
 export default function ExecutionPanel({ orderId, user, close, changed, overview }: { orderId: string; user: User; close: () => void; changed: () => Promise<void>; overview?: { assignedBy: string; assignedTo: string; dueAt: string | null; version: number; plan: { name: string; quantity: number; unit: string }[] } }) {
+  // data: toàn bộ chi tiết thực thi lệnh (Detail từ execution-types.ts); saving/loading -> gộp thành busy khóa thao tác khi gọi API
   const [data, setData] = useState<Detail>(), [error, setError] = useState(''), [saving, setBusy] = useState(false);
   const [loading, setLoading] = useState(false), sequence = useRef(0);
   const busy = saving || loading;
+  // tab: tự chọn mặc định tab "Chờ xử lý" (review) cho quản lý/kho/nghiệm thu (kiểm tra bằng can từ catalog-api.ts), ngược lại mở tab "Làm việc" (work) cho nhân viên bếp
   const [tab, setTab] = useState<'work' | 'review' | 'history' | 'info'>(() => can(user, 'production:manage', 'material:approve', 'production:inspect', 'waste:approve') ? 'review' : 'work');
+  // expanded: khóa thẻ chứng từ đang mở rộng; shortageCount: số báo thiếu NVL đang mở do MaterialShortages báo lên; historySearch/historyKind: lọc tab Lịch sử
   const [expanded, setExpanded] = useState<string | null>(null), [shortageCount, setShortageCount] = useState(0);
   const [historySearch, setHistorySearch] = useState(''), [historyKind, setHistoryKind] = useState('');
+  /** Tải toàn bộ chi tiết thực thi lệnh bằng hàm api (từ catalog-api.ts), chống ghi đè dữ liệu cũ bằng sequence. */
   const load = useCallback(async (quiet = false) => {
     const request = ++sequence.current; if (!quiet) { setLoading(true); setError(''); }
     try { const result = await api<Detail>(`production/orders/${orderId}/execution`); if (request === sequence.current) setData(result); }
     catch (e) { if (request === sequence.current) { if (!quiet) setData(undefined); setError(e instanceof Error ? e.message : 'Không tải được lệnh'); } }
     finally { if (!quiet && request === sequence.current) setLoading(false); }
   }, [orderId]);
+  // useEffect tải chi tiết lệnh ngay khi mở Drawer hoặc đổi orderId
   useEffect(() => { const pending = sequence; const initial = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(initial); pending.current++; }; }, [load]);
+  // Bước 1: Tự động làm mới chi tiết lệnh mỗi 15 giây khi không đang lưu để bếp và kho luôn thấy trạng thái duyệt mới nhất
   useEffect(() => { if (saving || loading) return; const timer = setInterval(() => void load(true), 15000); return () => clearInterval(timer); }, [load, saving, loading]);
+  /** Gửi một lệnh hành động nghiệp vụ (cấp/duyệt NVL, ghi sản lượng, nghiệm thu, hoàn/hao hụt, đóng lệnh) rồi đồng bộ lại cả chi tiết lẫn danh sách lệnh. */
   async function send(payload: object, confirm = false) {
     const command = payload as { action?: string; quantity?: string };
+    // Bản đồ thông báo xác nhận tương ứng với từng hành động nghiệp vụ trước khi gửi lên backend
     const messages: Record<string, string> = {
       request: 'Gửi đề nghị cấp nguyên liệu? Kho chưa bị trừ cho đến khi duyệt.',
       approveIssue: 'Duyệt cấp đủ? Nguyên liệu sẽ được chuyển từ kho sang bếp.',
@@ -46,21 +60,26 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
     };
     if (confirm && !window.confirm(messages[command.action || ''] || 'Xác nhận thao tác?')) return false;
     setBusy(true); setError('');
+    // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) ghi hành động thực thi lệnh xuống DB rồi tải lại chi tiết lệnh (load) và danh sách lệnh cha (changed)
     try { await api(`production/orders/${orderId}/execution`, 'POST', payload); await load(); await changed(); return true; }
     catch (e) { setError(e instanceof Error ? e.message : 'Không thực hiện được'); return false; }
     finally { setBusy(false); }
   }
+  /** Xử lý nhận lệnh (nhân viên bếp) hoặc hủy lệnh chưa nhận (quản lý) rồi tải lại dữ liệu. */
   async function orderAction(action: 'receive' | 'cancel') {
     if (!window.confirm(action === 'receive' ? 'Nhận lệnh chế biến này?' : 'Hủy lệnh chưa nhận?')) return;
     setBusy(true); setError('');
+    // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) cập nhật trạng thái lệnh xuống DB và đồng bộ lại giao diện
     try { await api(`production/orders/${orderId}/${action}`, 'POST'); await load(); await changed(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không thực hiện được'); } finally { setBusy(false); }
   }
 
+  // lines: tất cả dòng NVL đã được kho duyệt cấp cho lệnh; mine: cờ kiểm tra người dùng hiện tại có phải người được giao lệnh không; open: lệnh đang ở trạng thái được tác nghiệp
   const lines = data?.order.materialIssues.filter(i => i.status === 'APPROVED').flatMap(i => i.lines) || [];
   const balance = (id: string) => data?.balances.find(b => b.id === id)?.remaining || '0';
   const mine = data?.order.assignedTo.accountId === user.id;
   const open = !!data && ['RECEIVED', 'IN_PROGRESS'].includes(data.order.status);
+  // Danh sách nút thao tác tác nghiệp cho nhân viên bếp (chỉ hiện nếu là lệnh của mình, lệnh đang mở và có mã quyền tương ứng qua hàm can từ catalog-api.ts)
   const actions = [
     ...(mine && open && can(user, 'material:request') ? [{ id: 'request', name: 'Cấp nguyên liệu' }] : []),
     ...(mine && open && can(user, 'production:perform') ? [{ id: 'run', name: 'Ghi sản lượng' }] : []),
@@ -71,6 +90,7 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
   const accepted = data?.order.runs.reduce((s, r) => s + Number(r.acceptedQuantity || 0), 0) || 0;
   const waiting = data?.order.runs.filter(r => r.status === 'PENDING').reduce((s, r) => s + Number(r.actualQuantity), 0) || 0;
   const remainingLines = lines.filter(l => Number(data?.balances.find(b => b.id === l.id)?.unsettled || 0) > 0);
+  // Bước 2: Kiểm tra toàn bộ điều kiện bắt buộc trước khi cho phép đóng lệnh (báo thiếu, sản lượng, nghiệm thu, phiếu chờ, số dư NVL = 0)
   const closeReason = !data ? '' : shortageCount ? 'Còn báo thiếu nguyên liệu đang mở.'
     : !data.order.runs.length || actual + 0.0000001 < Number(data.order.quantity) ? 'Chưa ghi đủ sản lượng theo lệnh.'
     : waiting ? 'Còn sản lượng chưa nghiệm thu.'
@@ -78,6 +98,7 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
     : lines.some(l => l.returnLines.some(r => r.return.status === 'PENDING') || l.wasteLines.some(w => w.waste.status === 'PENDING')) ? 'Còn phiếu hoàn hoặc hao hụt chờ duyệt.'
     : lines.some(l => Math.abs(Number(balance(l.id))) > 0.0000001) ? 'Còn số dư nguyên liệu đã cấp cần đối chiếu, sử dụng, hoàn hoặc ghi hao hụt.' : '';
   type Entry = { response?: string | null; reviewedBy?: string; reviewedAt?: string | null; requestedBy?: string; key: string; id: string; area: 'issue' | 'run' | 'return' | 'waste'; title: string; status: string; at: string; note?: string | null; rows: string[]; actual?: string; approve?: string; reject?: string; allowed: boolean };
+  // Bước 3: Gộp toàn bộ chứng từ con (cấp NVL, mẻ chế biến, hoàn NVL, hao hụt) thành dòng thời gian chung và chia 2 nhóm: Chờ duyệt / Lịch sử
   const entries: Entry[] = [];
   for (const i of data?.order.materialIssues || []) entries.push({ key: 'issue-' + i.id, id: i.id, area: 'issue', title: 'Đề nghị cấp NVL', status: i.status, at: i.requestedAt, note: i.reason, response: i.reviewNote, reviewedBy: i.reviewedBy?.name, reviewedAt: i.approvedAt, requestedBy: i.requestedBy.name, rows: i.lines.map(l => l.lot.material.name + ' · ' + l.lot.code + ': đề nghị ' + fmt(l.requestedQuantity) + ' ' + l.lot.material.unit.symbol + (i.status === 'PENDING' ? ' · Chưa cấp (chờ duyệt)' : i.status === 'REJECTED' ? ' · Không cấp (đã từ chối)' : l.issuedQuantity === null ? ' · Thiếu số liệu đã cấp, cần đối chiếu' : ' · Đã cấp ' + fmt(l.issuedQuantity) + ' ' + l.lot.material.unit.symbol)), approve: 'approveIssue', reject: 'rejectIssue', allowed: can(user, 'material:approve') });
   for (const r of data?.order.runs || []) entries.push({ key: 'run-' + r.id, id: r.id, area: 'run', title: 'Ghi nhận chế biến', status: r.status, at: r.recordedAt, note: r.inspectionNote, requestedBy: r.performedBy.name, response: r.productLot ? 'Lô TP ' + r.productLot.code + ' · HSD ' + r.productLot.expiryDate.slice(0, 10) : undefined, reviewedBy: r.inspectedBy?.name, reviewedAt: r.inspectedAt, rows: ['Đã làm ' + fmt(r.actualQuantity) + ' · Đạt ' + (r.acceptedQuantity === null ? 'chưa nghiệm thu' : fmt(r.acceptedQuantity)) + ' ' + data!.order.bom.product.unit.symbol], actual: r.actualQuantity, allowed: can(user, 'production:inspect') });
@@ -94,16 +115,20 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
   entries.push(...grouped.values());
   const pending = entries.filter(e => e.status === 'PENDING').sort((a, b) => a.at.localeCompare(b.at));
   const completed = entries.filter(e => e.status !== 'PENDING').sort((a, b) => b.at.localeCompare(a.at));
+  // [REUSE-LIST-SEARCH]: Lọc lịch sử chứng từ của lệnh ngay trên RAM theo loại phiếu và từ khóa tìm kiếm
   const filteredHistory = completed.filter(e => (!historyKind || historyKind === e.area) && (e.title + ' ' + e.id + ' ' + e.rows.join(' ') + ' ' + (e.note || '') + ' ' + (e.response || '') + ' ' + (e.reviewedBy || '')).toLocaleLowerCase('vi').includes(historySearch.toLocaleLowerCase('vi')));
+  // Gọi usePagination (từ list-pagination.tsx) phân trang lịch sử chứng từ; activeKey tự mở sẵn phiếu đầu tiên ở tab Chờ xử lý
   const historyPage = usePagination(filteredHistory, historyKind + ':' + historySearch);
   const count = pending.length + shortageCount;
   const unit = data?.order.bom.product.unit.symbol || '';
   const activeKey = expanded === null && tab === 'review' ? pending[0]?.key : expanded;
+  // Gợi ý bước tiếp theo hiển thị trên thanh tóm tắt lệnh tùy theo vai trò và tình trạng thực tế
   const next = data?.order.status === 'NEW' ? mine ? 'Nhận lệnh để bắt đầu chuẩn bị nguyên liệu.' : 'Đang chờ nhân viên được giao nhận lệnh.'
     : !open ? 'Lệnh đã kết thúc. Bạn có thể tra cứu lịch sử và in chứng từ.'
     : can(user, 'production:manage', 'material:approve', 'production:inspect', 'waste:approve') && count ? 'Có ' + count + ' phiếu/báo thiếu chờ xử lý. Mở từng phiếu để kiểm tra và xác nhận.'
     : mine ? remainingLines.length ? 'Còn NVL chưa ghi sử dụng, hoàn hoặc hao hụt: đối chiếu trước khi đóng lệnh.' : 'Kiểm tra nguyên liệu theo công thức, lập đề nghị cấp hoặc báo thiếu.'
     : closeReason || 'Đủ điều kiện đóng lệnh.';
+  /** Render một thẻ chứng từ con dạng accordion, kèm form duyệt/nghiệm thu nếu đang ở tab Chờ xử lý và có quyền. */
   function renderEntry(e: Entry, review: boolean) {
     const expanded = activeKey === e.key;
     return <article className={'order-entry' + (review ? ' is-pending' : '')} key={e.key}>
@@ -142,10 +167,12 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
     </>}
   </div></Drawer>;
 }
+/** Form nghiệm thu sản lượng mẻ chế biến: nhập số lượng đạt, nhận xét và NSX/HSD để sinh lô thành phẩm mới. */
 function Inspection({ busy, actual, save }: { busy: boolean; actual: string; save: (quantity: string, reason: string, manufacturedAt: string, expiryDate: string) => Promise<unknown> }) {
   const [quantity, setQuantity] = useState(actual), [note, setNote] = useState(''), [manufacturedAt, setManufactured] = useState(todayVN), [expiryDate, setExpiry] = useState('');
   return <form className="order-inspection" onSubmit={e => { e.preventDefault(); void save(quantity, note, manufacturedAt, expiryDate); }}><fieldset disabled={busy}><p className="footnote">Quyền nghiệm thu cho phép xác nhận cả sản lượng tự làm. Hệ thống lưu người làm và người nghiệm thu.</p><div className="form-grid"><label className="field">Số lượng đạt<input required type="number" min="0" max={actual} step="0.001" value={quantity} onChange={e => setQuantity(e.target.value)} /></label><label className="field">Nhận xét nghiệm thu<input required maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></label></div>{Number(quantity) > 0 && <><div className="form-grid"><label className="field">Ngày sản xuất<input required type="date" max={todayVN()} value={manufacturedAt} onChange={e => setManufactured(e.target.value)} /></label><label className="field">Hạn sử dụng của lô TP<input required type="date" min={manufacturedAt > todayVN() ? manufacturedAt : todayVN()} value={expiryDate} onChange={e => setExpiry(e.target.value)} /></label></div><p className="footnote">Phần đạt tạo một lô tự cấp mã. HSD giữ nguyên khi bàn giao cửa hàng. Nếu các phần có HSD khác nhau, ghi nhận và nghiệm thu thành các lần riêng.</p></>}<button className="primary">Nghiệm thu và nhập kho</button></fieldset></form>;
 }
+/** Form duyệt hoặc từ chối phiếu đề nghị cấp nguyên liệu của quản lý kho (từ chối bắt buộc nhập lý do). */
 function IssueReview({ busy, save }: { busy: boolean; save: (approve: boolean, note: string) => Promise<boolean> }) {
   const [note, setNote] = useState('');
   return <form className="order-issue-review" onSubmit={e => { e.preventDefault(); void save(true, note); }}>

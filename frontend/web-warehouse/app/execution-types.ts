@@ -1,3 +1,8 @@
+/**
+ * FILE: execution-types.ts
+ * VAI TRÒ: Định nghĩa cấu trúc kiểu TypeScript cho chi tiết lệnh sản xuất, dòng cấp phát nguyên liệu, mẻ chế biến và số dư lô.
+ * LUỒNG NGHIỆP VỤ: Dùng chung giữa bảng điều hành sản xuất (`execution-panel.tsx`), phiếu làm việc thợ (`worker-ticket.tsx`) và mẫu in (`production-print.tsx`).
+ */
 type Person = { name: string };
 type Review = { approvedAt: string | null; reviewedBy: Person | null };
 type Doc = Review & { id: string; status: string; reason: string; requestedAt?: string; reportedAt?: string };

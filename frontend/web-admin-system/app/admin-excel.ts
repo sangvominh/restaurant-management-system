@@ -1,3 +1,8 @@
+/**
+ * FILE: admin-excel.ts
+ * VAI TRÒ: Tập hợp các hàm tiện ích định dạng tiền tệ VNĐ và xử lý xuất/nhập file Excel (.xlsx) cho Bảng lương và Khách hàng thành viên.
+ * LUỒNG NGHIỆP VỤ: Xuất bảng lương (trong `payroll-manager.tsx`), tải mẫu/nhập/xuất khách hàng thành viên (trong `customers-manager.tsx`, `customer-editor.tsx`).
+ */
 import * as XLSX from 'xlsx';
 import type {
   CustomerAdminDto,
@@ -7,14 +12,17 @@ import type {
 
 /** Định dạng số tiền VND gọn gàng */
 export function formatVnd(amount: number): string {
+  // Làm tròn số nguyên (mặc định 0 nếu falsy), chèn dấu phân cách hàng nghìn theo chuẩn Việt Nam và gắn ký hiệu ₫
   return `${Math.round(amount || 0).toLocaleString('vi-VN')} ₫`;
 }
 
 /** Xuất bảng lương tháng ra file Excel (.xlsx) chuẩn kế toán */
 export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
+  // Bước 1: Định dạng chuỗi kỳ lương (MM/YYYY) và nhãn trạng thái từ object `sheet` truyền vào
   const periodLabel = `${String(sheet.month).padStart(2, '0')}/${sheet.year}`;
   const statusLabel = sheet.status === 'FINALIZED' ? 'Đã chốt' : 'Bản nháp';
 
+  // Dựng 4 dòng đầu của file Excel: tiêu đề lớn, thông tin kỳ lương/người lập, dòng trống và hàng tên cột
   const headerRows: (string | number)[][] = [
     ['NHÀ HÀNG MRP — BẢNG THANH TOÁN TIỀN LƯƠNG NHÂN VIÊN'],
     [
@@ -42,6 +50,7 @@ export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
     ],
   ];
 
+  // Chuyển từng dòng nhân viên trong `sheet.lines` thành 1 hàng dữ liệu tương ứng 11 cột
   const dataRows: (string | number)[][] = sheet.lines.map((line, index) => [
     index + 1,
     line.employee.code,
@@ -56,6 +65,7 @@ export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
     line.note || '',
   ]);
 
+  // Bước 2: Tính dòng tổng cộng quỹ lương cho từng cột số tiền
   const totalBase = sheet.lines.reduce((s, l) => s + l.baseSalary, 0);
   const totalAllowance = sheet.lines.reduce((s, l) => s + l.allowance, 0);
   const totalBonus = sheet.lines.reduce((s, l) => s + l.salesBonus, 0);
@@ -78,6 +88,7 @@ export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
     ],
   ];
 
+  // Bước 3: Dùng thư viện `xlsx` (`aoa_to_sheet`) chuyển mảng 2 chiều thành trang tính và đặt độ rộng 11 cột
   const worksheet = XLSX.utils.aoa_to_sheet([
     ...headerRows,
     ...dataRows,
@@ -98,6 +109,7 @@ export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
     { wch: 24 },
   ];
 
+  // Tạo workbook mới, gắn sheet theo mã kỳ lương `sheet.code` rồi tải file .xlsx về máy
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheet.code);
   XLSX.writeFile(workbook, `Bang_Luong_${sheet.code}.xlsx`);
@@ -105,6 +117,7 @@ export function exportPayrollToExcel(sheet: PayrollSheetDto): void {
 
 /** Tải file Excel mẫu (.xlsx) để nhập danh sách khách hàng thành viên */
 export function downloadCustomerExcelTemplate(): void {
+  // Bước 1: Tạo 3 dòng khách hàng mẫu minh họa đúng tên cột tiếng Việt mà `parseCustomerExcelFile()` đọc được
   const sampleRows = [
     {
       'Số điện thoại': '0901234567',
@@ -129,6 +142,7 @@ export function downloadCustomerExcelTemplate(): void {
     },
   ];
 
+  // Bước 2: Dùng `XLSX.utils.json_to_sheet` dựng sheet từ mảng object, đặt độ rộng cột và tải file mẫu
   const worksheet = XLSX.utils.json_to_sheet(sampleRows);
   worksheet['!cols'] = [
     { wch: 16 },
@@ -148,6 +162,7 @@ export function exportCustomersToExcel(
   customers: CustomerAdminDto[],
   filterNote = 'Toàn bộ khách hàng',
 ): void {
+  // Bước 1: Dựng dòng tiêu đề, ghi chú điều kiện lọc (`filterNote`) và tiêu đề 9 cột
   const headerRows: (string | number)[][] = [
     ['DANH SÁCH KHÁCH HÀNG THÀNH VIÊN — NHÀ HÀNG MRP'],
     [`Điều kiện lọc: ${filterNote}`, '', `Tổng số: ${customers.length} khách`],
@@ -165,6 +180,7 @@ export function exportCustomersToExcel(
     ],
   ];
 
+  // Bước 2: Ánh xạ mảng `customers` đang hiển thị sang từng hàng dữ liệu (kèm số đơn, số hóa đơn và tổng chi tiêu)
   const bodyRows: (string | number)[][] = customers.map((c, idx) => [
     idx + 1,
     c.phone,
@@ -177,6 +193,8 @@ export function exportCustomersToExcel(
     c.status === 'ACTIVE' ? 'Hoạt động' : 'Đã khóa',
   ]);
 
+  // Bước 3: Chuyển mảng 2 chiều thành worksheet, đặt độ rộng cột và kích hoạt tải file .xlsx
+  // Bước 3: Tạo sheet bằng `XLSX.utils.aoa_to_sheet`, cấu hình độ rộng cột và tải file `Danh_Sach_Khach_Thanh_Vien.xlsx`
   const worksheet = XLSX.utils.aoa_to_sheet([...headerRows, ...bodyRows]);
   worksheet['!cols'] = [
     { wch: 6 },
@@ -199,6 +217,7 @@ export function exportCustomersToExcel(
 export async function parseCustomerExcelFile(
   file: File,
 ): Promise<CustomerImportRow[]> {
+  // Bước 1: Đọc dữ liệu nhị phân file .xlsx và kiểm tra sheet đầu tiên
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
@@ -206,6 +225,7 @@ export async function parseCustomerExcelFile(
     throw new Error('File Excel không có trang tính (sheet) nào');
   }
 
+  // Bước 2: Tự phát hiện nếu file là bản xuất từ hệ thống (có 3 dòng tiêu đề đầu) để bỏ qua đúng dòng
   const sheet = workbook.Sheets[firstSheetName];
   const headerRows = XLSX.utils.sheet_to_json<string[]>(sheet, {
     header: 1,
@@ -224,10 +244,12 @@ export async function parseCustomerExcelFile(
     throw new Error('File Excel không có dữ liệu khách hàng');
   }
 
+  // Hàm phụ tìm giá trị cột theo nhiều tên tiêu đề đồng nghĩa (có dấu/không dấu/tiếng Anh), tự bù số 0 đầu cho SĐT dạng số
   function pickField(row: Record<string, unknown>, aliases: string[]): string {
     for (const [key, val] of Object.entries(row)) {
       const normalizedKey = key.trim().toLocaleLowerCase('vi');
       if (aliases.includes(normalizedKey)) {
+        // Excel thường làm mất số 0 đầu của SĐT 10 số khi lưu kiểu số -> tự động ghép lại tiền tố '0'
         if (aliases.includes('phone') && typeof val === 'number' && /^[1-9]\d{8}$/.test(String(val))) {
           return `0${val}`;
         }
@@ -237,6 +259,7 @@ export async function parseCustomerExcelFile(
     return '';
   }
 
+  // Bước 3: Duyệt từng dòng trong `rawRows`, trích xuất 5 trường chuẩn và bỏ qua dòng trống/dòng tiêu đề lặp
   const results: CustomerImportRow[] = [];
 
   for (const row of rawRows) {

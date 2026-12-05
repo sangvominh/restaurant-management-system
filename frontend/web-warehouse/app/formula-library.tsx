@@ -1,11 +1,18 @@
 'use client';
+/**
+ * FILE: formula-library.tsx
+ * VAI TRÒ: Hiển thị thư viện công thức (BOM) được gom nhóm theo từng thành phẩm dạng accordion, cho phép xem lịch sử các phiên bản và tạo phiên bản mới.
+ * LUỒNG NGHIỆP VỤ: Được nhúng trong `production-app.tsx` khi mở tab Công thức (`mode="boms"`).
+ */
 import { useId, useState } from 'react';
 import { Pagination, usePagination } from './list-pagination';
 import { StatusBadge } from './status-ui';
 export type Formula = { id: string; productId: string; version: number; effectiveAt: string; status: string; product: { id: string; code: string; name: string; unit: { symbol: string } }; lines: { materialId: string }[] };
 type Group = { product: Formula['product']; versions: Formula[]; all: Formula[]; current?: Formula };
+/** Component gom nhóm danh sách công thức đã lọc theo từng thành phẩm, sắp xếp theo tên tiếng Việt và phân trang. */
 export default function FormulaLibrary({ all, filtered, stateOf, open, createVersion, editable, busy, resetKey, autoExpand }: { all: Formula[]; filtered: Formula[]; stateOf: (b: Formula) => string; open: (id: string) => void; createVersion: (productId: string) => void; editable: boolean; busy: boolean; resetKey: string; autoExpand: boolean }) {
   const [expandedState, setExpandedState] = useState({ key: resetKey, id: '' });
+  // Bước 1: Gom các phiên bản công thức theo productId và xác định phiên bản đang có hiệu lực (CURRENT)
   const grouped = new Map<string, Group>();
   for (const b of filtered) {
     if (!grouped.has(b.productId)) {
@@ -19,6 +26,7 @@ export default function FormulaLibrary({ all, filtered, stateOf, open, createVer
   const expandedId = expandedState.key === resetKey ? expandedState.id : autoExpand ? pager.rows[0]?.product.id : '';
   return <><div className="formula-library">{pager.rows.map(group => <FormulaGroup key={group.product.id} group={group} stateOf={stateOf} open={open} createVersion={createVersion} editable={editable} busy={busy} resetKey={resetKey} expanded={expandedId === group.product.id} toggle={() => setExpandedState({ key: resetKey, id: expandedId === group.product.id ? '' : group.product.id })} />)}</div>{!groups.length && <p className="empty">Không có công thức phù hợp.</p>}<Pagination pager={pager} disabled={busy} /></>;
 }
+/** Một nhóm công thức của 1 thành phẩm: hiển thị phiên bản hiện hành và dòng thời gian các phiên bản khi mở rộng. */
 function FormulaGroup({ group, stateOf, open, createVersion, editable, busy, resetKey, expanded, toggle }: { group: Group; stateOf: (b: Formula) => string; open: (id: string) => void; createVersion: (id: string) => void; editable: boolean; busy: boolean; resetKey: string; expanded: boolean; toggle: () => void }) {
   const panelId = useId();
   const versions = [...group.versions].sort((a, b) => b.version - a.version);

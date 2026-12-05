@@ -1,9 +1,19 @@
 'use client';
+/**
+ * FILE: lookup-picker-modal.tsx
+ * VAI TRÒ: Cung cấp hàm chuẩn hóa tiếng Việt không dấu (`normalizeVi`) và hộp thoại tra cứu chọn nhanh hỗ trợ bàn phím (`LookupPickerModal`).
+ * LUỒNG NGHIỆP VỤ: Được dùng để tra cứu thành viên/khuyến mãi trong `sale-member-fields.tsx`, chọn món trong `promotion-form.tsx`;
+ *   hàm `normalizeVi` được dùng chung cho mọi ô tìm kiếm tiếng Việt không dấu toàn ứng dụng.
+ */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './sales-pickers.css';
 
+/**
+ * Chuẩn hóa chuỗi tiếng Việt về chữ thường không dấu (đổi đ/Đ -> d) để hỗ trợ tìm kiếm không dấu.
+ */
 export function normalizeVi(text: string): string {
+  // Tách dấu tiếng Việt dạng tổ hợp (NFD), xóa toàn bộ dấu thanh/mũ, đổi đ/Đ thành d rồi chuyển chữ thường
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -17,6 +27,9 @@ export interface LookupOption {
   description: string;
 }
 
+/**
+ * Component hộp thoại modal tra cứu nhanh trên danh sách có sẵn, hỗ trợ phím mũi tên Lên/Xuống, Enter để chọn và Esc để đóng.
+ */
 export default function LookupPickerModal({
   title,
   rows,
@@ -28,17 +41,20 @@ export default function LookupPickerModal({
   onChoose: (id: string) => void;
   onClose: () => void;
 }) {
+  // Ref tới thẻ <dialog> gốc của trình duyệt; search = từ khóa đang gõ; index = vị trí dòng đang tô sáng bằng bàn phím
   const dialog = useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState('');
   const [index, setIndex] = useState(0);
 
-  // [REUSE-LIST-SEARCH]: Lọc trực tiếp trên danh sách đã tải trong RAM.
+  // [REUSE-LIST-SEARCH]: Lọc mảng prop rows trực tiếp trên RAM theo từ khóa không dấu (dùng normalizeVi() cùng file)
   const matches = useMemo(() => {
     const keyword = normalizeVi(search.trim());
     return rows.filter(row => normalizeVi(row.title + ' ' + row.description).includes(keyword));
   }, [rows, search]);
+  // Đảm bảo chỉ số dòng đang chọn (active) không vượt quá độ dài danh sách kết quả matches sau khi lọc
   const active = Math.min(index, matches.length - 1);
 
+  // Effect mở hộp thoại modal native bằng showModal() khi mount và tự đóng khi unmount
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -50,11 +66,14 @@ export default function LookupPickerModal({
       ref={dialog}
       className="lookup-picker"
       aria-label={title}
+      // Sự kiện onCancel kích hoạt khi người dùng nhấn Esc: chặn đóng mặc định và gọi callback onClose từ cha
       onCancel={event => {
         event.preventDefault();
         onClose();
       }}
+      // Sự kiện bàn phím trong hộp thoại: mũi tên Lên/Xuống di chuyển lựa chọn, Enter xác nhận chọn dòng đang sáng
       onKeyDown={event => {
+        // Ngăn sự kiện phím nổi bọt ra các phím tắt bên ngoài modal
         event.stopPropagation();
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
@@ -63,6 +82,7 @@ export default function LookupPickerModal({
           setIndex(next);
           dialog.current?.querySelectorAll('li > button')[next]?.scrollIntoView({ block: 'nearest' });
         }
+        // Nếu nhấn Enter ngay trong ô tìm kiếm và có dòng khớp thì gọi onChoose() trả id về component cha
         if (event.key === 'Enter' && event.target instanceof HTMLInputElement && matches[active]) {
           event.preventDefault();
           onChoose(matches[active].id);

@@ -1,7 +1,17 @@
+/**
+ * FILE: cart-storage.ts
+ * VAI TRÒ: Giải mã/kiểm tra dữ liệu giỏ hàng lưu trong AsyncStorage và cung cấp hàng đợi ghi tuần tự để tránh race condition.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng lưu trữ giỏ hàng cục bộ; được gọi bởi context/cart-context.tsx.
+ */
+
 import type { CartItem, DiningTableInfo } from '../types/menu';
 
 export interface SavedCart { items: CartItem[]; selectedTable: DiningTableInfo | null; orderNote: string }
+// Kiểm tra một giá trị bất kỳ có phải object phẳng hợp lệ không
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+/**
+ * Giải mã chuỗi JSON giỏ hàng từ AsyncStorage, kiểm tra hợp lệ từng dòng món (tối đa 50 dòng), thông tin bàn và ghi chú đơn.
+ */
 export function decodeCart(raw: string | null): SavedCart | null {
   if (!raw) return null;
   try {
@@ -23,7 +33,9 @@ export function decodeCart(raw: string | null): SavedCart | null {
   } catch { return null; }
 }
 
-/** Keep older asynchronous writes from overwriting a newer cart snapshot. */
+/**
+ * Tạo hàng đợi ghi tuần tự (FIFO) để đảm bảo các lần lưu AsyncStorage cũ không bao giờ ghi đè bản giỏ hàng mới hơn.
+ */
 export function createWriteQueue(write: (value: string) => Promise<void>) {
   let tail = Promise.resolve();
   return (value: string) => {

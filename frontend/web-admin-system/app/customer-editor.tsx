@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: customer-editor.tsx
+ * VAI TRÒ: Sub-Form bên phải (1/3 màn hình) để xem thống kê chi tiêu, thêm mới hoặc cập nhật hồ sơ Khách hàng thành viên.
+ * LUỒNG NGHIỆP VỤ: Phân hệ Khách thành viên -> được nhúng trong `customers-manager.tsx`, gọi `POST/PUT /api/admin/customers` và dùng `lookup-picker-modal.tsx` để chọn nhanh Tỉnh/TP.
+ */
 
 import { useMemo, useState, type FormEvent } from 'react';
 import { Check, Plus } from 'lucide-react';
@@ -22,6 +27,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+// Danh sách các tỉnh/thành phố chuẩn gợi ý sẵn cho ô chọn địa bàn khách hàng
 const STANDARD_CITIES = [
   { name: 'TP.HCM', region: 'Miền Nam · Thành phố trực thuộc TW' },
   { name: 'Hà Nội', region: 'Miền Bắc · Thủ đô' },
@@ -34,6 +40,10 @@ const STANDARD_CITIES = [
   { name: 'Lâm Đồng', region: 'Tây Nguyên' },
 ];
 
+/**
+ * Component Sub-Form chi tiết & cập nhật Khách hàng thành viên (`CustomerEditor`).
+ * Chuyển đổi linh hoạt giữa chế độ tạo mới (`isCreating = true`) và chế độ sửa hồ sơ đang chọn ở bảng bên trái.
+ */
 export default function CustomerEditor({
   customer,
   isCreating,
@@ -49,19 +59,24 @@ export default function CustomerEditor({
   onCancelCreate: () => void;
   saved: (savedCustomer?: CustomerAdminDto) => Promise<void>;
 }) {
+  // Nếu đang ở chế độ tạo mới (`isCreating = true`) thì `editingCustomer` là null để form trống hoàn toàn
   const editingCustomer = isCreating ? null : customer;
+  // Nhóm state các trường thông tin khách hàng trên Sub-Form (tên, SĐT, tỉnh/TP, địa chỉ, trạng thái, mật khẩu mới)
   const [name, setName] = useState(editingCustomer?.name ?? '');
   const [phone, setPhone] = useState(editingCustomer?.phone ?? '');
   const [city, setCity] = useState(editingCustomer?.city ?? '');
   const [address, setAddress] = useState(editingCustomer?.address ?? '');
   const [status, setStatus] = useState<string>(editingCustomer?.status ?? 'ACTIVE');
   const [password, setPassword] = useState('');
+  // State bật/tắt modal chọn Tỉnh/Thành phố (`LookupPickerModal` từ `lookup-picker-modal.tsx`)
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
 
+  // State khóa nút khi đang lưu (`busy`), thông báo lỗi (`error`) và thông báo đã lưu (`savedNotice`)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
 
+  // Hợp nhất danh sách tỉnh/TP chuẩn (`STANDARD_CITIES`) với `cityOptions` hiện có trong DB để đưa vào `AutocompleteLookupField`
   const cityLookupOptions = useMemo<LookupOption[]>(() => {
     const merged = new Map<string, string>();
     for (const item of STANDARD_CITIES) {
@@ -86,6 +101,7 @@ export default function CustomerEditor({
     setError('');
     setSavedNotice('');
     try {
+      // Bước 1: Chuẩn hóa dữ liệu form (chỉ gửi mật khẩu khi người dùng nhập mới)
       const payload: Record<string, string> = {
         name: name.trim(),
         phone: phone.trim(),
@@ -96,6 +112,7 @@ export default function CustomerEditor({
       if (password.trim()) {
         payload.password = password.trim();
       }
+      // Bước 2: Gọi `api()` (từ `admin-api.ts`) tạo mới (POST) hoặc cập nhật (PUT) rồi gọi prop `saved(res)` để tải lại bảng chính
       const res = await api<CustomerAdminDto>(
         editingCustomer ? `customers/${editingCustomer.id}` : 'customers',
         editingCustomer ? 'PUT' : 'POST',
@@ -115,6 +132,7 @@ export default function CustomerEditor({
     }
   }
 
+  // Nhánh rỗng: chưa chọn dòng nào và cũng chưa bấm "Tạo mới" -> hiện thẻ hướng dẫn + nút "Thêm khách hàng mới"
   if (!isCreating && !editingCustomer) {
     return (
       <Card className="tw:min-w-0 tw:gap-3 tw:rounded-xl tw:border tw:border-solid tw:border-[#ebebeb] tw:bg-white tw:p-6 tw:text-center tw:xl:sticky tw:xl:top-20">

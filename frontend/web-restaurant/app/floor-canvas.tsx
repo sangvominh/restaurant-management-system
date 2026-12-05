@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: floor-canvas.tsx
+ * VAI TRÒ: Vẽ sơ đồ mặt bằng nhà hàng tương tác 2D bằng thư viện react-konva (bàn ăn, ghế, điểm mốc, kéo thả, thu phóng).
+ * LUỒNG NGHIỆP VỤ: Được nhúng động (client-only) bên trong `tables-panel.tsx`; trả sự kiện click mở/tạo đơn và sự kiện kéo thả bàn/điểm mốc về component cha.
+ */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Arc, Circle, Group, Layer, Line, Rect, Stage, Text } from 'react-konva';
@@ -66,6 +71,9 @@ export const LANDMARK_PRESETS: Record<
   },
 };
 
+/**
+ * Tạo danh sách điểm mốc mặc định (Lối vào, Quầy thu ngân, Khu bếp hoặc Ban công) dựa theo tên và kích thước khu vực.
+ */
 export function defaultLandmarksForArea(areaName: string, cols: number, rows: number): FloorLandmark[] {
   const lower = areaName.toLocaleLowerCase('vi');
   const safeCols = Math.max(4, cols);
@@ -117,6 +125,7 @@ export function defaultLandmarksForArea(areaName: string, cols: number, rows: nu
 const CELL = 128;
 const PAD = 56;
 
+// Định dạng rút gọn thời gian ngồi của bàn để hiển thị vừa bên trong ô bàn trên canvas (ví dụ: "1g 20p")
 function formatElapsedShort(createdAt: string, now: number) {
   const diffMs = Math.max(0, now - new Date(createdAt).getTime());
   const hours = Math.floor(diffMs / 3600000);
@@ -149,6 +158,9 @@ interface FloorCanvasProps {
   onCreateSale: (tableId: string) => void;
 }
 
+/**
+ * Component Canvas 2D vẽ sơ đồ khu vực, lưới tọa độ, điểm mốc không gian và toàn bộ bàn phục vụ.
+ */
 export default function FloorCanvas({
   areaName,
   columns,
@@ -181,6 +193,7 @@ export default function FloorCanvas({
   const worldWidth = columns * CELL + PAD * 2;
   const worldHeight = rows * CELL + PAD * 2;
 
+  // Bước 1: Theo dõi chiều rộng khung chứa bằng ResizeObserver để tự co giãn sơ đồ vừa màn hình
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -194,6 +207,7 @@ export default function FloorCanvas({
     return () => ro.disconnect();
   }, []);
 
+  // Bước 2: Tính tỷ lệ thu phóng vừa khung (fitScale) kết hợp mức zoom người dùng chọn
   const fitScale = useMemo(() => {
     const maxW = Math.max(320, stageWidth - 24);
     const maxH = 540;
@@ -211,6 +225,7 @@ export default function FloorCanvas({
     [tables, custom],
   );
 
+  // Đổi kiểu con trỏ chuột trên stage Konva khi rê vào bàn hoặc điểm mốc
   function setCursor(e: Konva.KonvaEventObject<MouseEvent>, cursor: string) {
     const container = e.target.getStage()?.container();
     if (container) container.style.cursor = cursor;

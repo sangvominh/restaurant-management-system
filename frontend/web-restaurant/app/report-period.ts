@@ -1,3 +1,9 @@
+/**
+ * FILE: report-period.ts
+ * VAI TRÒ: Định nghĩa kiểu dữ liệu và các hàm xử lý kỳ báo cáo, định dạng số tiền rút gọn, tính tổng ma trận cho phân hệ Báo cáo Giám đốc.
+ * LUỒNG NGHIỆP VỤ: Tách logic thuần khỏi UI; được dùng bởi `sales-report.tsx`, `report-charts.tsx`, `report-table.tsx` và `report-print.tsx`.
+ */
+
 import { todayVN } from './sales-dates';
 
 /**
@@ -158,6 +164,7 @@ export interface DirectorSalesReportResponse {
 
 /** Tạo bộ lọc mặc định ban đầu theo ngày giờ Việt Nam hiện tại. */
 export function createDefaultDirectorFilter(): DirectorReportFilter {
+  // Lấy ngày hôm nay theo múi giờ Việt Nam từ todayVN() (sales-dates.ts) rồi suy ra năm, tháng và quý hiện tại
   const today = todayVN();
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
@@ -182,12 +189,14 @@ export function createDefaultDirectorFilter(): DirectorReportFilter {
 
 /** Danh sách 6 năm gần nhất cho thẻ `<select>` chọn Năm. */
 export function getYearOptions(): number[] {
+  // Dùng todayVN() từ sales-dates.ts để lấy năm hiện tại và sinh mảng 6 năm lùi dần
   const currentYear = Number(todayVN().slice(0, 4));
   return Array.from({ length: 6 }, (_, idx) => currentYear - idx);
 }
 
 /** Đóng gói bộ lọc thành chuỗi query URL gửi lên Backend. */
 export function buildDirectorReportQuery(filter: DirectorReportFilter): string {
+  // Chuyển từng tiêu chí lọc (kỳ Tổng quan, độ chia Ma trận, phương thức thanh toán) sang URLSearchParams gửi lên GET /reports/sales
   const params = new URLSearchParams();
   params.set('overviewMode', filter.overviewMode);
   if (filter.overviewMode !== 'recent3Years') params.set('year', String(filter.year));
@@ -201,6 +210,7 @@ export function buildDirectorReportQuery(filter: DirectorReportFilter): string {
   params.set('matrixYear', String(filter.matrixYear));
   params.set('matrixGranularity', filter.matrixGranularity);
   params.set('matrixQuarter', String(filter.matrixQuarter));
+  // Chỉ gửi matrixQuarterCount khi lọc nhanh 1/2/3 quý đầu năm (khác mặc định 4 quý)
   if (filter.matrixGranularity === 'quarter' && filter.matrixQuarterCount !== 4) {
     params.set('matrixQuarterCount', String(filter.matrixQuarterCount));
   }
@@ -213,6 +223,7 @@ export function buildDirectorReportQuery(filter: DirectorReportFilter): string {
 
 /** Rút gọn số tiền lớn (k / tr / tỷ) để bảng 12 tháng và trục Y biểu đồ luôn vừa 1 màn hình không cuộn ngang. */
 export function formatShortMoney(value: string | number): string {
+  // Tách dấu âm và trị tuyệt đối để phân tầng đơn vị: >= 1 tỷ -> "tỷ", >= 1 triệu -> "tr", >= 1 nghìn -> "k"
   const num = Number(value) || 0;
   const sign = num < 0 ? '-' : '';
   const abs = Math.abs(num);
@@ -256,12 +267,14 @@ export function sumMatrixRows(
   rows: Array<{ periods: Record<string, string>; total: string }>,
   columns: MatrixColumnDef[],
 ): { columnTotals: Record<string, number>; grandTotal: number } {
+  // Bước 1: Khởi tạo tổng bằng 0 cho từng cột kỳ trong danh sách columns
   const columnTotals: Record<string, number> = {};
   for (const col of columns) {
     columnTotals[col.key] = 0;
   }
   let grandTotal = 0;
 
+  // Bước 2: Cộng dồn giá trị từng ô theo cột và tổng toàn bảng (grandTotal)
   for (const row of rows) {
     for (const col of columns) {
       columnTotals[col.key] += Number(row.periods[col.key] || 0);

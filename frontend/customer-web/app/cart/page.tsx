@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: cart/page.tsx
+ * VAI TRÒ: Trang giỏ hàng của khách hàng trên web, cho phép xem/sửa món đã chọn, chọn bàn/mang đi, áp mã khuyến mãi và kiểm tra tồn kho.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng đặt món (Giỏ hàng -> Xác nhận đặt món); sử dụng CartContext, gọi fetchProducts (lib/api.ts), nhúng PromotionPicker, CartAvailability và TableSelectorModal.
+ */
+
 import Link from "next/link";
 import { PromotionPicker } from '@/components/promotion-picker';
 import { CartAvailability } from '@/components/cart-availability';
@@ -21,7 +27,11 @@ import {
   formatVnd,
 } from "@/lib/format";
 
+/**
+ * Component trang Giỏ hàng: hiển thị danh sách món đã chọn, đồng bộ tồn kho mới nhất và điều hướng sang trang thanh toán (/checkout).
+ */
 export default function CartPage() {
+  // Gọi hook useCart (context/cart-context.tsx) để lấy danh sách món, bàn ăn, ghi chú, cảnh báo tồn kho và các hàm thao tác giỏ hàng
   const {
     items,
     lineCount,
@@ -42,28 +52,38 @@ export default function CartPage() {
     clampItemsToAvailable,
   } = useCart();
 
+  // State lưu thông báo cảnh báo khi chưa gọi được API kiểm tra tồn kho và trạng thái đóng/mở hộp thoại chọn bàn
   const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [tableModalOpen, setTableModalOpen] = useState(false);
 
+  // Bước 1: Tự động gọi API lấy danh sách sản phẩm mới nhất khi mở giỏ để kiểm tra tồn kho thực tế
   useEffect(() => {
+    // Nếu giỏ hàng đang trống (lineCount === 0) thì không cần gọi API kiểm tra tồn kho
     if (lineCount === 0) return;
+    // Tạo AbortController để hủy request mạng nếu người dùng thoát trang giữa chừng
     const controller = new AbortController();
+    // [REALTIME-SYNC]: Gọi fetchProducts (lib/api.ts) lấy danh sách món + tồn kho mới nhất từ server
     fetchProducts(undefined, controller.signal)
       .then((liveProducts) => {
+        // Khi lấy thành công: xóa cảnh báo cũ và gọi syncWithProducts (context/cart-context.tsx) để cập nhật giá + tồn kho vào giỏ
         setSyncWarning(null);
         syncWithProducts(liveProducts);
       })
       .catch((err) => {
+        // Nếu lỗi do chủ động hủy request (AbortError) khi đóng trang thì bỏ qua
         if (err instanceof DOMException && err.name === "AbortError") return;
+        // Nếu mất mạng hoặc lỗi server thì hiện cảnh báo mềm để khách biết hệ thống sẽ kiểm tra lại lúc gửi đơn
         setSyncWarning(
           "Chưa kiểm tra được tồn kho mới nhất. Hệ thống sẽ kiểm tra lại khi gửi đơn.",
         );
       });
 
+    // Hàm dọn dẹp (cleanup) của useEffect: hủy request đang chạy khi component unmount
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Bước 2: Xác định nhãn hiển thị bàn hiện tại hoặc đặt mang đi bằng formatTableDisplayLabel (lib/format.ts)
   const hasTable = Boolean(tableCode);
   const tableLabel = hasTable
     ? formatTableDisplayLabel(tableName, tableCode, tableArea)
@@ -129,6 +149,7 @@ export default function CartPage() {
             <button
               type="button"
               onClick={() => {
+                // Gọi clampItemsToAvailable (context/cart-context.tsx) để tự bỏ món hết hàng / giảm món vượt tồn kho, kèm rung nhẹ triggerHaptic (lib/device.ts)
                 clampItemsToAvailable();
                 triggerHaptic(12);
               }}
@@ -159,18 +180,22 @@ export default function CartPage() {
                 </Button>
               </div>
               {items.map((item) => {
+                // Gọi calculateLineTotal (lib/format.ts) tính thành tiền từng dòng = đơn giá × số lượng
                 const lineTotal = calculateLineTotal(
                   item.unitPrice,
                   item.quantity,
                 );
+                // Gọi formatServingUnit (lib/format.ts) chuẩn hóa nhãn đơn vị hiển thị (phần, kg, chai...)
                 const unitLabel = formatServingUnit({
                   name: item.unitName,
                   symbol: item.unitSymbol,
                 }).label;
+                // Kiểm tra món đã chạm giới hạn tồn kho chưa để vô hiệu hóa nút "+"
                 const reachedMax =
                   !item.inStock ||
                   (item.maxQuantity !== null &&
                     item.quantity >= item.maxQuantity);
+                // Kiểm tra món này có nằm trong danh sách cảnh báo tồn kho (stockIssues) để tô viền đỏ
                 const hasIssue = stockIssues.some(
                   (i) => i.productId === item.productId,
                 );

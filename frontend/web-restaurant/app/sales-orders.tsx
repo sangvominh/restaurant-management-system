@@ -1,4 +1,10 @@
 'use client';
+/**
+ * FILE: sales-orders.tsx
+ * VAI TRÒ: Trang Quản lý & Tra cứu Hóa đơn dạng Master–Detail (bảng danh sách hóa đơn bên trái + ngăn xem chi tiết Side Peek bên phải).
+ * LUỒNG NGHIỆP VỤ: Gọi API `sales/paged` (phân trang & lọc trên PostgreSQL) cho đơn đã thanh toán/đã hủy; lọc trực tiếp trên RAM cho đơn đang mở;
+ *   nhúng `SaleSidePeek` và hỗ trợ xuất danh sách ra Excel (.xlsx) qua `excel-utils.ts`.
+ */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePagination } from './list-pagination';
@@ -101,10 +107,11 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     setServerPage(1);
   }, [tab, debouncedSearch, start, end, sort, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, serverPageSize]);
 
-  // Server-side Filtering + Pagination cho dữ liệu lịch sử lớn (COMPLETED / CANCELLED)
+  // Bước 1: Effect gọi API phân trang trên PostgreSQL cho tab lịch sử (COMPLETED / CANCELLED); bỏ qua nếu đang ở tab OPEN
   useEffect(() => {
     if (tab === 'OPEN') return;
     let active = true;
+    // Gom toàn bộ tiêu chí lọc (khoảng ngày, từ khóa, loại đơn, bàn, nhân viên, PTTT, điều kiện tổng tiền) vào URLSearchParams
     const params = new URLSearchParams({
       status: tab,
       page: String(serverPage),
@@ -125,6 +132,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
 
     setLoadingHistory(true);
     setHistoryError('');
+    // Gọi api('sales/paged') từ sales-api.ts để lấy trang dữ liệu hiện tại kèm danh sách bộ lọc nhân viên/bàn từ server
     api<PagedSalesResponse>(`sales/paged?${params.toString()}`)
       .then((res) => {
         if (!active) return;
@@ -151,9 +159,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     };
   }, [tab, serverPage, serverPageSize, sort, start, end, debouncedSearch, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount]);
 
+  // Nguồn dữ liệu hiện hành: tab OPEN dùng prop openSales từ sales-app.tsx; tab lịch sử dùng historySales từ API
   const sales = tab === 'OPEN' ? openSales : historySales;
 
-  // Cho phép nhấn phím Esc để đóng Side Peek nhanh
+  // Effect lắng nghe phím tắt toàn cục: Esc đóng Side Peek; Ctrl+K hoặc '/' đưa con trỏ vào ô tìm kiếm (bỏ qua nếu đang mở modal)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
@@ -192,16 +201,19 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         ? s.closedAt || s.createdAt
         : s.createdAt;
 
-  // [REUSE-LIST-SEARCH]: Đơn đang mở (OPEN) lọc trực tiếp trên RAM; đơn lịch sử đã lọc & phân trang trên PostgreSQL.
+  // [REUSE-LIST-SEARCH]: Đơn đang mở (OPEN) lọc trực tiếp trên RAM bằng normalizeVi() (lookup-picker-modal.tsx) và dayVN() (sales-dates.ts); đơn lịch sử trả thẳng historySales từ PostgreSQL.
   const shown = useMemo(() => {
+    // Nếu không phải tab OPEN thì dữ liệu đã được lọc & sắp xếp từ server
     if (tab !== 'OPEN') return historySales;
     const query = normalizeVi(search.trim());
     return openSales
       .filter((s) => {
+        // Chỉ giữ đơn Nháp hoặc Đang phục vụ
         if (!['DRAFT', 'CONFIRMED'].includes(s.status)) {
           return false;
         }
         if (!validDateRange) return false;
+        // Lọc theo ngày tạo đơn (chuyển về YYYY-MM-DD múi giờ VN qua dayVN() từ sales-dates.ts)
         const createdDay = dayVN(s.createdAt);
         if ((openStart && createdDay < openStart) || (openEnd && createdDay > openEnd)) return false;
         if (status && s.status !== status) return false;
@@ -211,8 +223,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         if (employee && s.createdBy.id !== employee) return false;
         if (paymentMethod && s.payment?.method !== paymentMethod) return false;
 
+        // So sánh tổng tiền theo toán tử đã chọn (>, <, >=, <=, =) trong bảng comparators
         if (amountValue !== null && !comparators[operator](Number(s.total), amountValue)) return false;
 
+        // Nếu có từ khóa tìm kiếm, ghép mã đơn + bàn + nhân viên + khách + voucher + tên món rồi khớp không dấu
         if (query) {
           const haystack = normalizeVi(
             `${s.code} ${s.table?.name || 'Mang di'} ${s.createdBy.name} ${s.customer?.name || ''} ${s.customer?.phone || ''} ${s.voucherCode || ''} ${s.lines.map((l) => l.productName).join(' ')}`,
@@ -222,6 +236,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         return true;
       })
       .sort((a, b) => {
+        // Sắp xếp theo giá trị đơn, tên nhân viên (ưu tiên tên riêng givenName) hoặc mốc thời gian eventTime
         if (sort === 'amount_desc') return Number(b.total) - Number(a.total);
         if (sort === 'amount_asc') return Number(a.total) - Number(b.total);
         if (sort === 'employee_name_asc') {
@@ -254,6 +269,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     sort,
   ]);
 
+  // Gọi hook usePagination() từ list-pagination.tsx để phân trang client-side cho tab OPEN; tự reset về trang 1 khi bộ lọc đổi
   const pager = usePagination(
     shown,
     JSON.stringify([
@@ -343,6 +359,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       clear: () => setAmount(''),
     });
   }
+  // Chuyển giữa 3 tab trạng thái (Đang mở / Đã thanh toán / Đã hủy), xóa lọc trạng thái con và đặt lại kiểu sắp xếp mặc định
   function switchTab(value: 'OPEN' | 'COMPLETED' | 'CANCELLED') {
     setTab(value);
     setStatus('');
@@ -350,7 +367,9 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     setSort(value === 'OPEN' ? 'oldest' : 'newest');
   }
 
+  // Áp nhanh khoảng ngày (Hôm nay, 7 ngày, Tháng này, Tất cả ngày) bằng datePreset() từ sales-dates.ts
   function applyQuickDate(preset: string) {
+    // Nhánh "Tất cả ngày": xóa cả ngày bắt đầu lẫn kết thúc
     if (preset === 'all') {
       setVisibleStart('');
       setVisibleEnd('');
@@ -361,6 +380,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     setVisibleEnd(range.end);
   }
 
+  // Xóa toàn bộ tiêu chí tìm kiếm và bộ lọc nâng cao về mặc định (dùng todayVN() từ sales-dates.ts cho tab lịch sử)
   function resetAllFilters() {
     setSearch('');
     setKind('');
@@ -378,6 +398,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     }
   }
 
+  // Di chuyển dòng đang chọn (selectedId) lên/xuống trong mảng shown bằng phím mũi tên; tự chuyển trang pager nếu đang ở tab OPEN
   function selectRelative(offset: number) {
     const index = shown.findIndex(row => row.id === selectedId);
     const next = Math.max(0, Math.min(shown.length - 1, index === -1 ? (tab === 'OPEN' ? pager.start : 0) : index + offset));
@@ -387,6 +408,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     }
   }
 
+  // Xuất danh sách hóa đơn đang hiển thị (shown) kèm dòng Tổng cộng ra file Excel (.xlsx) bằng exportRowsToXlsx() từ excel-utils.ts và dateVN() từ sales-dates.ts
   function exportSales() {
     exportRowsToXlsx('hoa-don-ban-hang', 'Hóa đơn', [
       'Mã đơn', 'Ngày lập', 'Nhân viên', 'Khách thành viên', 'SĐT', 'Tỉnh/TP',

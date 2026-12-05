@@ -1,3 +1,8 @@
+/**
+ * FILE: warehouse-values.ts
+ * VAI TRÒ: Cung cấp các hàm tiện ích thuần túy xử lý chuỗi tiếng Việt, ngày giờ múi giờ VN, mã lô và phép toán số thập phân chính xác (BigInt).
+ * LUỒNG NGHIỆP VỤ: Dùng chung cho nghiệp vụ nhập phiếu kho (`receipt-model.ts`), nhập/xuất Excel (`warehouse-excel*.ts`) và bộ chọn hàng (`warehouse-picker.tsx`).
+ */
 export interface ExcelCatalogItem {
   id: string;
   code?: string;
@@ -43,6 +48,7 @@ export function suggestLotCode(used: Iterable<string>, itemCode: string): string
   return prefix + String(sequence).padStart(2, '0');
 }
 
+/** Chuyển chuỗi số thập phân thành số nguyên BigInt theo bậc scale (tránh sai số dấu phẩy động IEEE 754). */
 function scaledNumber(value: string, scale: number): bigint {
   if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('Kiểm tra lại số lượng hoặc đơn giá của dòng hàng.');
   const [whole, fractional = ''] = value.split('.');
@@ -50,6 +56,7 @@ function scaledNumber(value: string, scale: number): bigint {
   return BigInt(`${whole}${fractional.padEnd(scale, '0')}`);
 }
 
+/** Định dạng lại số BigInt bậc 1000 (3 số lẻ) về chuỗi thập phân gọn, bỏ số 0 thừa ở cuối. */
 function formatScaledQuantity(value: bigint): string {
   const sum = value.toString().padStart(4, '0');
   if (sum.length > 18) throw new Error('Số lượng cộng dồn vượt giới hạn cho phép.');
@@ -57,14 +64,17 @@ function formatScaledQuantity(value: bigint): string {
   return fractional ? `${sum.slice(0, -3)}.${fractional}` : sum.slice(0, -3);
 }
 
+/** Cộng chính xác hai chuỗi số lượng (tối đa 3 chữ số thập phân) khi gộp dòng trùng trong phiếu nhập. */
 export function addQuantities(first: string, second: string): string {
   return formatScaledQuantity(scaledNumber(first, 3) + scaledNumber(second, 3));
 }
 
+/** So sánh chính xác hai đơn giá (tối đa 2 chữ số thập phân) để quyết định có được gộp dòng hay không. */
 export function samePrice(first: string, second: string): boolean {
   return scaledNumber(first, 2) === scaledNumber(second, 2);
 }
 
+/** Tăng/giảm số lượng hiện tại theo bước delta (dùng cho nút +/- trong phiếu nhập), tối thiểu 0.001. */
 export function stepQuantityValue(current: string, delta: number): string {
   try {
     const value = scaledNumber(current || '0', 3) + BigInt(delta * 1000);

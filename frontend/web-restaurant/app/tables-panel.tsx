@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: tables-panel.tsx
+ * VAI TRÒ: Màn hình chính khu vực Phục vụ — quản lý sơ đồ bàn theo khu vực, đơn mang đi và chế độ chỉnh sửa bố cục mặt bằng.
+ * LUỒNG NGHIỆP VỤ: Gọi API `areas`, `tables`; nhúng `FloorCanvas` (Konva 2D) và `AreaEditor`; mở `SaleEditor` khi nhân viên bấm vào bàn/đơn mang đi.
+ */
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, can, money, statuses, type DiningTable, type Sale, type User } from './sales-api';
@@ -22,6 +27,7 @@ const TAKEAWAY_TAB = '__TAKEAWAY__';
 const LANDMARKS_KEY = 'restaurant.floor.landmarks.v1';
 const SHAPES_KEY = 'restaurant.floor.shapes.v1';
 
+// Định dạng thời gian khách đã ngồi tại bàn / mở đơn mang đi (ví dụ: "1 giờ 15 phút")
 function formatElapsed(createdAt: string, now: number) {
   const diffMs = Math.max(0, now - new Date(createdAt).getTime());
   const hours = Math.floor(diffMs / 3600000);
@@ -29,11 +35,13 @@ function formatElapsed(createdAt: string, now: number) {
   return hours > 0 ? `${hours} giờ ${mins} phút` : `${mins} phút`;
 }
 
+// Rút gọn mã đơn hàng dài để hiển thị gọn trên thẻ đơn mang đi
 export function shortOrderCode(code: string) {
   if (code.length <= 14) return code;
   return `${code.slice(0, 7)}…${code.slice(-4)}`;
 }
 
+// Đọc an toàn cấu hình JSON (điểm mốc/kiểu bàn) từ localStorage
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try {
@@ -44,6 +52,9 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+/**
+ * Component khu vực Phục vụ & tùy chỉnh sơ đồ mặt bằng nhà hàng.
+ */
 export default function TablesPanel({
   tables,
   sales,
@@ -63,13 +74,16 @@ export default function TablesPanel({
   create: (id: string) => void;
   editMode?: boolean;
 }) {
+  // areaEditing = mở hộp thoại AreaEditor (null = tạo khu vực mới, Area = sửa); now = mốc giờ hiện tại tính thời gian ngồi
   const [areaEditing, setAreaEditing] = useState<Area | null | undefined>();
   const [now, setNow] = useState(Date.now());
+  // Cập nhật đồng hồ 30 giây/lần để tính lại thời gian khách đã ngồi (formatElapsed)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
 
+  // search = từ khóa lọc bàn/đơn mang đi; areas = cấu hình lưới khu vực từ DB; custom = chế độ kéo thả sửa sơ đồ
   const [search, setSearch] = useState('');
   const [areas, setAreas] = useState<Area[]>([]);
   const [area, setArea] = useState('');
@@ -80,6 +94,7 @@ export default function TablesPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  // Khôi phục vị trí điểm mốc không gian và kiểu bàn đã tùy chỉnh từ localStorage qua readJson()
   const [landmarksByArea, setLandmarksByArea] = useState<Record<string, FloorLandmark[]>>(() =>
     readJson<Record<string, FloorLandmark[]>>(LANDMARKS_KEY, {}),
   );
@@ -87,6 +102,7 @@ export default function TablesPanel({
     readJson<Record<string, TableShape>>(SHAPES_KEY, {}),
   );
 
+  // Tải danh sách khu vực (tên, màu, số cột/hàng lưới) từ Backend qua api('areas') (sales-api.ts) khi mở màn hình
   useEffect(() => {
     let alive = true;
     api<Area[]>('areas')
@@ -101,6 +117,7 @@ export default function TablesPanel({
     };
   }, []);
 
+  // Gom tên tất cả khu vực từ API areas và từ danh sách bàn; tính danh sách bàn thuộc khu vực hiện tại (own)
   const names = useMemo(
     () => [...new Set([...areas.map((a) => a.name), ...tables.map((t) => t.area)])],
     [areas, tables],
@@ -118,11 +135,13 @@ export default function TablesPanel({
     color: '#42688b',
   };
 
+  // Lấy điểm mốc đã lưu cho khu vực hiện tại, nếu chưa có thì sinh mặc định bằng defaultLandmarksForArea() từ floor-canvas.tsx
   const currentLandmarks = useMemo(() => {
     if (landmarksByArea[currentArea]) return landmarksByArea[currentArea];
     return defaultLandmarksForArea(currentArea, floor.columns, floor.rows);
   }, [landmarksByArea, currentArea, floor.columns, floor.rows]);
 
+  // Lưu danh sách điểm mốc không gian (lối vào, quầy thu ngân, bếp...) của khu vực hiện tại vào localStorage
   function updateAreaLandmarks(next: FloorLandmark[]) {
     setLandmarksByArea((prev) => {
       const updated = { ...prev, [currentArea]: next };
@@ -135,6 +154,7 @@ export default function TablesPanel({
     });
   }
 
+  // Lưu kiểu hình dáng bàn (4 ghế, 6 ghế, tròn) vào localStorage
   function updateTableShape(tableId: string, shape: TableShape) {
     setTableShapes((prev) => {
       const updated = { ...prev, [tableId]: shape };
@@ -158,9 +178,11 @@ export default function TablesPanel({
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [openSales],
   );
+  // Lọc danh sách đơn mang đi đang mở (takeawaySales) theo từ khóa không dấu dùng normalizeVi() từ lookup-picker-modal.tsx
   const filteredTakeaway = useMemo(() => {
     const q = normalizeVi(search.trim());
     if (!q) return takeawaySales;
+    // [REUSE-LIST-SEARCH]: Lọc mảng đơn mang đi trên RAM theo mã đơn, khách hàng, nhân viên hoặc tên món
     return takeawaySales.filter((s) => {
       const haystack = normalizeVi(
         `${s.code} ${s.customer?.name || ''} ${s.customer?.phone || ''} ${s.createdBy.name} ${s.lines.map((l) => l.productName).join(' ')}`,
@@ -185,12 +207,15 @@ export default function TablesPanel({
     [openSales],
   );
 
+  // Xóa khu vực hiện tại qua api('areas/:name', 'DELETE') từ sales-api.ts (chỉ thành công nếu khu vực không còn bàn nào)
   async function removeArea() {
     if (!window.confirm('Xóa khu vực ' + currentArea + '? Khu vực phải không còn bàn.')) return;
     setBusy(true);
     setError('');
     try {
+      // Bước 1: Gọi api() từ sales-api.ts xóa khu vực hiện tại
       await api('areas/' + encodeURIComponent(currentArea), 'DELETE');
+      // [REALTIME-SYNC]: Tải lại danh sách khu vực và gọi callback saved() của sales-app.tsx để đồng bộ dữ liệu bàn mới nhất từ DB
       setAreas(await api<Area[]>('areas'));
       await saved();
     } catch (e) {
@@ -200,6 +225,7 @@ export default function TablesPanel({
     }
   }
 
+  // Lưu tọa độ (x, y) mới của bàn qua api('tables/:id', 'PUT') từ sales-api.ts sau khi kéo thả trên FloorCanvas
   async function moveTable(tableId: string, x: number, y: number) {
     const t = tables.find((item) => item.id === tableId);
     if (!t) return;
@@ -207,6 +233,7 @@ export default function TablesPanel({
     setError('');
     try {
       await api('tables/' + t.id, 'PUT', { ...t, x, y });
+      // [REALTIME-SYNC]: Gọi callback saved() đồng bộ lại vị trí bàn từ DB sau khi cập nhật
       await saved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không di chuyển được bàn');
@@ -215,6 +242,7 @@ export default function TablesPanel({
     }
   }
 
+  // Thêm một điểm mốc không gian mới (preset từ LANDMARK_PRESETS trong floor-canvas.tsx) vào giữa sơ đồ khu vực hiện tại
   function addLandmark(kind: LandmarkKind) {
     const preset = LANDMARK_PRESETS[kind];
     const item: FloorLandmark = {
@@ -231,10 +259,12 @@ export default function TablesPanel({
     setSelectedLandmarkId(item.id);
   }
 
+  // Cập nhật tọa độ điểm mốc khi kéo thả trên canvas
   function moveLandmark(id: string, x: number, y: number) {
     updateAreaLandmarks(currentLandmarks.map((lm) => (lm.id === id ? { ...lm, x, y } : lm)));
   }
 
+  // Xóa điểm mốc đang được chọn
   function removeSelectedLandmark() {
     if (!selectedLandmarkId) return;
     updateAreaLandmarks(currentLandmarks.filter((lm) => lm.id !== selectedLandmarkId));
@@ -553,6 +583,9 @@ export default function TablesPanel({
   );
 }
 
+/**
+ * Hộp thoại thêm mới, chỉnh sửa tên/khu vực/trạng thái hoặc xóa một bàn ăn.
+ */
 function TableEditor({
   table,
   areas,
@@ -572,6 +605,7 @@ function TableEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  // Gửi yêu cầu tạo mới hoặc cập nhật thông tin bàn lên Backend
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -582,6 +616,7 @@ function TableEditor({
         area,
         status,
       });
+      // [REALTIME-SYNC]: Tải lại danh sách bàn mới nhất từ DB sau khi lưu
       await saved();
       close();
     } catch (e) {

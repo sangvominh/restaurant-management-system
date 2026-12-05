@@ -1,3 +1,8 @@
+/**
+ * FILE: customers-admin.service.ts
+ * VAI TRÒ: Xử lý nghiệp vụ quản lý khách hàng thành viên từ cổng Quản trị (xem kèm tổng chi tiêu, thêm, sửa, xóa và nhập hàng loạt từ Excel).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi CustomersAdminController; thao tác trên bảng customer và tổng hợp chi tiêu từ sale/payment.
+ */
 import {
   BadRequestException,
   ConflictException,
@@ -11,11 +16,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { AdminUser } from './admin-auth.service.js';
 import { customerPermission } from './admin-workspace-access.js';
 
+// ALLOWED_CUSTOMER_PERMISSIONS: danh sách mã quyền được phép quản lý khách hàng thành viên (* hoặc customer:manage)
 const ALLOWED_CUSTOMER_PERMISSIONS = [
   '*',
   customerPermission,
 ];
 
+// Kiểm tra dữ liệu đầu vào là object phẳng hợp lệ
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new BadRequestException('Dữ liệu khách hàng không hợp lệ');
@@ -23,6 +30,7 @@ function asObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+// Kiểm tra định dạng UUID hợp lệ cho mã khách hàng
 function validateUuid(value: unknown, label = 'ID'): string {
   if (
     typeof value !== 'string' ||
@@ -35,6 +43,7 @@ function validateUuid(value: unknown, label = 'ID'): string {
   return value.trim();
 }
 
+// Chuẩn hóa tên Tỉnh/Thành phố phổ biến (TP.HCM, Hà Nội) để thống kê báo cáo không bị tách nhóm
 function normalizeCity(value: unknown): string {
   if (typeof value !== 'string') {
     return '';
@@ -64,6 +73,7 @@ function normalizeCity(value: unknown): string {
   return trimmed;
 }
 
+// Băm mật khẩu khách hàng bằng thuật toán scrypt kèm salt ngẫu nhiên 16 byte
 function hashCustomerPassword(password: string): string {
   if (!password) return '';
   const salt = randomBytes(16).toString('hex');
@@ -71,6 +81,7 @@ function hashCustomerPassword(password: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
+// customerAdminSelect: cấu hình cột chọn khi truy vấn bảng Customer kèm số đơn (_count) và tiền các hóa đơn đã PAID
 const customerAdminSelect = {
   id: true,
   phone: true,
@@ -162,6 +173,7 @@ export class CustomersAdminService {
 
   /** Thêm mới khách hàng thành viên */
   async create(input: unknown, user: AdminUser) {
+    // Bước 1: Kiểm tra quyền và chuẩn hóa SĐT (gọi normalizePhone từ customer-auth.service.ts), tên, tỉnh/TP (normalizeCity)
     this.assertPermission(user);
     const b = asObject(input);
 
@@ -184,11 +196,14 @@ export class CustomersAdminService {
       throw new BadRequestException('Mật khẩu cần từ 6 đến 128 ký tự');
     }
 
+    // Bước 2: Kiểm tra trùng số điện thoại trong DB trước khi tạo mới
+    // [QUERY-DB]: Tìm khách hàng theo khóa duy nhất phone
     const existing = await this.db.customer.findUnique({ where: { phone } });
     if (existing) {
       throw new ConflictException(`Số điện thoại ${phone} đã được đăng ký`);
     }
 
+    // Bước 3: Băm mật khẩu (nếu có, gọi hashCustomerPassword) và lưu bản ghi khách hàng mới
     // [QUERY-DB]: Tạo mới hồ sơ khách hàng thành viên trong CSDL
     const created = await this.db.customer.create({
       data: {
@@ -305,6 +320,7 @@ export class CustomersAdminService {
       throw new BadRequestException('Mỗi lần nhập tối đa 1.000 dòng khách hàng');
     }
 
+    // Bước 1: Duyệt toàn bộ dòng từ file Excel để chuẩn hóa SĐT (normalizePhone), Tỉnh/TP (normalizeCity), trạng thái và mật khẩu
     const parsedRows = b.customers.map((raw, idx) => {
       const item = asObject(raw);
       const phone = normalizePhone(item.phone);
@@ -342,6 +358,7 @@ export class CustomersAdminService {
     let createdCount = 0;
     let updatedCount = 0;
 
+    // Bước 2: Mở transaction duyệt từng dòng duy nhất — có SĐT rồi thì cập nhật (update), chưa có thì tạo mới (create)
     // [QUERY-DB]: Upsert hàng loạt khách hàng từ file Excel theo khóa duy nhất phone
     await this.db.$transaction(async (tx) => {
       for (const row of uniqueRows) {
@@ -350,6 +367,7 @@ export class CustomersAdminService {
           select: { id: true },
         });
 
+        // Nếu SĐT đã tồn tại trong DB -> cập nhật họ tên, tỉnh/TP, địa chỉ và trạng thái
         if (existing) {
           await tx.customer.update({
             where: { phone: row.phone },
@@ -361,6 +379,7 @@ export class CustomersAdminService {
             },
           });
           updatedCount++;
+        // Ngược lại -> tạo mới hồ sơ khách hàng kèm mật khẩu đã băm scrypt (hashCustomerPassword)
         } else {
           await tx.customer.create({
             data: {

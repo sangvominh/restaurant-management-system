@@ -1,3 +1,8 @@
+/**
+ * FILE: sales-report.service.ts
+ * VAI TRÒ: Tính toán Báo cáo Giám đốc 4 tab theo thời gian thực: (1) Tổng Thu - Tổng Chi - Lợi Nhuận, (2) Ma trận Sản phẩm, (3) Ma trận Nhân viên, (4) Ma trận Khách hàng & Tỉnh/TP.
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi SalesController (GET /api/restaurant/reports/sales); dùng ReportSnapshotService để gộp request trùng và truy vấn trực tiếp từ Payment, MaterialReceipt, ProductReceipt, PayrollSheet.
+ */
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -107,6 +112,7 @@ export interface CustomerMatrixRow {
   total: string;
 }
 
+// Các hằng số thời gian & toán học dùng toàn file: VN_OFFSET_MS (+7 giờ VN), DAY_MS (1 ngày = 86.400.000 ms), ZERO (Decimal 0)
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ZERO = new Prisma.Decimal(0);
@@ -1148,10 +1154,12 @@ export class SalesReportService {
       throw new BadRequestException('Phương thức thanh toán không hợp lệ');
     }
 
+    // Bước 1: Xây dựng danh sách cột thời gian cho Tab 1 (buildOverviewBuckets) và cho 3 bảng Ma trận (buildMatrixBuckets)
     const overviewPlan = this.buildOverviewBuckets(query);
     const matrixPlan = this.buildMatrixBuckets(query);
     const forceRefresh = query.refresh === '1' || query.refresh === 'true';
 
+    // Bước 2: Tạo khóa định danh bộ lọc (filterKey) và ủy quyền cho ReportSnapshotService.getOrCompute (chống trùng request song song)
     const filterKey = JSON.stringify({
       method,
       oMode: overviewPlan.mode,
@@ -1170,6 +1178,7 @@ export class SalesReportService {
       forceRefresh,
       createdBy: createdBy ?? null,
       compute: async () => {
+        // Chạy song song 2 khối tính toán chính: Tab 1 (Thu-Chi-Lãi) và Tab 2-3-4 (Ma trận Sản phẩm/Nhân viên/Khách hàng)
         const [overview, matrices] = await Promise.all([
           this.computeOverviewSection(overviewPlan, method),
           this.computeMatrixSections(matrixPlan, method),

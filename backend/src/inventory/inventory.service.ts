@@ -1,3 +1,8 @@
+/**
+ * FILE: inventory.service.ts
+ * VAI TRÒ: Xử lý nghiệp vụ phiếu nhập nguyên vật liệu (tạo/sửa nháp, gộp dòng trùng lô, ghi sổ nhập kho), theo dõi tồn kho NVL theo lô, đặt tồn tối thiểu và hủy lô hết hạn.
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi InventoryController; ghi sổ cái materialMovement (BEN_NGOAI -> TRONG_KHO, TRONG_KHO -> DA_HUY) trong transaction có khóa advisory lock.
+ */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -5,6 +10,7 @@ import type { AdminUser } from '../admin/admin-auth.service.js';
 import { randomBytes } from 'node:crypto';
 import { vietnamDay } from './expiry.js';
 
+// include: cấu hình Prisma join sẵn nhà cung cấp, người lập phiếu và các dòng lô nguyên vật liệu (kèm đơn vị tính)
 const include = {
   supplier: true,
   createdBy: { select: { id: true, name: true, accountId: true } },
@@ -91,6 +97,7 @@ export class InventoryService {
     return { suppliers, materials };
   }
 
+// Hàm kiểm tra quyền sửa/xóa phiếu nhập: chỉ cho phép khi phiếu còn ở DRAFT và đúng người lập (hoặc có quyền receipt:post / *)
   private editable(receipt: { status: string; createdBy: { accountId: string | null } }, user: AdminUser) {
     if (receipt.status !== 'DRAFT') {
       throw new ConflictException('Phiếu đã ghi sổ, không được sửa/xóa hoặc ghi sổ lại');
@@ -185,13 +192,14 @@ export class InventoryService {
       const supplier = await tx.supplier.findUniqueOrThrow({ where: { id: supplierId } });
       if (supplier.status !== 'ACTIVE') throw new BadRequestException('NCC đã ngừng hoạt động');
 
+      // Bước 3: Duyệt từng dòng đã gộp để kiểm tra NVL đang ACTIVE và tạo mới hoặc tái sử dụng lô MaterialLot chưa có phát sinh
       const details: { lotId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }[] = [];
       for (const line of lines) {
         const material = await tx.material.findUniqueOrThrow({ where: { id: line.materialId } });
         if (material.status !== 'ACTIVE') throw new BadRequestException(`NVL ${material.code} đã ngừng sử dụng`);
 
         const old = current?.lines.find(l => l.id === line.id)?.lot;
-        // Không sửa lô cũ dùng chung ở dữ liệu trước đây hoặc đã có phát sinh.
+        // Không sửa lô cũ dùng chung ở dữ liệu trước đây hoặc đã có phát sinh (chỉ tái sử dụng khi mọi _count đều = 0 trừ 1 dòng phiếu này).
         const reusable =
           old &&
           old.materialId === line.materialId &&
@@ -201,6 +209,7 @@ export class InventoryService {
           old._count.wasteLines === 0;
 
         let lot;
+        // Nhánh 1: Tái sử dụng lô nháp cũ (cập nhật mã lô mới nếu đổi và HSD)
         if (reusable) {
           let nextCode = old.code;
           if (line.lotCode && line.lotCode !== old.code) {
@@ -214,6 +223,7 @@ export class InventoryService {
             where: { id: old.id },
             data: { code: nextCode, expiryDate: line.expiryDate },
           });
+        // Nhánh 2: Tạo lô MaterialLot mới (kiểm tra trùng mã nếu nhập tay, hoặc tự sinh mã LO-<MÃ NVL>-<YYYYMMDD>-<STT>)
         } else {
           let lotCode = line.lotCode;
           if (lotCode) {
@@ -236,6 +246,7 @@ export class InventoryService {
         details.push({ lotId: lot.id, quantity: line.quantity, unitPrice: line.unitPrice });
       }
 
+      // Bước 4: Nếu đang sửa phiếu cũ -> thay thế các dòng chi tiết và dọn các lô mồ côi chưa phát sinh
       const data = { supplierId, note: b.note ? text(b.note, 'Ghi chú', 1000) : null };
       if (receiptId) {
         // [QUERY-DB]: Cập nhật lại chi tiết các dòng phiếu nhập nháp và dọn lô mồ côi chưa phát sinh
@@ -257,6 +268,7 @@ export class InventoryService {
         return updated;
       }
 
+      // Bước 5: Sinh mã phiếu nhập PN-YYYYMMDD-... duy nhất (gọi generatedCode phía trên) rồi tạo phiếu DRAFT
       let code: string;
       do {
         code = generatedCode('PN');
@@ -310,8 +322,10 @@ export class InventoryService {
     });
   }
 
+  // Xóa phiếu nhập NVL ở trạng thái nháp (DRAFT) và dọn các lô mồ côi chưa phát sinh giao dịch
   async remove(receiptId: string, user: AdminUser) {
     return this.db.$transaction(async tx => {
+      // [QUERY-DB]: Khóa giao dịch kho và xóa phiếu nhập nháp kèm các dòng chi tiết
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112027)::text`;
       const receipt = await tx.materialReceipt.findUniqueOrThrow({
         where: { id: id(receiptId) },
@@ -341,8 +355,10 @@ export class InventoryService {
       LEFT JOIN "MaterialMovement" mm ON mm."lotId"=l.id GROUP BY m.id,u.name,u.symbol ORDER BY m.code`;
   }
 
+  // Cập nhật mức tồn kho tối thiểu (minStock) để hệ thống cảnh báo thiếu hàng
   async setMinimum(materialId: string, input: unknown) {
     const b = object(input);
+    // [QUERY-DB]: Cập nhật cột minStock trên bảng material
     return this.db.material.update({
       where: { id: id(materialId) },
       data: { minStock: number(b.minStock, 'Tồn tối thiểu', 3, true) },
@@ -350,11 +366,13 @@ export class InventoryService {
     });
   }
 
+  // Hủy trực tiếp một phần hoặc toàn bộ lô NVL trong kho (ghi phiếu Waste APPROVED + sổ TRONG_KHO -> DA_HUY)
   async discardLot(lotId: string, input: unknown, user: AdminUser) {
     const b = object(input);
     const reason = text(b.reason, 'Lý do hủy', 1000);
     const quantity = number(b.quantity, 'Số lượng hủy', 3);
     return this.db.$transaction(async tx => {
+      // [QUERY-DB]: Khóa giao dịch, kiểm tra tồn lô và ghi phiếu hủy kèm biến động giảm tồn TRONG_KHO
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112027)::text`;
       const employee = await tx.employee.findUnique({ where: { accountId: user.id } });
       if (!employee || employee.status !== 'ACTIVE') {
@@ -384,7 +402,9 @@ export class InventoryService {
     });
   }
 
+  // Lấy danh sách tồn từng lô của một nguyên vật liệu (sắp xếp theo hạn sử dụng tăng dần - FEFO)
   async lots(materialId: string) {
+    // [QUERY-DB]: Truy vấn tồn theo từng lô MaterialLot từ sổ MaterialMovement
     await this.db.material.findUniqueOrThrow({ where: { id: id(materialId) } });
     return this.db.$queryRaw`SELECT l.id,l.code,l."expiryDate",
       COALESCE(SUM(CASE WHEN mm."toSource"='TRONG_KHO' THEN mm.quantity ELSE 0 END - CASE WHEN mm."fromSource"='TRONG_KHO' THEN mm.quantity ELSE 0 END),0) AS quantity

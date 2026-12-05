@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: promotion-form.tsx
+ * VAI TRÒ: Ngăn chi tiết (Subform) tạo mới, chỉnh sửa, xóa một chương trình khuyến mãi và xem các hóa đơn gần đây đã áp dụng mã.
+ * LUỒNG NGHIỆP VỤ: Mở ở cột phải của `promotions-manager.tsx`; gọi API `POST/PUT/DELETE promotions` và mở `LookupPickerModal` khi chọn món áp dụng.
+ */
 
 import { useState, type FormEvent } from 'react';
 import LookupPickerModal from './lookup-picker-modal';
@@ -12,6 +17,9 @@ export type ManagedPromotion = Promotion & {
   sales: Pick<Sale, 'id' | 'code' | 'discountAmount' | 'createdAt' | 'customer' | 'status'>[];
 };
 
+/**
+ * Component form thêm mới hoặc chỉnh sửa chi tiết một chương trình khuyến mãi / mã voucher.
+ */
 export default function PromotionForm({ promotion, category, products, onClose, onSaved }: {
   promotion: ManagedPromotion | null;
   category: PromotionCategory;
@@ -19,6 +27,7 @@ export default function PromotionForm({ promotion, category, products, onClose, 
   onClose: () => void;
   onSaved: (id: string | null) => Promise<void>;
 }) {
+  // Khởi tạo giá trị form từ prop promotion (nếu sửa) hoặc mặc định 30 ngày kể từ hôm nay (dùng dayVN/todayVN/shiftDay từ sales-dates.ts)
   const [values, setValues] = useState({
     code: promotion?.code ?? '',
     name: promotion?.name ?? '',
@@ -33,18 +42,22 @@ export default function PromotionForm({ promotion, category, products, onClose, 
     status: promotion?.status ?? 'ACTIVE',
     description: promotion?.description ?? '',
   });
+  // picker = bật/tắt hộp thoại LookupPickerModal chọn món áp dụng; selectedProduct = đối tượng món đang chọn
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selectedProduct = products.find(product => product.id === values.productId) ?? promotion?.product;
   type Field = keyof typeof values;
+  // Cập nhật từng trường dữ liệu trong state values của form
   function update<Key extends Field>(field: Key, value: (typeof values)[Key]) {
     setValues(previous => ({ ...previous, [field]: value }));
   }
 
+  // Kiểm tra hợp lệ, chuẩn hóa mốc giờ bắt đầu/kết thúc (+07:00) và lưu khuyến mãi lên Backend
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    // Nếu là khuyến mãi theo sản phẩm (PRODUCT) thì bắt buộc phải chọn món áp dụng
     if (category === 'PRODUCT' && !values.productId) {
       setError('Chọn món áp dụng.');
       return;
@@ -52,13 +65,14 @@ export default function PromotionForm({ promotion, category, products, onClose, 
     setBusy(true);
     setError('');
     try {
-      // [REALTIME-SYNC]: Lưu khuyến mãi vào DB rồi tải lại danh sách.
+      // [REALTIME-SYNC]: Gọi api() từ sales-api.ts (PUT nếu sửa, POST nếu tạo mới); giữ nguyên giờ gốc nếu ngày không đổi (so bằng dayVN() từ sales-dates.ts)
       const saved = await api<{ id: string }>(promotion ? `promotions/${promotion.id}` : 'promotions', promotion ? 'PUT' : 'POST', {
         ...values,
         category,
         startAt: promotion && values.startAt === dayVN(promotion.startAt) ? promotion.startAt : `${values.startAt}T00:00:00+07:00`,
         endAt: promotion && values.endAt === dayVN(promotion.endAt) ? promotion.endAt : `${values.endAt}T23:59:59.999+07:00`,
       });
+      // Báo component cha promotions-manager.tsx tải lại danh sách và giữ nguyên mục vừa lưu
       await onSaved(saved.id);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Không lưu được khuyến mãi');
@@ -67,12 +81,15 @@ export default function PromotionForm({ promotion, category, products, onClose, 
     }
   }
 
+  // Xóa vĩnh viễn khuyến mãi (chỉ hiển thị khi chương trình chưa từng được áp vào hóa đơn nào)
   async function remove() {
     if (!promotion || busy || !window.confirm(`Xóa khuyến mãi ${promotion.code}?`)) return;
     setBusy(true);
     setError('');
     try {
+      // Gọi api('promotions/:id', 'DELETE') từ sales-api.ts rồi tải lại danh sách qua onSaved(null)
       await api(`promotions/${promotion.id}`, 'DELETE');
+      // [REALTIME-SYNC]: Tải lại danh sách khuyến mãi mới nhất sau khi xóa
       await onSaved(null);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Không xóa được khuyến mãi');

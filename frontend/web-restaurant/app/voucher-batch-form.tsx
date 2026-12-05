@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: voucher-batch-form.tsx
+ * VAI TRÒ: Hộp thoại phát hành hàng loạt mã voucher theo tiền tố (1–200 mã/đợt) kèm xem trước dãy mã phát sinh.
+ * LUỒNG NGHIỆP VỤ: Mở từ `promotions-manager.tsx` (tab Mã voucher); gọi API `POST promotions/batch-generate` rồi kích hoạt `onIssued` để làm mới danh sách.
+ */
 
 import { useRef, useState, type FormEvent } from 'react';
 import { Drawer } from './document-ui';
@@ -8,10 +13,14 @@ import './sales-pickers.css';
 
 type IssuedBatch = { created: number; prefix: string };
 
+/**
+ * Component biểu mẫu phát hành lô mã voucher hàng loạt.
+ */
 export default function VoucherBatchForm({ onClose, onIssued }: {
   onClose: () => void;
   onIssued: (batch: IssuedBatch) => void;
 }) {
+  // Khởi tạo thông số mặc định cho đợt phát hành voucher: 100 mã, hiệu lực 30 ngày (dùng todayVN/shiftDay từ sales-dates.ts)
   const [values, setValues] = useState(() => {
     const today = todayVN();
     return {
@@ -26,6 +35,7 @@ export default function VoucherBatchForm({ onClose, onIssued }: {
       endAt: shiftDay(today, 30),
     };
   });
+  // requestPending = ref chống bấm đúp gửi trùng 2 đợt mã; validCount/validPrefix = cờ kiểm tra số lượng (1-200) và định dạng tiền tố
   const requestPending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,11 +43,13 @@ export default function VoucherBatchForm({ onClose, onIssued }: {
   const validCount = Number.isInteger(count) && count >= 1 && count <= 200;
   const validPrefix = /^[A-Z0-9_-]{1,20}$/.test(values.prefix);
   const percentage = values.discountType === 'PERCENT';
+  // Cập nhật trường form và xóa thông báo lỗi cũ
   const update = (key: keyof typeof values, value: string) => {
     setValues(previous => ({ ...previous, [key]: value }));
     setError('');
   };
 
+  // Kiểm tra hợp lệ tiền tố & số lượng, sau đó gửi yêu cầu sinh lô mã voucher lên Backend
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (requestPending.current || !validCount || !validPrefix || !values.name.trim()) return;
@@ -46,6 +58,7 @@ export default function VoucherBatchForm({ onClose, onIssued }: {
     setError('');
     let batch: IssuedBatch;
     try {
+      // Bước 1: Gọi api('promotions/batch-generate', 'POST') từ sales-api.ts kèm mốc giờ đầu/cuối ngày theo múi giờ Việt Nam (+07:00)
       batch = await api<IssuedBatch>('promotions/batch-generate', 'POST', {
         ...values,
         name: values.name.trim(),
@@ -61,6 +74,7 @@ export default function VoucherBatchForm({ onClose, onIssued }: {
       setBusy(false);
       return;
     }
+    // Bước 2: [REALTIME-SYNC] Gọi callback onIssued() của promotions-manager.tsx để tải lại danh sách và lọc ngay theo tiền tố vừa tạo
     onIssued(batch);
   }
 

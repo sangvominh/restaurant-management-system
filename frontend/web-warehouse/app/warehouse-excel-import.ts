@@ -1,3 +1,8 @@
+/**
+ * FILE: warehouse-excel-import.ts
+ * VAI TRÒ: Đọc và kiểm tra tính hợp lệ của file Excel (.xlsx) phiếu nhập kho: đối khớp danh mục trên RAM, chuẩn hóa ngày/số, tự sinh mã lô và cộng dồn dòng trùng.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ `receipt-editor.tsx` khi người dùng tải lên file Excel nhập hàng; sử dụng tiện ích từ `warehouse-values.ts`.
+ */
 import * as XLSX from 'xlsx';
 import { addQuantities, normalizeVi, samePrice, suggestLotCode, vietnamTodayIso, type ExcelCatalogItem } from './warehouse-values';
 
@@ -14,11 +19,14 @@ export interface ParsedExcelLine {
   expiryDate: string;
 }
 
+/** Chuyển giá trị ô ngày trong Excel (Date, serial number, YYYY-MM-DD hoặc DD/MM/YYYY) sang chuỗi ISO `YYYY-MM-DD`. */
 function toIsoDate(raw: unknown): string {
   if (!raw) return '';
+  // Nhánh 1: Ô Excel đã được SheetJS parse thành đối tượng Date
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return raw.toISOString().slice(0, 10);
   }
+  // Nhánh 2: Ô Excel lưu dạng số serial ngày (ví dụ 45321) -> dùng XLSX.SSF.parse_date_code tách năm/tháng/ngày
   if (typeof raw === 'number') {
     const parsed = XLSX.SSF.parse_date_code(raw);
     if (parsed && parsed.y && parsed.m && parsed.d) {
@@ -26,9 +34,11 @@ function toIsoDate(raw: unknown): string {
     }
   }
   const str = String(raw).trim();
+  // Nhánh 3: Chuỗi sẵn dạng ISO YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
     return str.slice(0, 10);
   }
+  // Nhánh 4: Chuỗi dạng ngày Việt Nam DD/MM/YYYY hoặc DD-MM-YYYY -> đảo lại thành YYYY-MM-DD
   const dmy = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
     return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
@@ -36,14 +46,18 @@ function toIsoDate(raw: unknown): string {
   return '';
 }
 
+/** Kiểm tra chuỗi ngày ISO vừa parse có phải ngày lịch hợp lệ thực sự hay không (loại bỏ ngày như 31/02). */
 function acceptedDate(raw: unknown): string {
+  // Gọi toIsoDate (cùng file), sau đó dựng lại Date UTC và so ngược với chuỗi ban đầu để chặn ngày không tồn tại
   const iso = toIsoDate(raw);
   if (!iso) return '';
   const date = new Date(`${iso}T00:00:00.000Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : '';
 }
 
+/** Tìm giá trị ô theo danh sách tên cột tiếng Việt/tiếng Anh đồng nghĩa (so khớp bỏ dấu không phân biệt hoa thường). */
 function pickCell(row: Record<string, unknown>, aliases: string[]): unknown {
+  // Gọi normalizeVi (từ warehouse-values.ts) để bỏ dấu tiếng Việt cho cả danh sách tên cột gợi ý lẫn tên cột thực tế trong file Excel
   const normalizedTargets = aliases.map(normalizeVi);
   for (const [key, val] of Object.entries(row)) {
     const normKey = normalizeVi(key);
@@ -54,21 +68,28 @@ function pickCell(row: Record<string, unknown>, aliases: string[]): unknown {
   return '';
 }
 
+/** Chuẩn hóa chuỗi số từ Excel (hỗ trợ cả dấu phẩy/chấm kiểu VN và US) về chuỗi số thập phân hợp lệ theo bậc scale. */
 function cleanNumberString(raw: unknown, scale: number): string {
   let value = String(raw ?? '').trim();
   if (!value) return '';
   if (typeof raw === 'number') {
+    // Nếu là số nguyên/thập phân gốc từ Excel: định dạng không dấu phẩy ngăn cách hàng nghìn và kiểm tra không bị làm tròn lệch
     value = raw.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: scale });
     if (Math.abs(raw - Number(value)) > 1e-9) return '';
   } else if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(value)) {
+    // Kiểu Việt Nam (VD: 1.250.000,50) -> bỏ dấu chấm hàng nghìn, đổi phẩy thành chấm thập phân
     value = value.replace(/\./g, '').replace(',', '.');
   } else if (/^\d{1,3}(?:,\d{3})+\.\d+$/.test(value)) {
+    // Kiểu Mỹ (VD: 1,250,000.50) -> bỏ dấu phẩy hàng nghìn
     value = value.replace(/,/g, '');
   } else if (new RegExp(`^\\d+,\\d{1,${scale}}$`).test(value)) {
+    // Số thập phân dùng dấu phẩy đơn giản (VD: 2,5) -> đổi thành 2.5
     value = value.replace(',', '.');
   } else if (/^\d{1,3}(?:,\d{3})+$/.test(value) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(value)) {
+    // Số nguyên có dấu ngăn cách hàng nghìn (VD: 100,000 hoặc 1.000.000) -> bỏ hết dấu ngăn cách
     value = value.replace(/[,.]/g, '');
   }
+  // Kiểm tra cuối cùng đảm bảo đúng giới hạn độ dài DECIMAL(18, scale) của DB
   return new RegExp(`^\\d{1,${18 - scale}}(?:\\.\\d{1,${scale}})?$`).test(value) ? value : '';
 }
 
@@ -80,6 +101,7 @@ export async function parseReceiptExcelFile(
   usedLotCodes?: Iterable<string>,
   draft: ReadonlyArray<Pick<ParsedExcelLine, 'itemId' | 'lotCode' | 'expiryDate' | 'autoLot'>> = [],
 ): Promise<{ lines: ParsedExcelLine[]; mergedInFile: number; skippedRows: string[] }> {
+  // Bước 1: Đọc workbook từ ArrayBuffer và chuyển sheet đầu tiên thành mảng dòng JSON
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const firstSheetName = workbook.SheetNames[0];
@@ -93,6 +115,7 @@ export async function parseReceiptExcelFile(
     throw new Error('File Excel đang trống, vui lòng điền ít nhất 1 dòng hàng.');
   }
 
+  // Gọi vietnamTodayIso (từ warehouse-values.ts) lấy mốc hôm nay; taken giữ toàn bộ mã lô đã dùng (phiếu khác + dòng nháp đang mở); suggestions nhớ mã lô tự sinh theo cặp (itemId, expiryDate)
   const today = vietnamTodayIso();
   const taken = new Set(usedLotCodes);
   const suggestions = new Map<string, string>();
@@ -116,6 +139,8 @@ export async function parseReceiptExcelFile(
 
     if (!rawCode && !rawName) return;
 
+    // Bước 2: Đối khớp mã/tên mặt hàng với danh mục hiện có trên RAM (bỏ qua nếu không khớp duy nhất)
+    // [REUSE-LIST-SEARCH]: Tra cứu khớp danh mục ngay trên mảng catalogItems trong RAM
     const normCode = normalizeVi(rawCode);
     const normName = normalizeVi(rawName);
     const candidates = normCode
@@ -159,6 +184,7 @@ export async function parseReceiptExcelFile(
       return;
     }
 
+    // Bước 3: Tự cấp mã lô nếu để trống (gọi suggestLotCode từ warehouse-values.ts) và cộng dồn số lượng các dòng trùng mặt hàng + lô/HSD trong file
     const group = JSON.stringify([matched.id, expiryDate]);
     const lotCode = rawLot || suggestions.get(group) || suggestLotCode(taken, matched.code || matched.id);
     if (!rawLot) suggestions.set(group, lotCode);
@@ -166,9 +192,11 @@ export async function parseReceiptExcelFile(
     const key = JSON.stringify([matched.id, lotCode ? 'lot' : 'expiry', lotCode.toUpperCase() || expiryDate]);
     const existing = mergedMap.get(key);
     if (existing) {
+      // Nếu trong cùng file Excel có 2 dòng trùng khóa nhưng khác đơn giá (kiểm tra bằng samePrice từ warehouse-values.ts) hoặc khác ngày thì báo lỗi ngay
       if (!samePrice(existing.unitPrice, priceStr) || existing.expiryDate !== expiryDate || existing.manufacturedAt !== manufacturedAt) {
         throw new Error(`Dòng ${idx + 2} có cùng mã hàng và mã lô với một dòng trước nhưng ngày hoặc đơn giá khác nhau.`);
       }
+      // Cộng dồn số lượng chính xác bằng addQuantities (từ warehouse-values.ts)
       existing.quantity = addQuantities(existing.quantity, qtyStr);
       mergedInFile += 1;
     } else {

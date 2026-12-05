@@ -1,3 +1,9 @@
+/**
+ * FILE: cart-item-card.tsx
+ * VAI TRÒ: Component hiển thị 1 dòng món ăn trong giỏ hàng trên mobile (ảnh, tên, tăng/giảm số lượng, sửa ghi chú inline, xóa món và cảnh báo tồn kho).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng giỏ hàng; được render bởi app/cart.tsx, nhận các callback thao tác từ CartContext.
+ */
+
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -23,6 +29,9 @@ export interface CartItemCardProps {
   onRemove: (productId: string) => void;
 }
 
+/**
+ * Component thẻ món ăn trong giỏ hàng: hiển thị thành tiền dòng, nút tăng/giảm số lượng, ô nhập ghi chú và cảnh báo nếu món hết/vượt tồn kho.
+ */
 export function CartItemCard({
   item,
   stockIssue,

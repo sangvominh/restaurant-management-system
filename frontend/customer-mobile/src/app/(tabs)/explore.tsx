@@ -1,3 +1,9 @@
+/**
+ * FILE: (tabs)/explore.tsx
+ * VAI TRÒ: Màn hình Tài khoản trên ứng dụng di động khách hàng (đăng nhập/hồ sơ thành viên, thông tin phiên bàn/giỏ hàng hiện tại và lối tắt theo dõi đơn hàng).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng tài khoản & thành viên; nhúng MemberAccount (components/member-account.tsx), đọc CartContext và điều hướng sang /cart, /orders.
+ */
+
 import { router } from "expo-router";
 import { MemberAccount } from '@/components/member-account';
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -27,6 +33,9 @@ interface AccountRowProps {
   isLast?: boolean;
 }
 
+/**
+ * Component 1 dòng tùy chọn trong thẻ nhóm cài đặt/tài khoản (icon + tiêu đề + mô tả + nút điều hướng).
+ */
 function AccountGroupRow({
   icon,
   title,
@@ -102,11 +111,17 @@ function AccountGroupRow({
   );
 }
 
+/**
+ * Component màn hình Tài khoản (AccountScreen): hiển thị biểu mẫu thành viên, trạng thái bàn/giỏ hàng đang dùng và các mục tiện ích.
+ */
 export default function AccountScreen() {
+  // Gọi useTheme (hooks/use-theme.ts) lấy bảng màu, useSafeAreaInsets lấy khoảng trống đáy màn hình
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
+  // Gọi useCart (context/cart-context.tsx) lấy bàn đang chọn, số dòng món và tổng tạm tính hiện tại của phiên
   const { selectedTable, lineCount, subtotal } = useCart();
 
+  // Dùng cleanDisplayLabel (utils/format.ts) chuẩn hóa tên bàn + khu vực và ghép câu mô tả phiên dùng bữa hiện tại
   const tableName = selectedTable ? cleanDisplayLabel(selectedTable.name) : "";
   const tableArea = selectedTable ? cleanDisplayLabel(selectedTable.area) : "";
   const sessionSubtitle = selectedTable

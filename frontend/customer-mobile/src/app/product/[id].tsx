@@ -1,3 +1,9 @@
+/**
+ * FILE: product/[id].tsx
+ * VAI TRÒ: Màn hình chi tiết món ăn trên mobile (hiển thị ảnh lớn, giá, tồn kho, gợi ý ghi chú nhanh, chọn nhanh định lượng và thêm/cập nhật món trong giỏ).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng xem chi tiết món & thêm vào giỏ; gọi getMenuProductById (services/menu-api.ts) và thao tác với CartContext.
+ */
+
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -47,6 +53,9 @@ const FOOD_NOTE_SUGGESTIONS = [
 
 const DRINK_NOTE_SUGGESTIONS = ['Ít đá', 'Đá để riêng', 'Không đá', 'Ướp thật lạnh'];
 
+/**
+ * Kiểm tra món ăn có thuộc nhóm đồ uống hay không để hiển thị danh sách gợi ý ghi chú phù hợp (ít đá, không đá...).
+ */
 function isDrinkItem(product: MenuProduct): boolean {
   const haystack = `${product.name} ${product.category.name} ${product.unit.symbol}`.toLocaleLowerCase(
     'vi',
@@ -56,6 +65,9 @@ function isDrinkItem(product: MenuProduct): boolean {
   );
 }
 
+/**
+ * Điều hướng quay lại màn hình thực đơn trước đó (hoặc thay thế về trang chủ nếu không có lịch sử back).
+ */
 function navigateBackToMenu() {
   if (router.canGoBack()) {
     router.back();
@@ -64,6 +76,9 @@ function navigateBackToMenu() {
   }
 }
 
+/**
+ * Component màn hình Chi tiết món ăn: tải thông tin món theo id, quản lý số lượng + ghi chú và xác nhận thêm/sửa/xóa món trong giỏ.
+ */
 export default function ProductDetailScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -93,6 +108,7 @@ export default function ProductDetailScreen() {
   const [userQuantity, setUserQuantity] = useState<number | null>(null);
   const [userNote, setUserNote] = useState<string | null>(null);
 
+  // Bước 1: Gọi API tải chi tiết món ăn mới nhất theo productId (fallback sang dữ liệu mẫu nếu bật chế độ preview)
   useEffect(() => {
     if (!productId) {
       return;
@@ -204,6 +220,9 @@ export default function ProductDetailScreen() {
     setUserQuantity(nextTarget <= minAllowed ? minAllowed : nextTarget);
   }, [effectiveQuantity, existingCartItem, isAvailable, maxAvailable, product, stepSize]);
 
+  /**
+   * Bật/tắt một chip gợi ý ghi chú (ví dụ: "Ít cay", "Để riêng sốt") vào chuỗi ghi chú của món.
+   */
   const handleToggleSuggestionChip = useCallback(
     (suggestion: string) => {
       const parts = effectiveNote
@@ -224,6 +243,9 @@ export default function ProductDetailScreen() {
     [effectiveNote],
   );
 
+  /**
+   * Xác nhận thao tác cuối: thêm món mới vào giỏ, cập nhật số lượng/ghi chú món đã có, hoặc xóa khỏi giỏ nếu số lượng về 0.
+   */
   const handleConfirmAction = useCallback(() => {
     if (!product) {
       return;

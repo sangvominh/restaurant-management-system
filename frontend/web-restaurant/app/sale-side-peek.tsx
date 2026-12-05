@@ -1,4 +1,10 @@
 'use client';
+/**
+ * FILE: sale-side-peek.tsx
+ * VAI TRÒ: Ngăn xem nhanh chi tiết hóa đơn (Subform Side Peek) hiển thị danh sách món, khách hàng, thanh toán, lịch sử chỉnh sửa và nút In bill 80mm.
+ * LUỒNG NGHIỆP VỤ: Mở ở cột phải của `sales-orders.tsx`; tự động gọi `GET sales/:id` (có cache RAM) khi danh sách phân trang chỉ trả dữ liệu tóm tắt;
+ *   gọi `printSaleReceipt` từ `bill-receipt.tsx` hoặc mở `SaleEditor` nếu đơn còn đang phục vụ.
+ */
 
 import { useEffect, useState } from 'react';
 import { Printer, X } from 'lucide-react';
@@ -12,6 +18,7 @@ import { printSaleReceipt } from './bill-receipt';
 import { api, can, fmt, money, statuses, type Sale, type User } from './sales-api';
 import { dateVN } from './sales-dates';
 
+// Bộ đệm RAM lưu chi tiết các hóa đơn lịch sử đã tải để bấm qua lại giữa các dòng không phải gọi lại API
 const detailCache = new Map<string, Sale>();
 
 /** Màu trạng thái chuẩn theo DESIGN-vercel.md (Geist tokens) */
@@ -48,26 +55,32 @@ export default function SaleSidePeek({
   onClose,
   onOpenEditor,
 }: SaleSidePeekProps) {
+  // printError = thông báo lỗi nếu trình duyệt chặn popup in bill; loadedDetail = bản ghi đầy đủ có danh sách món (lines)
   const [printError, setPrintError] = useState('');
   const [loadedDetail, setLoadedDetail] = useState<Sale | null>(
     () => (summarySale.lines.length > 0 ? summarySale : detailCache.get(summarySale.id) ?? null),
   );
+  // Chỉ bật trạng thái đang tải nếu bản ghi tóm tắt chưa có lines, không phải đơn nháp và chưa có trong detailCache
   const [loadingDetail, setLoadingDetail] = useState(
     () => summarySale.lines.length === 0 && summarySale.status !== 'DRAFT' && !detailCache.has(summarySale.id),
   );
 
+  // Bước 1: Effect kiểm tra bản ghi summarySale — nếu chưa có lines thì ưu tiên lấy từ detailCache, chưa có nữa mới gọi api() từ sales-api.ts
   useEffect(() => {
+    // Nhánh 1: Dữ liệu truyền vào đã đủ danh sách món hoặc là đơn nháp rỗng -> dùng trực tiếp
     if (summarySale.lines.length > 0 || summarySale.status === 'DRAFT') {
       setLoadedDetail(summarySale);
       setLoadingDetail(false);
       return;
     }
+    // Nhánh 2: Đã từng tải đơn này trước đó -> lấy ngay từ detailCache trong RAM
     const cached = detailCache.get(summarySale.id);
     if (cached) {
       setLoadedDetail(cached);
       setLoadingDetail(false);
       return;
     }
+    // Nhánh 3: Gọi api('sales/:id') từ sales-api.ts để lấy đầy đủ lines và lịch sử điều chỉnh món, sau đó lưu cache
     let active = true;
     setLoadingDetail(true);
     api<Sale>(`sales/${summarySale.id}`)
@@ -84,10 +97,12 @@ export default function SaleSidePeek({
     };
   }, [summarySale]);
 
+  // Ưu tiên dùng bản chi tiết đầy đủ (loadedDetail); tính quyền sửa đơn bằng can() từ sales-api.ts
   const sale = loadedDetail ?? summarySale;
 
   const isOpenOrder = ['DRAFT', 'CONFIRMED'].includes(sale.status);
   const canEdit = isOpenOrder && can(user, 'sale:create');
+  // Lọc các dòng món có số lượng > 0, đếm số món nháp chưa gửi bếp và tổng số lần điều chỉnh món
   const activeLines = sale.lines.filter((l) => Number(l.quantity) > 0);
   const draftLinesCount = sale.lines.filter((l) => !l.sentAt).length;
   const totalChanges = sale.lines.reduce((sum, l) => sum + (l.changes?.length || 0), 0);

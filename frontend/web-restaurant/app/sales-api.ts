@@ -1,3 +1,10 @@
+/**
+ * FILE: sales-api.ts
+ * VAI TRÒ: Định nghĩa toàn bộ kiểu dữ liệu TypeScript và hàm gọi API tập trung cho phân hệ Bán hàng Nhà hàng.
+ * LUỒNG NGHIỆP VỤ: Giao tiếp trực tiếp với Backend `/api/restaurant/*`; được import và dùng chung bởi hầu hết các component trong `app/`.
+ */
+
+// Các kiểu dữ liệu chuẩn phản ánh JSON trả về từ Backend Nhà hàng
 export type User = { id: string; username: string; name: string; roleName?: string; permissions: string[] };
 export type Product = { available: string; allocations: { lots?: { lotId: string; code: string; expiryDate: string; quantity: string }[]; lineId: string; ready: string; missing: string; pending: string }[]; id: string; code: string; name: string; sellingPrice: string; stock: string; unit: { symbol: string }; category: { name: string } };
 export type DiningTable = { x: number; y: number; id: string; name: string; area: string; status: string };
@@ -41,27 +48,44 @@ export type Sale = {
   exports: ExportDoc[];
   payment: { amount: string; method: string; status: string; paidAt: string } | null;
 };
+// Khóa lưu trữ JWT token phiên đăng nhập trong sessionStorage của trình duyệt
 export const TOKEN = 'restaurant_session';
+// Kiểm tra nhanh quyền hạn của nhân viên hiện tại (hỗ trợ wildcard '*' cho tài khoản quản trị)
 export const can = (u: User, ...rights: string[]) => u.permissions.includes('*') || rights.some(p => u.permissions.includes(p));
+// Định dạng số thập phân/số lượng theo chuẩn Việt Nam (tối đa 3 chữ số thập phân)
 export const fmt = (v: string | number) => Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+// Định dạng số tiền sang chuẩn VND của Việt Nam
 export const money = (v: string | number) => Number(v).toLocaleString('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 2 });
+// Bảng ánh xạ mã trạng thái đơn hàng và phiếu xuất kho sang nhãn tiếng Việt hiển thị trên UI
 export const statuses: Record<string, string> = { DRAFT: 'Nháp', CONFIRMED: 'Đang phục vụ', COMPLETED: 'Đã thanh toán', CANCELLED: 'Đã hủy', PENDING: 'Chờ kho duyệt', APPROVED: 'Đã xuất', REJECTED: 'Từ chối' };
+/**
+ * Tính tổng số lượng đã xuất kho (hoặc đang chờ duyệt xuất nếu reserve = true) của một dòng món trong đơn hàng.
+ */
 export function dispatched(sale: Sale, lineId: string, reserve = false) { return sale.exports.reduce((n, e) => n + e.lines.filter(l => l.saleLineId === lineId).reduce((s, l) => s + (e.status === 'APPROVED' ? Number(l.exportedQuantity || 0) : reserve && e.status === 'PENDING' ? Number(l.requestedQuantity) : 0), 0), 0); }
+// Bộ đệm gom (dedupe) các request GET giống hệt nhau đang chạy song song để tránh gọi trùng API
 const inflightGet = new Map<string, Promise<unknown>>();
+/**
+ * Hàm gọi HTTP API dùng chung tới Backend `/api/restaurant/{path}`.
+ * Tự động gắn Bearer token, khử trùng lặp request GET song song và phát sự kiện khi phiên hết hạn (401).
+ */
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  // Bước 1: Lấy token hiện tại và kiểm tra xem có request GET trùng đang chạy không
   const token = sessionStorage.getItem(TOKEN);
   const isGet = method.toUpperCase() === 'GET' && body === undefined;
   const dedupeKey = isGet ? `${token || ''}:${path}` : '';
   if (isGet && inflightGet.has(dedupeKey)) {
     return inflightGet.get(dedupeKey) as Promise<T>;
   }
+  // Bước 2: Gửi request fetch kèm header Authorization và JSON body (nếu có)
   const request = (async () => {
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'}/api/restaurant/${path}`, { method, cache: 'no-store', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const result = await response.json().catch(() => ({ message: 'Phản hồi không hợp lệ' }));
+    // Bước 3: Nếu gặp lỗi 401 (hết phiên), xóa token và phát sự kiện buộc đăng nhập lại
     if (response.status === 401 && path !== 'auth/login' && token && sessionStorage.getItem(TOKEN) === token) { sessionStorage.removeItem(TOKEN); window.dispatchEvent(new Event('restaurant-session-ended')); }
     if (!response.ok) throw new Error(Array.isArray(result.message) ? result.message.join('; ') : result.message || 'Thao tác thất bại');
     return result as T;
   })();
+  // Bước 4: Lưu promise vào inflightGet đối với GET và tự dọn dẹp khi hoàn tất
   if (isGet) {
     inflightGet.set(dedupeKey, request);
     request.finally(() => { if (inflightGet.get(dedupeKey) === request) inflightGet.delete(dedupeKey); }).catch(() => {});

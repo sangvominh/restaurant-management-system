@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: warehouse-reports.tsx
+ * VAI TRÒ: Màn hình Báo cáo thống kê & kế hoạch kho (5 góc nhìn: Nhập hàng & chế biến, Nhập–xuất–tồn, Hiệu quả chế biến, Định mức BOM, Hao hụt) kèm biểu đồ Recharts, snapshot cooldown, xuất CSV và xuất sổ Excel đa sheet.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ `finished-app.tsx` (`mode="report"`); gọi API `warehouse-report` và sử dụng helper từ `report-api.ts`.
+ */
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,18 +19,26 @@ import { Drawer } from './workspace-ui';
 import { Pagination, usePagination } from './list-pagination';
 import { exportCsv, fmt, num, pct, wasteSource, type StockRow, type WarehouseReport } from './report-api';
 type Tab = 'plan' | 'stock' | 'production' | 'formula' | 'waste';
+/** Tính ngày bắt đầu và ngày kết thúc (YYYY-MM-DD) tương ứng với kỳ báo cáo (tháng / quý / năm). */
 function bounds(year: number, period: string, index: number) { const first = period === 'year' ? 1 : period === 'quarter' ? (index - 1) * 3 + 1 : index; const last = period === 'year' ? 12 : period === 'quarter' ? first + 2 : first; return { start: `${year}-${String(first).padStart(2, '0')}-01`, end: `${year}-${String(last).padStart(2, '0')}-${new Date(year, last, 0).getDate()}` }; }
+/** Bảng dữ liệu có phân trang dùng chung cho các tab trong báo cáo kho. */
 function Table({ headers, rows, reset }: { headers: string[]; rows: { id: string; cells: ReactNode[] }[]; reset: string }) {
   const pager = usePagination(rows, reset);
   return <><Card className="tw:overflow-hidden tw:py-0"><DataTable className="tw:tabular-nums"><TableHeader><TableRow>{headers.map(h => <TableHead scope="col" className="tw:min-w-24 tw:whitespace-normal tw:px-4 tw:py-2 tw:first:min-w-44" key={h}>{h}</TableHead>)}</TableRow></TableHeader><TableBody>{pager.rows.map(r => <TableRow key={r.id}>{r.cells.map((c, i) => <TableCell className="tw:px-4 tw:py-3 tw:whitespace-normal" key={i}>{c}</TableCell>)}</TableRow>)}{!rows.length && <TableRow><TableCell colSpan={headers.length} className="empty">Không có dữ liệu phù hợp.</TableCell></TableRow>}</TableBody></DataTable></Card><Pagination pager={pager} /></>;
 }
+/** Component trang Báo cáo kho: quản lý kỳ báo cáo, snapshot refresh, lọc bảng trên RAM, vẽ biểu đồ và xuất CSV/Excel. */
 export default function WarehouseReports() {
+  // Khởi tạo kỳ báo cáo mặc định là tháng hiện tại bằng hàm bounds (cùng file)
   const today = new Date(); const initial = bounds(today.getFullYear(), 'month', today.getMonth() + 1);
+  // period/year/index/start/end/horizon: các state trên form chọn kỳ; query: bộ tham số thực sự đang dùng để gọi API
   const [period, setPeriod] = useState('month'), [year, setYear] = useState(String(today.getFullYear())), [index, setIndex] = useState(today.getMonth() + 1), [start, setStart] = useState(initial.start), [end, setEnd] = useState(initial.end), [horizon, setHorizon] = useState('7');
+  // data: kết quả báo cáo WarehouseReport (từ report-api.ts); cooldownLeft: số giây còn lại trước khi được bấm "Cập nhật báo cáo" lại
   const [query, setQuery] = useState({ ...initial, horizon: '7' }), [data, setData] = useState<WarehouseReport>(), [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [error, setError] = useState(''), [cooldownLeft, setCooldownLeft] = useState(0);
+  // tab: 1 trong 5 góc nhìn báo cáo; kind: kho NVL hoặc kho TP ở tab Nhập-Xuất-Tồn; onlyAttention: lọc nhanh mục cảnh báo; selected: mặt hàng đang mở Drawer biến động
   const [tab, setTab] = useState<Tab>('plan'), [kind, setKind] = useState('materials'), [search, setSearch] = useState(''), [onlyAttention, setAttention] = useState(false), [selected, setSelected] = useState<{ kind: string; id: string }>();
   const sequence = useRef(0);
   const snapshot = data?._snapshot;
+  // Bước 1: Đếm ngược thời gian chờ (cooldown) mỗi 1 giây giữa hai lần ép làm mới snapshot báo cáo
   useEffect(() => {
     const nextAt = snapshot?.nextRefreshAt ? Date.parse(snapshot.nextRefreshAt) : 0;
     if (!nextAt) { setCooldownLeft(0); return; }
@@ -34,6 +47,7 @@ export default function WarehouseReports() {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [snapshot?.nextRefreshAt]);
+  /** Gọi API tổng hợp báo cáo kho bằng hàm api (từ catalog-api.ts); truyền `forceRefresh=true` sẽ thêm `&refresh=1` để ép tính lại snapshot mới từ DB. */
   const load = useCallback(async (forceRefresh = false) => {
     const id = ++sequence.current;
     if (forceRefresh) setRefreshing(true); else setLoading(true);
@@ -47,9 +61,12 @@ export default function WarehouseReports() {
       if (id === sequence.current) { setLoading(false); setRefreshing(false); }
     }
   }, [query]);
+  // useEffect chạy mỗi khi người dùng đổi kỳ báo cáo (query) để gọi load() lấy số liệu tương ứng
   useEffect(() => { const pending = sequence; const initial = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(initial); pending.current++; }; }, [load]);
+  /** Áp dụng bộ lọc kỳ báo cáo do người dùng chọn (gọi bounds nếu chọn tháng/quý/năm, kiểm tra ngày đầu <= ngày cuối rồi cập nhật query). */
   function apply(e: FormEvent) { e.preventDefault(); const dates = period === 'custom' ? { start, end } : bounds(Number(year), period, index); if (dates.start > dates.end) { setError('Ngày đầu phải trước hoặc bằng ngày cuối'); return; } setQuery({ ...dates, horizon }); }
   const match = (s: string) => s.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'));
+  // [REUSE-LIST-SEARCH]: Lọc và sắp xếp 5 bảng báo cáo ngay trên RAM theo từ khóa tìm kiếm, hàm num (từ report-api.ts) và cờ "Chỉ mục cần chú ý"
   const materials = (data?.materials || []).filter(m => match(`${m.code} ${m.name} ${m.category}`));
   const products = (data?.products || []).filter(p => match(`${p.code} ${p.name} ${p.category}`));
   const purchases = materials.filter(m => m.status === 'ACTIVE' && (!onlyAttention || num(m.suggestedPurchase) > 0 || num(m.expired) > 0 || m.expiring.length)).sort((a, b) => Number(num(b.suggestedPurchase) > 0) - Number(num(a.suggestedPurchase) > 0) || a.code.localeCompare(b.code));
@@ -61,36 +78,44 @@ export default function WarehouseReports() {
   const reset = `${tab}:${query.start}:${query.end}:${query.horizon}:${search}:${onlyAttention}:${kind}`;
   const identity = (r: StockRow) => <><strong>{r.name}</strong><small>{r.code} · {r.unit}{r.status !== 'ACTIVE' ? ' · Ngừng sử dụng' : ''}</small></>;
   const stockLink = (r: StockRow, rowKind: string) => <Button variant="link" size="xs" className="tw:px-0" onClick={() => setSelected({ kind: rowKind, id: r.id })}>Xem biến động →</Button>;
+  /** Xuất file CSV danh sách gợi ý chế biến thành phẩm (gọi exportCsv từ report-api.ts). */
   function productionCsv() {
     if (!data) return;
     exportCsv(`che-bien-${data.period.start}-${data.period.end}`, ['Mã', 'Thành phẩm', 'ĐVT', 'Tồn kho', 'Tồn cửa hàng', 'Tổng hai nơi', 'Đơn đang giữ', 'Dự kiến bán', 'Đang làm', 'Chờ nghiệm thu', 'Gợi ý làm thêm', 'Công thức khả dụng'], production.map(p => [p.code, p.name, p.unit, p.stock, p.storeStock, p.totalStock, p.demand, p.forecast, p.inProduction, p.awaitingInspection, p.suggested, p.hasBom ? 'Có' : 'Cần kiểm tra']));
   }
+  /** Xuất file CSV cho bảng dữ liệu thuộc tab báo cáo đang mở (gọi exportCsv & wasteSource từ report-api.ts). */
   function csv() {
     if (!data) return;
     const file = `kho-${tab}-${data.period.start}-${data.period.end}`;
+    // Rẽ nhánh theo tab hiện tại để dựng đúng bộ cột và dữ liệu đã lọc tương ứng
     if (tab === 'plan') { exportCsv(file + '-nhap-nvl', ['Mã', 'NVL', 'ĐVT', 'Còn hạn hiện tại', 'Cần lệnh đang mở', 'Theo chế biến gợi ý', 'Tối thiểu', 'Gợi ý bổ sung'], purchases.map(m => [m.code, m.name, m.unit, m.usable, m.openNeed, m.proposedNeed, m.minimum, m.suggestedPurchase])); return; }
     if (tab === 'stock') exportCsv(file, ['Mã', 'Tên', 'ĐVT', 'Tồn đầu', 'Nhập', 'Xuất', 'Tồn cuối', 'Xuất kỳ trước'], stockRows.map(r => [r.code, r.name, r.unit, r.opening, r.incoming, r.outgoing, r.closing, r.previousOut]));
     if (tab === 'production') exportCsv(file, ['Mã', 'TP', 'ĐVT', 'Đã làm trong kỳ', 'Đạt đã nghiệm thu', 'Không đạt', 'Chờ nghiệm thu', 'Tỷ lệ đạt %', 'Đã bán (thu tiền)', 'Tồn cuối kỳ'], products.map(p => [p.code, p.name, p.unit, p.actual, p.accepted, p.rejected, num(p.actual) - num(p.accepted) - num(p.rejected), p.yieldPercent ?? '', p.exported, p.closing]));
     if (tab === 'formula') exportCsv(file, ['TP', 'Phiên bản', 'NVL', 'ĐVT', 'Định mức', 'Thực dùng', 'Lệch', 'Lệch %', 'Số lần'], formulaRows.map(f => [f.product, f.version, f.material, f.unit, f.expected, f.actual, f.delta, f.deltaPercent ?? '', f.runCount]));
     if (tab === 'waste') exportCsv(file, ['Phiếu', 'Tên', 'Lô', 'ĐVT', 'Nguồn', 'Số lượng', 'Duyệt lúc', 'Người duyệt', 'Lý do'], wastes.map(w => [w.documentId, w.name, w.lot || '', w.unit, wasteSource(w.source), w.quantity, w.at, w.by, w.reason]));
   }
+  /** Thiết lập nhanh khoảng thời gian báo cáo (7 ngày qua, Tháng này, Quý này, Năm nay) và kích hoạt tải lại qua setQuery. */
   function quickRange(preset: '7d' | 'month' | 'quarter' | 'year') {
     const now = new Date();
     const y = now.getFullYear();
     const m = now.getMonth() + 1;
+    // Nếu chọn "7 ngày qua": tính lùi 6 ngày so với hôm nay và chuyển kỳ sang dạng custom
     if (preset === '7d') {
       const endD = now.toISOString().slice(0, 10);
       const startD = new Date(now.getTime() - 6 * 86400000).toISOString().slice(0, 10);
       setPeriod('custom'); setStart(startD); setEnd(endD); setQuery({ start: startD, end: endD, horizon });
       return;
     }
+    // Với tháng/quý/năm: gọi bounds (cùng file) để lấy cặp ngày đầu–cuối kỳ rồi cập nhật toàn bộ state bộ lọc
     const idx = preset === 'quarter' ? Math.ceil(m / 3) : m;
     const b = bounds(y, preset, idx);
     setPeriod(preset); setYear(String(y)); setIndex(idx); setStart(b.start); setEnd(b.end);
     setQuery({ ...b, horizon });
   }
+  /** Xuất file Excel tổng hợp (.xlsx) gồm 5 sheet (Đề xuất nhập NVL, Đề xuất chế biến, Định mức BOM, Hao hụt, Nhập-Xuất-Tồn) có định dạng header bằng xlsx-js-style. */
   function exportWorkbook() {
     if (!data) return;
+    // Bước 1: Tạo workbook mới và lần lượt gắn 5 sheet báo cáo (gọi num & wasteSource từ report-api.ts)
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(purchases.map(m => ({
       'Mã': m.code, 'Nguyên liệu': m.name, 'ĐVT': m.unit, 'Còn hạn': num(m.usable), 'Cần lệnh mở': num(m.openNeed), 'Theo gợi ý': num(m.proposedNeed), 'Tối thiểu': num(m.minimum), 'Gợi ý nhập': num(m.suggestedPurchase),
@@ -107,6 +132,7 @@ export default function WarehouseReports() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockRows.map(r => ({
       'Mã': r.code, 'Mặt hàng': r.name, 'ĐVT': r.unit, 'Tồn đầu': num(r.opening), 'Nhập': num(r.incoming), 'Xuất': num(r.outgoing), 'Tồn cuối': num(r.closing), 'Xuất kỳ trước': num(r.previousOut),
     }))), 'NhapXuatTon');
+    // Bước 2: Tô đậm chữ và tô nền xanh nhạt cho dòng tiêu đề đầu tiên của cả 5 sheet trước khi tải file xuống
     for (const name of wb.SheetNames) {
       const sheet = wb.Sheets[name];
       if (!sheet['!ref']) continue;
@@ -158,13 +184,17 @@ export default function WarehouseReports() {
       <details className="tw:my-5 tw:text-sm tw:text-muted-foreground tw:[&_summary]:cursor-pointer"><summary>Cách tính, giới hạn và cách dùng báo cáo</summary><p>Dữ liệu kho dựa trên biến động đã ghi sổ, ngày Việt Nam. Các số “hiện tại” không phải tồn lịch sử cuối kỳ. Bình quân bao gồm cả ngày không có phát sinh, không dự báo mùa vụ; kỳ chưa có dữ liệu không đủ cơ sở dự kiến. Gợi ý chỉ để cân nhắc, không giữ hàng, không tự tạo phiếu/lệnh hoặc sửa công thức. Chưa có giá vốn/FIFO và chi phí đầy đủ nên không suy ra lợi nhuận.</p></details>
     </>}{detail && data && !loading && !error && <Drawer title={`${detail.name} · Biến động trong kỳ`} onClose={() => setSelected(undefined)}><div className="tw:font-sans tw:tabular-nums"><p>{detail.code} · {detail.unit} · {data.period.start} → {data.period.end}</p><div className="tw:my-5 tw:grid tw:grid-cols-2 tw:gap-2 tw:font-sans tw:tabular-nums tw:sm:grid-cols-4 tw:[&>span]:rounded-md tw:[&>span]:bg-muted tw:[&>span]:p-3 tw:[&_strong]:mt-1 tw:[&_strong]:block"><span>Đầu kỳ <strong>{fmt(detail.opening)}</strong></span><span>Nhập <strong>{fmt(detail.incoming)}</strong></span><span>Xuất <strong>{fmt(detail.outgoing)}</strong></span><span>Cuối kỳ <strong>{fmt(detail.closing)}</strong></span></div><h3>Nhập / xuất theo thời gian</h3><Trend row={detail} start={data.period.start} end={data.period.end} /><h3>Nguồn phát sinh trong kỳ</h3>{detail.breakdown.map(b => <p key={b.label}>{b.label}: <strong>{fmt(b.quantity)} {detail.unit}</strong></p>)}{!detail.breakdown.length && <p>Không phát sinh nhập/xuất trong kỳ; số tồn được chuyển từ kỳ trước.</p>}</div></Drawer>}</div>;
 }
+/** Biểu đồ cột Nhập/Xuất theo ngày (hoặc gom theo tháng nếu kỳ dài > 62 ngày) trong ngăn kéo xem biến động của 1 mặt hàng. */
 function Trend({ row, start, end }: { row: StockRow; start: string; end: string }) {
+  // Nếu khoảng thời gian dài hơn 62 ngày thì gom trục X theo tháng (YYYY-MM), ngược lại giữ chi tiết từng ngày (YYYY-MM-DD)
   const monthly = (Date.parse(end) - Date.parse(start)) / 86400000 > 62;
   const buckets = new Map<string, { label: string; incoming: number; outgoing: number }>();
+  // Bước 1: Tạo đầy đủ các mốc ngày/tháng liên tiếp trong kỳ (giá trị 0) để biểu đồ không bị khuyết ngày
   for (let t = Date.parse(start + 'T00:00:00Z'); t <= Date.parse(end + 'T00:00:00Z'); t += 86400000) {
     const key = new Date(t).toISOString().slice(0, monthly ? 7 : 10);
     if (!buckets.has(key)) buckets.set(key, { label: key.slice(monthly ? 2 : 5), incoming: 0, outgoing: 0 });
   }
+  // Bước 2: Cộng dồn số lượng nhập/xuất thực tế từ row.trend vào đúng mốc thời gian tương ứng (gọi num từ report-api.ts)
   for (const d of row.trend) {
     const key = d.date.slice(0, monthly ? 7 : 10);
     const b = buckets.get(key);
@@ -191,6 +221,7 @@ function Trend({ row, start, end }: { row: StockRow; start: string; end: string 
 
 const chartCard = 'tw:col-span-12 tw:min-w-0 tw:gap-1 tw:p-5 tw:[&_h3]:m-0 tw:[&_h3]:text-label-sm tw:[&_p]:mt-0 tw:[&_p]:mb-2 tw:[&_p]:text-xs tw:[&_p]:text-muted-foreground';
 
+/** Bộ biểu đồ trực quan (BarChart, ComposedChart, PieChart) thay đổi tương ứng theo từng tab báo cáo đang xem. */
 function WarehouseTabCharts({ tab, data, kind }: { tab: Tab; data: WarehouseReport; kind: string }) {
   const box = { borderRadius: 10, border: '1px solid #ebebeb', fontSize: 12 };
   const palette = ['#171717', '#8f8f8f', '#666666', '#a1a1a1', '#c50000'];

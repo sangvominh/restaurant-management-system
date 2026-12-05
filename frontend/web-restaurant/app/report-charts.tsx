@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: report-charts.tsx
+ * VAI TRÒ: Tập hợp các biểu đồ trực quan (Recharts) cho 4 tab Báo cáo Giám đốc: Dòng tiền, Biên LN, Pareto 80/20, Ma trận Nhân viên và Cơ cấu Khách hàng.
+ * LUỒNG NGHIỆP VỤ: Được nhúng vào cột phải của `sales-report.tsx`; nhận dữ liệu đã lọc từ `reportView` và dùng `formatShortMoney` từ `report-period.ts`.
+ */
 
 import {
   Area,
@@ -52,15 +57,18 @@ const chartGridClass = 'tw:grid tw:min-w-0 tw:grid-cols-1 tw:gap-4 tw:xl:grid-co
 
 type ChartTooltipProps = Pick<TooltipContentProps<number, string>, 'active' | 'label' | 'payload'>;
 
+// Tooltip tùy biến dùng chung cho tất cả biểu đồ, tự động định dạng %, số đơn hoặc tiền VND
 function ChartTooltip({ active, label, payload }: ChartTooltipProps) {
+  // Không hiển thị tooltip nếu chuột không rê vào điểm dữ liệu nào
   if (!active || !payload.length) return null;
 
-  // Scatter points expose the employee name on the underlying datum.
+  // Với biểu đồ phân tán (ScatterChart), tiêu đề lấy tên nhân viên từ payload[0].payload.name
   const heading = label ?? (payload[0].dataKey === 'orders' ? payload[0].payload?.name : undefined);
   return (
     <Card className="tw:min-w-44 tw:gap-2 tw:rounded-md tw:px-3 tw:py-2 tw:shadow-floating tw:tabular-nums" role="status">
       {heading != null && <div className="tw:text-label-sm tw:text-foreground">{heading}</div>}
       <dl className="tw:m-0 tw:grid tw:gap-1">
+        {/* Duyệt từng chuỗi số liệu trong tooltip: gắn % cho margin/cumPct, số nguyên cho orders, hoặc định dạng VND bằng money() từ sales-api.ts */}
         {payload.map(({ name, value, color, dataKey }, index) => {
           const formatted = dataKey === 'margin' || dataKey === 'cumPct'
             ? `${value}%`
@@ -82,6 +90,7 @@ function ChartTooltip({ active, label, payload }: ChartTooltipProps) {
   );
 }
 
+// Khung thẻ Card bọc biểu đồ kèm tiêu đề, mô tả và ResponsiveContainer tự co giãn chiều rộng
 function ChartCard({ title, description, height, wide, children }: {
   title: string;
   description: ReactNode;
@@ -116,6 +125,7 @@ export function OverviewProfitChart({ rows }: { rows: OverviewBucketRow[] }) {
   if (!rows.length) {
     return <EmptyChart>Chưa có dữ liệu Thu – Chi – Lợi nhuận trong kỳ này.</EmptyChart>;
   }
+  // Bước 1: Chuyển chuỗi số từ API sang number và tính Biên lợi nhuận (%) = profit / revenue * 100 cho từng kỳ
   const chartData = rows.map(r => {
     const rev = Number(r.revenue);
     const prof = Number(r.profit);
@@ -128,6 +138,7 @@ export function OverviewProfitChart({ rows }: { rows: OverviewBucketRow[] }) {
     };
   });
 
+  // Bước 2: Cộng tổng 3 nhóm chi phí (Nguyên vật liệu, Thành phẩm nhập, Quỹ lương) để vẽ biểu đồ Donut cơ cấu chi
   const expenseMix = [
     { name: 'Nguyên vật liệu', value: rows.reduce((s, r) => s + Number(r.materialExpense), 0) },
     { name: 'Thành phẩm nhập', value: rows.reduce((s, r) => s + Number(r.productExpense), 0) },
@@ -202,6 +213,7 @@ export function ProductsRankedChart({
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu sản phẩm trong kỳ này.</EmptyChart>;
   }
+  // Bước 1: Tính mảng Pareto tích lũy (% doanh thu cộng dồn trên grandTotal) kèm làm sạch tên bằng cleanLabel() (report-period.ts)
   let running = 0;
   const paretoData = rows.map(r => {
     const val = Number(r.total);
@@ -213,11 +225,13 @@ export function ProductsRankedChart({
     };
   });
 
+  // Bước 2: Nếu xem theo quý (quarterly = true), xoay dữ liệu thành từng cột Quý với các thanh nhóm theo product.id
   const quarterData = quarterly ? columns.map((column, index) => ({
     quarter: `Quý ${index + 1}`,
     ...Object.fromEntries(rows.map(row => [row.id, Number(row.periods[column.key] ?? 0)])),
   })) : [];
 
+  // Bước 3: Gom tổng doanh thu theo từng Danh mục món để vẽ biểu đồ Donut tỷ trọng danh mục
   const catMap = new Map<string, number>();
   for (const r of rows) {
     const k = r.category || 'Khác';
@@ -293,6 +307,7 @@ export function EmployeesBarChart({
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu theo nhân viên trong kỳ này.</EmptyChart>;
   }
+  // Tính thêm chỉ số trung bình mỗi đơn (avgOrder = total / orders) cho từng nhân viên để vẽ biểu đồ kết hợp và ma trận phân tán
   const chartData = rows.map(r => {
     const total = Number(r.total);
     return {
@@ -354,12 +369,14 @@ export function CustomersContributionChart({
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu khách thành viên trong kỳ này.</EmptyChart>;
   }
+  // Bước 1: Cộng dồn doanh thu theo từng Tỉnh/TP để vẽ biểu đồ Donut cơ cấu địa bàn
   const cityRevenue = new Map<string, number>();
   for (const row of rows) {
     const city = row.city || 'Chưa cập nhật';
     cityRevenue.set(city, (cityRevenue.get(city) ?? 0) + Number(row.total));
   }
   const pieData = [...cityRevenue].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+  // Bước 2: Chuyển danh sách khách hàng đang hiển thị thành dữ liệu cột ngang (BarChart layout="vertical")
   const customerData = rows.map(r => ({
     name: r.name,
     total: Number(r.total),

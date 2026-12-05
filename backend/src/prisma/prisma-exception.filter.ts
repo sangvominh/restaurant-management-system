@@ -1,7 +1,13 @@
+/**
+ * FILE: prisma-exception.filter.ts
+ * VAI TRÒ: Bộ lọc bắt lỗi toàn cục của Prisma ORM và chuyển đổi mã lỗi DB (P2002, P2003, P2025, P2034) sang thông báo tiếng Việt thân thiện.
+ * LUỒNG NGHIỆP VỤ: Đăng ký global trong main.ts để xử lý lỗi thống nhất cho tất cả API backend.
+ */
 import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 @Catch(Prisma.PrismaClientKnownRequestError)
 export class PrismaExceptionFilter implements ExceptionFilter {
+  // Bắt lỗi PrismaClientKnownRequestError và trả về HTTP status + thông báo tiếng Việt tương ứng
   catch(error: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
     const errors: Record<string, [number, string]> = {
       P2002: [409, 'Tên đăng nhập, mã, email hoặc liên kết đã tồn tại'],

@@ -1,6 +1,14 @@
+/**
+ * FILE: admin-api.ts
+ * VAI TRÒ: Định nghĩa kiểu dữ liệu (DTO) dùng chung cho ứng dụng Quản trị hệ thống và hàm gọi API chuẩn tới backend.
+ * LUỒNG NGHIỆP VỤ: Giao tiếp REST API `/api/admin/*` giữa toàn bộ component trong `web-admin-system` với backend NestJS.
+ */
+
+// Kiểu định danh các phân hệ cốt lõi và toàn bộ tab điều hướng của trang quản trị
 export type CoreSection = 'accounts' | 'roles' | 'employees';
 export type Section = CoreSection | 'payrolls' | 'customers' | 'reports';
 
+// Bản ghi dùng chung cho tài khoản, vai trò và nhân viên
 export interface Entry {
   id: string;
   username?: string;
@@ -95,10 +103,17 @@ export interface AdminUser {
   permissions: string[];
 }
 
+// Khóa lưu JWT phiên đăng nhập quản trị trong sessionStorage và URL backend
 export const TOKEN_KEY = 'restaurant_admin_session';
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
 
+/**
+ * Hàm gửi yêu cầu HTTP tới backend `/api/admin/{path}`.
+ * Nhận đường dẫn, phương thức HTTP và payload (nếu có); tự gắn Bearer token,
+ * xử lý hết phiên 401 và trả về dữ liệu JSON đã parse theo kiểu T.
+ */
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  // Bước 1: Lấy token phiên hiện tại trong sessionStorage và gọi fetch tới backend
   const token = sessionStorage.getItem(TOKEN_KEY);
   const response = await fetch(`${API_URL}/api/admin/${path}`, {
     method,
@@ -109,9 +124,11 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  // Bước 2: Parse JSON phản hồi (fallback thông báo lỗi nếu server không trả JSON hợp lệ)
   const result = await response
     .json()
     .catch(() => ({ message: 'Máy chủ trả về phản hồi không hợp lệ' }));
+  // Bước 3: Nếu gặp lỗi 401 (hết phiên/bị thu hồi token), xóa token và phát sự kiện buộc đăng xuất
   if (
     response.status === 401 &&
     path !== 'auth/login' &&
@@ -121,6 +138,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     sessionStorage.removeItem(TOKEN_KEY);
     window.dispatchEvent(new Event('admin-session-ended'));
   }
+  // Bước 4: Ném lỗi với thông điệp tiếng Việt nếu HTTP status không thành công
   if (!response.ok) {
     throw new Error(
       Array.isArray(result.message)

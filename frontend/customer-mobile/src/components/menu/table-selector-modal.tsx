@@ -1,3 +1,9 @@
+/**
+ * FILE: table-selector-modal.tsx
+ * VAI TRÒ: Hộp thoại Modal cho phép khách trên mobile chọn hình thức "Đặt mang đi", nhập mã bàn thủ công hoặc chọn nhanh bàn gợi ý.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng chọn bàn (mở từ (tabs)/index.tsx và app/cart.tsx); gọi lookupDiningTable (services/menu-api.ts) để xác thực mã bàn.
+ */
+
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import {
@@ -50,6 +56,9 @@ export interface TableSelectorModalProps {
   onClose: () => void;
 }
 
+/**
+ * Component Modal chọn bàn / mang đi: xác thực mã bàn với backend (hoặc fallback bàn mẫu khi chạy preview mode) rồi trả kết quả qua onSelectTable.
+ */
 export function TableSelectorModal({
   visible,
   selectedTable,
@@ -62,7 +71,11 @@ export function TableSelectorModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  /**
+   * Kiểm tra và xác nhận mã bàn người dùng nhập hoặc bấm chọn nhanh.
+   */
   async function handleConfirmCode(rawCode?: string) {
+    // Bước 1: Kiểm tra mã bàn không rỗng
     const target = (rawCode ?? code).trim();
     if (!target) {
       setErrorMessage('Vui lòng nhập mã bàn (ví dụ: BBQ-A01)');
@@ -72,6 +85,7 @@ export function TableSelectorModal({
     setSubmitting(true);
     setErrorMessage(null);
     try {
+      // Bước 2: Gọi API xác thực bàn đang hoạt động trên server
       const verified = await lookupDiningTable(target);
       onSelectTable(verified);
       onClose();
@@ -102,6 +116,9 @@ export function TableSelectorModal({
     }
   }
 
+  /**
+   * Chuyển sang chế độ "Đặt mang đi" (xóa bàn đang chọn và đóng modal).
+   */
   function handleSelectTakeaway() {
     setErrorMessage(null);
     onSelectTable(null);

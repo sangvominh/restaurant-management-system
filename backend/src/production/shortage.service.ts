@@ -1,3 +1,8 @@
+/**
+ * FILE: shortage.service.ts
+ * VAI TRÒ: Xử lý nghiệp vụ báo thiếu nguyên liệu khi đang chế biến và quy trình quản lý kho phản hồi/xác nhận đã bổ sung đủ.
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi ProductionController; truy vấn và cập nhật bảng materialShortage đối chiếu tồn kho thực tế.
+ */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -10,18 +15,23 @@ function text(v: unknown) { if (typeof v !== 'string' || !v.trim() || v.length >
 @Injectable()
 export class ShortageService {
   constructor(private readonly db: PrismaService) {}
+  // Lấy danh sách phiếu báo thiếu NVL (quản lý xem toàn bộ; bếp chỉ xem của lệnh mình phụ trách)
   list(user: AdminUser) {
     if (!manage(user) && !user.permissions.includes('material:request')) throw new ForbiddenException('Không có quyền xem báo thiếu');
+    // [QUERY-DB]: Truy vấn bảng materialShortage kèm NVL, lệnh chế biến và người lập/người duyệt
     return this.db.materialShortage.findMany({ where: manage(user) ? {} : { productionOrder: { assignedTo: { accountId: user.id } } }, include, orderBy: { requestedAt: 'desc' } });
   }
+  // Tạo phiếu báo thiếu NVL mới (bếp) hoặc xử lý/rút phiếu báo thiếu hiện có (quản lý/người lập)
   async save(input: unknown, user: AdminUser, reportId?: string) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Dữ liệu không hợp lệ');
     const b = input as Record<string, unknown>;
     return this.db.$transaction(async tx => {
+      // [QUERY-DB]: Khóa giao dịch đồng bộ với tồn kho và lệnh sản xuất
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112027)::text`;
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112028)::text`;
       const employee = await tx.employee.findUnique({ where: { accountId: user.id } });
       if (!employee || employee.status !== 'ACTIVE') throw new ForbiddenException('Cần hồ sơ người sử dụng hoạt động');
+      // Bước 1: Nếu có reportId -> cập nhật trạng thái phiếu báo thiếu (rút CANCELLED, hoặc PROCESSING/RESOLVED/REJECTED)
       if (reportId) {
         const current = await tx.materialShortage.findUniqueOrThrow({ where: { id: uuid(reportId) }, include: { productionOrder: true } });
         if (!['PENDING', 'PROCESSING'].includes(current.status)) throw new ConflictException('Báo thiếu đã kết thúc');
@@ -44,6 +54,7 @@ export class ShortageService {
         }
         return tx.materialShortage.update({ where: { id: current.id }, data: { status: String(b.status), reviewNote: text(b.reviewNote), reviewedById: employee.id }, include });
       }
+      // Bước 2: Nếu chưa có reportId -> bếp tạo phiếu báo thiếu NVL mới cho lệnh đang thực hiện
       if (!user.permissions.includes('*') && !user.permissions.includes('material:request')) throw new ForbiddenException('Chưa có quyền báo thiếu NVL');
       const orderId = uuid(b.productionOrderId), materialId = uuid(b.materialId);
       const order = await tx.productionOrder.findUniqueOrThrow({ where: { id: orderId }, include: { bom: { include: { lines: true } } } });

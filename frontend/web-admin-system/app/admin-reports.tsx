@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: admin-reports.tsx
+ * VAI TRÒ: Màn hình Báo cáo thống kê toàn hệ thống theo năm (Doanh thu & Quỹ lương 12 tháng, Khách thành viên theo tỉnh/TP, Cơ cấu Nhân sự & Phân quyền), hỗ trợ snapshot chống quá tải, xuất Excel nhiều sheet và in PDF.
+ * LUỒNG NGHIỆP VỤ: Phân hệ Báo cáo thống kê -> gọi `GET /api/admin/reports/system?year=...(&refresh=1)`, được nhúng từ `admin-app.tsx`.
+ */
 
 import { useCallback, useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
@@ -91,6 +96,7 @@ interface SystemReportData {
 
 type ReportTab = 'overview' | 'payroll' | 'customers' | 'roles';
 
+// Bảng màu đơn sắc và các hàm định dạng số tiền VNĐ / trục biểu đồ triệu-nghìn
 const PALETTE = ['#171717', '#525252', '#737373', '#a3a3a3', '#bfbfbf', '#d4d4d4'];
 const vnd = (v: string | number) => `${Math.round(Number(v || 0)).toLocaleString('vi-VN')} ₫`;
 const shortM = (v: number) => (Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`);
@@ -102,33 +108,45 @@ const tooltipBox = {
   fontVariantNumeric: 'tabular-nums',
 };
 
+/**
+ * Component Báo cáo thống kê quản trị (`AdminReports`).
+ * Hiển thị 4 tab báo cáo (Tổng quan, Quỹ lương 12 tháng, Khách thành viên, Nhân sự & Phân quyền) kèm đếm ngược cooldown làm mới snapshot.
+ */
 export default function AdminReports() {
+  // Tạo danh sách 5 năm gần nhất để người dùng chọn kỳ báo cáo
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
+  // Nhóm state điều khiển báo cáo: năm chọn (`year`), tab hiện tại (`tab`), từ khóa lọc khách (`search`), dữ liệu tổng hợp (`data`)
   const [year, setYear] = useState(currentYear);
   const [tab, setTab] = useState<ReportTab>('overview');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<SystemReportData>();
+  // State trạng thái tải lần đầu (`loading`), đang ép làm mới (`refreshing`), lỗi (`error`) và số giây cooldown còn lại (`cooldownLeft`)
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [cooldownLeft, setCooldownLeft] = useState(0);
 
+  // Trích thông tin metadata bản chụp (thời điểm tạo, thời điểm được làm mới tiếp) từ `data._snapshot`
   const snapshot = data?._snapshot;
 
+  // Bước 1: Đếm ngược thời gian chờ (cooldown) giữa các lần ép làm mới snapshot báo cáo
   useEffect(() => {
+    // Chuyển mốc `nextRefreshAt` sang timestamp ms (0 nếu backend không giới hạn cooldown)
     const nextAt = snapshot?.nextRefreshAt ? Date.parse(snapshot.nextRefreshAt) : 0;
     const tick = () => {
       if (!nextAt) {
         setCooldownLeft(0);
         return;
       }
+      // Tính số giây còn lại cho tới khi được bấm "Cập nhật báo cáo"
       setCooldownLeft(Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)));
     };
     const initTimer = window.setTimeout(tick, 0);
     if (!nextAt) {
       return () => window.clearTimeout(initTimer);
     }
+    // Cập nhật bộ đếm mỗi 1 giây và dọn dẹp interval khi đổi snapshot/unmount
     const id = window.setInterval(tick, 1000);
     return () => {
       window.clearTimeout(initTimer);
@@ -136,11 +154,14 @@ export default function AdminReports() {
     };
   }, [snapshot?.nextRefreshAt]);
 
+  // [REALTIME-SYNC]: Tải dữ liệu báo cáo hệ thống theo năm (có thể truyền forceRefresh = true để tính lại snapshot mới từ DB)
   const load = useCallback(async (forceRefresh = false) => {
+    // Phân biệt trạng thái làm mới thủ công (`refreshing`) với tải ban đầu/đổi năm (`loading`)
     if (forceRefresh) setRefreshing(true);
     else setLoading(true);
     setError('');
     try {
+      // Gọi `api('reports/system?year=...(&refresh=1)')` từ `admin-api.ts` để lấy báo cáo tổng hợp từ backend
       const res = await api<SystemReportData>(`reports/system?year=${year}${forceRefresh ? '&refresh=1' : ''}`);
       setData(res);
     } catch (e) {
@@ -151,13 +172,16 @@ export default function AdminReports() {
     }
   }, [year]);
 
+  // Bước 2: Tự động tải báo cáo mỗi khi đổi năm thống kê
   useEffect(() => {
     const timer = window.setTimeout(() => void load(false), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  // Xuất file Excel tổng hợp 3 sheet (Tổng quan 12 tháng, Khách thành viên, Vai trò) cho năm đang xem
   function exportExcel() {
     if (!data) return;
+    // Dùng thư viện `xlsx` tạo workbook mới, lần lượt ghép 3 trang tính từ `data` rồi tải file `bao-cao-he-thong-{year}.xlsx`
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.revenueByMonth.map((r, i) => ({
       Tháng: r.label,
@@ -174,6 +198,7 @@ export default function AdminReports() {
     XLSX.writeFile(wb, `bao-cao-he-thong-${data.year}.xlsx`);
   }
 
+  // Ghép dữ liệu doanh thu và quỹ lương theo từng tháng (1..12) và tính thêm tỷ lệ Quỹ lương / Doanh thu (%) cho biểu đồ
   const monthlySeries = (data?.revenueByMonth || []).map((r, i) => {
     const p = data?.payrollByMonth[i];
     const rev = Number(r.revenue);
@@ -187,12 +212,15 @@ export default function AdminReports() {
     };
   });
 
+  // Giá trị chi tiêu lớn nhất theo tỉnh/TP dùng làm mẫu số (100%) cho thanh tiến trình tỷ trọng
   const maxCitySpent = Math.max(1, ...(data?.customersByCity.map(c => Number(c.spent)) || [0]));
+  // Lọc các vai trò có ít nhất 1 tài khoản để vẽ biểu đồ tròn cơ cấu tài khoản
   const rolePieData = (data?.roleBreakdown || []).filter(r => r.accountCount > 0).map(r => ({
     name: r.name,
     value: r.accountCount,
   }));
 
+  // [REUSE-LIST-SEARCH]: Lọc nhanh bảng Top khách thành viên trên RAM theo tên, SĐT hoặc Tỉnh/TP
   const filteredCustomers = (data?.topCustomers || []).filter(c => {
     if (!search.trim()) return true;
     const q = search.toLocaleLowerCase('vi');

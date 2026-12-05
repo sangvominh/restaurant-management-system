@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: admin-app.tsx
+ * VAI TRÒ: Khung ứng dụng chính của cổng Quản trị hệ thống (thanh điều hướng phân quyền theo vai trò, quản lý Tài khoản, Vai trò, Người sử dụng và nhúng các phân hệ Bảng lương, Khách thành viên, Báo cáo).
+ * LUỒNG NGHIỆP VỤ: Quản trị hệ thống -> gọi `admin-api.ts`, điều phối `AdminRecords`, `PayrollManager`, `CustomersManager`, `AdminReports`, `RolePermissions`, `RoleTemplateManager` và `LookupPickerModal`.
+ */
 
 import {
   useCallback,
@@ -67,6 +72,10 @@ const states: Record<string, string> = {
 
 type Data = Record<CoreSection, Entry[]>;
 
+/**
+ * Component vỏ ứng dụng Quản trị (`AdminApp`).
+ * Lọc danh sách tab điều hướng theo quyền của người dùng đang đăng nhập và hiển thị phân hệ tương ứng.
+ */
 export default function AdminApp({
   user,
   logout,
@@ -76,6 +85,7 @@ export default function AdminApp({
   logout: () => Promise<void>;
   logoutBusy: boolean;
 }) {
+  // Bước 1: Kiểm tra toàn quyền (*) trong prop `user.permissions` và lọc ra các tab (`sections`) mà tài khoản được phép truy cập
   const fullAccess = user.permissions.includes('*');
   const sections = (Object.keys(titles) as Section[]).filter(
     (key) =>
@@ -88,6 +98,7 @@ export default function AdminApp({
           user.permissions.includes('payroll:manage') ||
           user.permissions.includes('customer:manage'))),
   );
+  // State lưu tab phân hệ đang mở (`section`) và bộ đếm số lượng bản ghi hiển thị trên badge thanh điều hướng (`counts`)
   const [section, setSection] = useState<Section>(sections[0]);
   const [counts, setCounts] = useState<Partial<Record<CoreSection, number>>>({});
 
@@ -176,6 +187,7 @@ export default function AdminApp({
   );
 }
 
+// Hiển thị nhãn trạng thái hoạt động/khóa của tài khoản hoặc nhân viên
 function Status({ value }: { value?: string }) {
   const isActive = value === 'ACTIVE';
   return (
@@ -192,6 +204,10 @@ function Status({ value }: { value?: string }) {
   );
 }
 
+/**
+ * Phân hệ quản trị lõi (Tài khoản, Vai trò & quyền, Người sử dụng).
+ * Hỗ trợ bố cục Main–Sub Form 2/3 – 1/3 cho Tài khoản/Nhân viên và giao diện Tabs + Drawer cho Vai trò.
+ */
 function CoreAdmin({
   user,
   section,
@@ -203,6 +219,7 @@ function CoreAdmin({
   navigate: (key: CoreSection) => void;
   onCounts: (counts: Record<CoreSection, number>) => void;
 }) {
+  // State lưu toàn bộ danh sách 3 bảng lõi (`accounts`, `roles`, `employees`), chế độ tab Vai trò, danh mục quyền, trạng thái tải/lỗi và bộ lọc tìm kiếm
   const [data, setData] = useState<Data>({ accounts: [], roles: [], employees: [] });
   const [roleMode, setRoleMode] = useState<'roles' | 'templates'>('roles');
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -211,25 +228,28 @@ function CoreAdmin({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
 
-  // Cho Main–Sub Form (Tài khoản & Người sử dụng)
+  // Cho Main–Sub Form (Tài khoản & Người sử dụng): ID dòng đang chọn và cờ chế độ tạo mới
   const [selectedId, setSelectedId] = useState<string>('');
   const [isCreating, setIsCreating] = useState<boolean>(false);
 
-  // Cho Drawer Vai trò (do bảng quyền 2 cột rộng)
+  // Cho Drawer Vai trò (undefined = đóng, null = tạo mới, Entry = đang sửa) và ID bản ghi đang xóa (`deleting`)
   const [roleEditing, setRoleEditing] = useState<Entry | null | undefined>();
   const [deleting, setDeleting] = useState<string>();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Tải đồng thời danh sách tài khoản, vai trò, nhân viên và danh mục quyền từ backend
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
+      // [REALTIME-SYNC]: Gọi song song 4 endpoint bằng `api()` (từ `admin-api.ts`) để đồng bộ mới nhất từ DB
       const [accounts, roles, employees, definitions] = await Promise.all([
         api<Entry[]>('accounts'),
         api<Entry[]>('roles'),
         api<Entry[]>('employees'),
         api<Permission[]>('permissions'),
       ]);
+      // Cập nhật dữ liệu bảng, danh mục quyền và báo số lượng từng bảng lên header qua prop `onCounts()`
       setData({ accounts, roles, employees });
       setPermissions(definitions);
       onCounts({
@@ -244,11 +264,13 @@ function CoreAdmin({
     }
   }, [onCounts]);
 
+  // Bước 1: Tự động tải dữ liệu lần đầu khi component mount
   useEffect(() => {
     const initial = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(initial);
   }, [load]);
 
+  // Bước 2: Gắn phím tắt Ctrl+K hoặc '/' để đưa focus nhanh vào ô tìm kiếm (bỏ qua khi đang mở Drawer Vai trò hoặc đang gõ trong input)
   useEffect(() => {
     function handleShortcut(event: globalThis.KeyboardEvent) {
       if (roleEditing !== undefined) return;
@@ -267,7 +289,9 @@ function CoreAdmin({
     return () => window.removeEventListener('keydown', handleShortcut);
   }, [roleEditing]);
 
+  // Xóa bản ghi (tài khoản/vai trò/nhân viên) sau khi xác nhận, rồi đồng bộ lại danh sách mới nhất
   async function remove(row: Entry) {
+    // Lấy tên hiển thị đại diện và hỏi xác nhận trước khi xóa
     const label = row.username || row.name || row.code || '';
     if (
       !window.confirm(
@@ -279,7 +303,9 @@ function CoreAdmin({
     setDeleting(row.id);
     setError('');
     try {
+      // Gọi `api(`${section}/${row.id}`, 'DELETE')` (từ `admin-api.ts`) để xóa bản ghi trên server
       await api(`${section}/${row.id}`, 'DELETE');
+      // [REALTIME-SYNC]: Tải lại dữ liệu từ DB sau khi xóa thành công
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể xóa');
@@ -288,7 +314,7 @@ function CoreAdmin({
     }
   }
 
-  // [REUSE-LIST-SEARCH]: Lọc nhanh danh sách trên RAM
+  // [REUSE-LIST-SEARCH]: Lọc nhanh danh sách `data[section]` trên RAM theo từ khóa `search` và trạng thái `filter`
   const rows = useMemo(() => {
     return data[section].filter((row) => {
       const text = [
@@ -309,8 +335,10 @@ function CoreAdmin({
     });
   }, [data, filter, search, section]);
 
+  // Gọi hook `usePagination()` (từ `list-pagination.tsx`) để phân trang mảng `rows`; tự reset về trang 1 khi đổi tab/từ khóa/lọc
   const pager = usePagination(rows, JSON.stringify([section, search, filter]));
 
+  // Xác định bản ghi đang hiển thị ở Sub-Form phải: ưu tiên `selectedId`, fallback sang dòng đầu của trang hiện tại
   const activeEntry = useMemo(() => {
     return (
       rows.find((item) => item.id === selectedId) ??
@@ -320,16 +348,19 @@ function CoreAdmin({
     );
   }, [pager.rows, rows, selectedId]);
 
+  // Điều hướng chọn dòng trong bảng chính bằng phím mũi tên Lên/Xuống và Enter
   function handleMainTableKeyDown(event: ReactKeyboardEvent<HTMLTableElement>) {
     if (!pager.rows.length) return;
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') {
       return;
     }
     event.preventDefault();
+    // Nhấn Enter: thoát chế độ tạo mới để xem chi tiết dòng `activeEntry` đang chọn
     if (event.key === 'Enter' && activeEntry) {
       setIsCreating(false);
       return;
     }
+    // Tính chỉ số dòng kế tiếp trong trang `pager.rows`, chọn dòng đó và cuộn vào khung nhìn
     const idx = pager.rows.findIndex((item) => item.id === activeEntry?.id);
     const nextIdx =
       event.key === 'ArrowDown'
@@ -343,7 +374,9 @@ function CoreAdmin({
     }
   }
 
+  // Tóm tắt phạm vi nhóm quyền của một vai trò thành các chip gọn trên bảng
   function roleSummary(row: Entry) {
+    // Rút danh sách mã quyền của vai trò; nếu có `*` thì hiện nhãn "Toàn hệ thống", ngược lại gom nhóm qua `permissionAreas()` (từ `role-permissions.tsx`)
     const codes = row.permissions?.map((p) => p.permission.code) || [];
     if (codes.includes('*')) return <Badge variant="outline">Toàn hệ thống</Badge>;
     const groups = permissionAreas(codes);
@@ -810,6 +843,10 @@ function CoreAdmin({
   );
 }
 
+/**
+ * Sub-Form bên phải (1/3 màn hình) để tạo mới hoặc cập nhật chi tiết Tài khoản / Người sử dụng.
+ * Hỗ trợ gõ tìm nhanh (autocomplete) hoặc mở modal tra cứu (`LookupPickerModal`) cho Vai trò và Nhân viên.
+ */
 function CoreSubform({
   section,
   entry,
@@ -833,11 +870,13 @@ function CoreSubform({
   onRemove: (row: Entry) => Promise<void>;
   saved: (savedEntry?: Entry) => Promise<void>;
 }) {
+  // Lọc danh sách nhân viên đủ điều kiện liên kết tài khoản: chưa gắn tài khoản nào hoặc đang gắn đúng tài khoản `entry.id`
   const eligibleEmployees = useMemo(
     () => data.employees.filter((e) => !e.accountId || e.accountId === entry?.id),
     [data.employees, entry?.id],
   );
 
+  // Khởi tạo giá trị hiển thị ban đầu cho ô Vai trò và Nhân viên từ bản ghi `entry` đang sửa
   const initialRoleName =
     data.roles.find((r) => r.id === entry?.roleId)?.name ?? entry?.role?.name ?? '';
   const initialEmpObj =
@@ -845,6 +884,7 @@ function CoreSubform({
     (entry?.employee?.id ? data.employees.find((e) => e.id === entry.employee?.id) : null) ??
     null;
 
+  // Nhóm state các trường form Tài khoản (`username`, `password`, `roleId/roleInput`, `employeeId/employeeInput`, `status`)
   const [username, setUsername] = useState(entry?.username ?? '');
   const [password, setPassword] = useState('');
   const [roleId, setRoleId] = useState(entry?.roleId ?? '');
@@ -859,28 +899,34 @@ function CoreSubform({
   );
   const [status, setStatus] = useState(entry?.status ?? 'ACTIVE');
 
+  // Nhóm state các trường form Người sử dụng/Nhân viên (`code`, `name`, `email`, `phone`)
   const [code, setCode] = useState(entry?.code ?? '');
   const [name, setName] = useState(entry?.name ?? '');
   const [email, setEmail] = useState(entry?.email ?? '');
   const [phone, setPhone] = useState(entry?.phone ?? '');
 
+  // State mở modal tra cứu (`pickerMode`: 'role' | 'employee' | null), đang lưu (`busy`), lỗi (`error`), thông báo (`notice`)
   const [pickerMode, setPickerMode] = useState<'role' | 'employee' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  // Xử lý gõ tìm nhanh tên vai trò trên ô input và tự khớp roleId nếu tìm thấy duy nhất
   function handleRoleTyping(value: string) {
     setRoleInput(value);
+    // Dùng `normalizeVi()` (từ `lookup-picker-modal.tsx`) chuẩn hóa không dấu; nếu rỗng thì xóa `roleId`
     const q = normalizeVi(value);
     if (!q) {
       setRoleId('');
       return;
     }
+    // Ưu tiên 1: Khớp chính xác tên vai trò -> gán ngay `roleId`
     const exact = data.roles.find((r) => normalizeVi(r.name || '') === q);
     if (exact) {
       setRoleId(exact.id);
       return;
     }
+    // Ưu tiên 2: Nếu chỉ còn đúng 1 vai trò khớp tất cả các từ khóa thì tự động gán `roleId`, ngược lại để trống bắt chọn rõ
     const tokens = q.split(/\s+/).filter(Boolean);
     const partial = data.roles.filter((r) => {
       const hay = normalizeVi(`${r.name || ''} ${r.description || ''}`);
@@ -889,17 +935,21 @@ function CoreSubform({
     setRoleId(partial.length === 1 ? partial[0].id : '');
   }
 
+  // Định dạng nhãn hiển thị nhân viên dạng "Mã NV · Họ tên"
   function formatEmployeeLabel(emp: Entry): string {
     return emp.code ? `${emp.code} · ${emp.name || ''}` : emp.name || '';
   }
 
+  // Xử lý gõ tìm nhanh nhân viên (theo mã, SĐT, tên) và tự khớp employeeId nếu tìm thấy duy nhất
   function handleEmployeeTyping(value: string) {
     setEmployeeInput(value);
+    // Chuẩn hóa không dấu qua `normalizeVi()` (từ `lookup-picker-modal.tsx`)
     const q = normalizeVi(value);
     if (!q) {
       setEmployeeId('');
       return;
     }
+    // Ưu tiên 1: Khớp chính xác mã NV, SĐT, họ tên hoặc chuỗi "Mã · Tên" trong `eligibleEmployees`
     const exact = eligibleEmployees.find(
       (e) =>
         normalizeVi(e.code || '') === q ||
@@ -911,6 +961,7 @@ function CoreSubform({
       setEmployeeId(exact.id);
       return;
     }
+    // Ưu tiên 2: Khớp theo từng từ khóa -> chỉ tự gán `employeeId` khi còn đúng 1 hồ sơ khớp duy nhất
     const tokens = q.split(/\s+/).filter(Boolean);
     const partial = eligibleEmployees.filter((e) => {
       const hay = normalizeVi(
@@ -921,6 +972,7 @@ function CoreSubform({
     setEmployeeId(partial.length === 1 ? partial[0].id : '');
   }
 
+  // Chuyển danh sách `data.roles` sang chuẩn `LookupOption[]` (từ `lookup-picker-modal.tsx`) kèm tóm tắt nhóm quyền từ `permissionAreas()` (`role-permissions.tsx`)
   const roleLookupOptions = useMemo<LookupOption[]>(() => {
     return data.roles.map((r) => {
       const codes = r.permissions?.map((p) => p.permission.code) || [];
@@ -936,6 +988,7 @@ function CoreSubform({
     });
   }, [data.roles]);
 
+  // Chuyển danh sách nhân viên chưa gắn tài khoản (`eligibleEmployees`) sang chuẩn `LookupOption[]` cho ô tra cứu
   const employeeLookupOptions = useMemo<LookupOption[]>(() => {
     return eligibleEmployees.map((e) => ({
       id: e.id,
@@ -946,8 +999,10 @@ function CoreSubform({
     }));
   }, [eligibleEmployees]);
 
+  // Gửi dữ liệu tạo mới (POST) hoặc cập nhật (PUT) tài khoản/nhân viên lên backend
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // Bước 1: Kiểm tra tính hợp lệ của vai trò và nhân viên liên kết khi ở tab Tài khoản
     if (section === 'accounts') {
       if (!roleId) {
         setError('Vai trò chưa khớp trong hệ thống. Vui lòng gõ đúng tên vai trò hoặc bấm nút "..." để chọn.');
@@ -961,6 +1016,7 @@ function CoreSubform({
     setBusy(true);
     setError('');
     setNotice('');
+    // Bước 2: Đóng gói payload theo loại đối tượng đang chỉnh sửa
     const payload =
       section === 'accounts'
         ? {
@@ -979,12 +1035,14 @@ function CoreSubform({
           };
 
     try {
+      // Bước 3: Gọi `api()` (từ `admin-api.ts`) gửi PUT (sửa) hoặc POST (tạo mới), xóa mật khẩu trên ô nhập và đồng bộ lại bảng
       const res = await api<Entry>(
         entry ? `${section}/${entry.id}` : section,
         entry ? 'PUT' : 'POST',
         payload,
       );
       setPassword('');
+      // [REALTIME-SYNC]: Gọi prop `saved(res)` để tải lại danh sách mới từ DB và chọn bản ghi vừa lưu
       await saved(res);
       setNotice(
         entry
@@ -1360,6 +1418,10 @@ function CoreSubform({
   );
 }
 
+/**
+ * Ngăn kéo (Drawer) thêm mới hoặc chỉnh sửa Vai trò và bộ quyền chi tiết.
+ * Tích hợp `RolePermissions` để chọn nhanh theo mẫu vị trí hoặc tùy chỉnh từng quyền.
+ */
 function RoleEditorDrawer({
   entry,
   permissions,
@@ -1371,6 +1433,7 @@ function RoleEditorDrawer({
   close: () => void;
   saved: () => Promise<void>;
 }) {
+  // State tên vai trò, mô tả, mảng mã quyền đang chọn (`selected` chỉ giữ các mã hợp lệ có trong `permissions`), lỗi và trạng thái bận
   const [name, setName] = useState(entry?.name || '');
   const [description, setDescription] = useState(entry?.description || '');
   const [selected, setSelected] = useState(
@@ -1381,21 +1444,25 @@ function RoleEditorDrawer({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Tự điền tên (chỉ khi tạo mới để không ghi đè tên vai trò đang sửa) và mô tả khi người dùng chọn mẫu trong `RolePermissions` (`role-permissions.tsx`)
   function applyPreset(preset: RolePreset) {
     if (!entry) setName(preset.name);
     setDescription(preset.description || '');
   }
 
+  // Lưu vai trò (POST/PUT) lên backend qua `api()` (`admin-api.ts`), tải lại danh sách và đóng `Drawer` (`admin-ui.tsx`)
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
+      // Gọi `api('roles' | 'roles/:id', 'POST' | 'PUT', ...)` từ `admin-api.ts`
       await api(entry ? `roles/${entry.id}` : 'roles', entry ? 'PUT' : 'POST', {
         name,
         description,
         permissions: selected,
       });
+      // [REALTIME-SYNC]: Gọi prop `saved()` tải lại danh sách vai trò từ DB rồi đóng drawer
       await saved();
       close();
     } catch (err) {

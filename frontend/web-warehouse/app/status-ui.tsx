@@ -1,3 +1,8 @@
+/**
+ * FILE: status-ui.tsx
+ * VAI TRÒ: Ánh xạ mã trạng thái nghiệp vụ (phiếu nhập, lệnh chế biến, cấp/hoàn NVL, hao hụt, xuất kho, BOM...) sang nhãn tiếng Việt và màu badge.
+ * LUỒNG NGHIỆP VỤ: Dùng chung ở mọi màn hình hiển thị trạng thái chứng từ trong web-warehouse.
+ */
 import { Badge } from "@/components/ui/badge";
 export type StatusArea = 'receipt' | 'order' | 'issue' | 'run' | 'return' | 'waste' | 'export' | 'catalog' | 'bom';
 const entries: Record<StatusArea, Record<string, [string, string]>> = {
@@ -11,6 +16,7 @@ const entries: Record<StatusArea, Record<string, [string, string]>> = {
   catalog: { ACTIVE: ['Đang sử dụng', 'done'], INACTIVE: ['Ngừng sử dụng', 'muted'] },
   bom: { DRAFT: ['Nháp · chưa áp dụng', 'draft'], CURRENT: ['Đang dùng cho lệnh mới', 'done'], SCHEDULED: ['Chưa đến ngày hiệu lực', 'pending'], HISTORY: ['Phiên bản trước', 'muted'] },
 };
+/** Tra cứu nhãn tiếng Việt và tông màu tương ứng với mã trạng thái trong từng phân hệ. */
 export function statusInfo(area: StatusArea, code: string) { const [label, tone] = entries[area][code] || [code, 'muted']; return { label, tone }; }
 const tones: Record<string, string> = {
   draft: 'tw:bg-muted tw:text-muted-foreground',
@@ -21,6 +27,7 @@ const tones: Record<string, string> = {
   rejected: 'tw:bg-red-50 tw:text-red-800',
 };
 
+/** Badge hiển thị trạng thái nghiệp vụ có chấm tròn màu đồng bộ theo tông trạng thái. */
 export function StatusBadge({ area, code }: { area: StatusArea; code: string }) {
   const { label, tone } = statusInfo(area, code);
   return (

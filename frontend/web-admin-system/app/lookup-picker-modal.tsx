@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: lookup-picker-modal.tsx
+ * VAI TRÒ: Cung cấp bộ công cụ tra cứu & tự động điền dùng chung: chuẩn hóa tiếng Việt không dấu (`normalizeVi`), xếp hạng độ khớp (`rankLookupOptions`), ô nhập gợi ý (`AutocompleteLookupField`) và hộp thoại tra cứu đầy đủ (`LookupPickerModal`).
+ * LUỒNG NGHIỆP VỤ: Hỗ trợ chọn nhanh Vai trò, Nhân viên (trong `admin-app.tsx`) và Tỉnh/Thành phố (trong `customer-editor.tsx`).
+ */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
@@ -6,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 
+// Chuẩn hóa chuỗi tiếng Việt về chữ thường không dấu (đổi đ -> d) phục vụ tìm kiếm gần đúng
 export function normalizeVi(text: string): string {
   return text
     .toLocaleLowerCase('vi')
@@ -27,12 +33,15 @@ export interface LookupOption {
  * Tính điểm độ trùng khớp để đưa kết quả sát nhất lên đầu danh sách gợi ý khi gõ tay.
  */
 export function rankLookupOptions(options: LookupOption[], rawQuery: string): LookupOption[] {
+  // Chuẩn hóa từ khóa về không dấu; nếu ô tìm kiếm trống thì trả lại nguyên danh sách `options`
   const q = normalizeVi(rawQuery);
   if (!q) return options;
+  // Tách từ khóa thành từng từ đơn (`tokens`) để mọi từ đều phải xuất hiện (tìm kiếm dạng AND)
   const tokens = q.split(/\s+/).filter(Boolean);
 
   const scored: { opt: LookupOption; score: number }[] = [];
   for (const opt of options) {
+    // Chuẩn hóa mã, tiêu đề và chuỗi ghép toàn bộ thông tin của 1 lựa chọn để so khớp
     const codeNorm = normalizeVi(opt.code || '');
     const titleNorm = normalizeVi(opt.title);
     const fullLabelNorm = normalizeVi(opt.code ? `${opt.code} · ${opt.title}` : opt.title);
@@ -40,10 +49,12 @@ export function rankLookupOptions(options: LookupOption[], rawQuery: string): Lo
       [opt.code, opt.title, opt.subtitle, opt.badge].filter(Boolean).join(' '),
     );
 
+    // Bỏ qua mục không chứa đủ tất cả các từ khóa trong `tokens`
     if (!tokens.every((tok) => haystack.includes(tok))) {
       continue;
     }
 
+    // Chấm điểm ưu tiên: khớp tuyệt đối (+1000) > mã bắt đầu bằng q (+600) > tên bắt đầu bằng q (+500) > từ trong tên (+300) > chứa q (+150)
     let score = 100 - Math.min(40, titleNorm.length);
     if (codeNorm === q || titleNorm === q || fullLabelNorm === q) {
       score += 1000;
@@ -60,6 +71,7 @@ export function rankLookupOptions(options: LookupOption[], rawQuery: string): Lo
     scored.push({ opt, score });
   }
 
+  // Sắp xếp giảm dần theo điểm độ khớp rồi trả về mảng `LookupOption[]`
   return scored.sort((a, b) => b.score - a.score).map((entry) => entry.opt);
 }
 
@@ -93,23 +105,27 @@ export function AutocompleteLookupField({
   onOpenModal: () => void;
   modalAriaLabel: string;
 }) {
+  // State mở/đóng danh sách gợi ý xổ xuống (`open`) và chỉ số dòng đang highlight bằng bàn phím (`activeIdx`)
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
 
-  // [REUSE-LIST-SEARCH]: Xếp hạng độ trùng khớp trực tiếp trên RAM ngay khi gõ phím
+  // [REUSE-LIST-SEARCH]: Gọi `rankLookupOptions()` xếp hạng độ trùng khớp trên RAM và lấy tối đa 6 gợi ý sát nhất
   const rankedMatches = useMemo(
     () => rankLookupOptions(options, inputValue).slice(0, 6),
     [inputValue, options],
   );
 
+  // Tìm đối tượng đang được chọn tương ứng với prop `selectedId`
   const selectedOption = useMemo(
     () => options.find((o) => o.id === selectedId) ?? null,
     [options, selectedId],
   );
 
+  // Đảm bảo chỉ số dòng highlight không vượt quá số gợi ý thực tế và chỉ hiện dropdown khi người dùng đã gõ ký tự
   const safeIdx = rankedMatches.length > 0 ? Math.min(activeIdx, rankedMatches.length - 1) : -1;
   const showDropdown = open && inputValue.trim().length > 0;
 
+  // Định dạng chuỗi hiển thị cho một lựa chọn ("Mã · Tên" hoặc "Tên")
   function formatDisplay(opt: LookupOption): string {
     return opt.code ? `${opt.code} · ${opt.title}` : opt.title;
   }
@@ -145,12 +161,14 @@ export function AutocompleteLookupField({
               }
             }}
             onKeyDown={(e) => {
+              // Escape: đóng danh sách gợi ý xổ xuống
               if (e.key === 'Escape' && open) {
                 e.preventDefault();
                 e.stopPropagation();
                 setOpen(false);
                 return;
               }
+              // Mũi tên Xuống: mở dropdown nếu đang đóng, hoặc di chuyển highlight xuống dòng tiếp theo
               if (e.key === 'ArrowDown') {
                 if (!open) {
                   setOpen(true);
@@ -164,11 +182,13 @@ export function AutocompleteLookupField({
                 }
                 return;
               }
+              // Mũi tên Lên: di chuyển highlight lên dòng trước đó
               if (e.key === 'ArrowUp' && open && rankedMatches.length > 0) {
                 e.preventDefault();
                 setActiveIdx(Math.max(0, safeIdx - 1));
                 return;
               }
+              // Enter: chọn ngay dòng đang highlight, điền vào ô input và đóng dropdown
               if (e.key === 'Enter' && showDropdown && safeIdx >= 0 && rankedMatches[safeIdx]) {
                 e.preventDefault();
                 const chosen = rankedMatches[safeIdx];
@@ -261,6 +281,10 @@ export function AutocompleteLookupField({
   );
 }
 
+/**
+ * Hộp thoại tra cứu đầy đủ (`LookupPickerModal`) mở ra khi người dùng bấm nút "...".
+ * Cho phép tìm kiếm gần đúng không dấu, điều hướng bằng phím mũi tên/Enter/Escape và tùy chọn xóa liên kết.
+ */
 export default function LookupPickerModal({
   title,
   eyebrow = 'TRA CỨU & TỰ ĐỘNG ĐIỀN',
@@ -291,6 +315,7 @@ export default function LookupPickerModal({
 
   const safeActive = matches.length > 0 ? Math.min(activeIndex, matches.length - 1) : -1;
 
+  // Khóa cuộn trang nền trong thời gian hộp thoại tra cứu đang mở
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -309,12 +334,14 @@ export default function LookupPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={(e) => {
+        // Phím Escape: đóng hộp thoại tra cứu
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
           onClose();
           return;
         }
+        // Phím Mũi tên Lên/Xuống: dịch chuyển dòng đang chọn và cuộn vùng danh sách `listRef` theo
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           if (!matches.length) return;
           e.preventDefault();
@@ -325,6 +352,7 @@ export default function LookupPickerModal({
           items?.[next]?.scrollIntoView({ block: 'nearest' });
           return;
         }
+        // Phím Enter: xác nhận chọn dòng đang highlight và trả về qua prop `onChoose()`
         if (e.key === 'Enter' && safeActive >= 0 && matches[safeActive]) {
           e.preventDefault();
           onChoose(matches[safeActive]);

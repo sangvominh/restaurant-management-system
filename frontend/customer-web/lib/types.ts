@@ -1,3 +1,10 @@
+/**
+ * FILE: types.ts
+ * VAI TRÒ: Khai báo toàn bộ kiểu dữ liệu TypeScript (interface, type) cho thực đơn, giỏ hàng, bàn ăn, đơn hàng và phiên truy cập của web khách hàng.
+ * LUỒNG NGHIỆP VỤ: Dùng chung làm hợp đồng dữ liệu giữa lib/api.ts, context/* và các trang/component giao diện.
+ */
+
+// Thông tin danh mục món ăn hiển thị trên thực đơn
 export interface CategoryItem {
   id: string;
   name: string;
@@ -15,6 +22,7 @@ export interface ProductCategoryRef {
   name: string;
 }
 
+// Thông tin chi tiết 1 món ăn/đồ uống kèm tồn kho khả dụng
 export interface ProductItem {
   id: string;
   code: string;
@@ -36,6 +44,7 @@ export interface DiningTableInfo {
   status?: string;
 }
 
+// Dữ liệu 1 dòng món ăn đang nằm trong giỏ hàng của khách
 export interface CartItem {
   categoryId?: string;
   productId: string;
@@ -67,6 +76,7 @@ export interface OrderItemPayload {
   note?: string;
 }
 
+// Payload gửi lên API POST /api/public/orders khi khách xác nhận đặt món
 export interface OrderDraftPayload {
   tableId?: string;
   tableCode?: string;
@@ -97,6 +107,7 @@ export interface CustomerOrderLine {
   note: string;
 }
 
+// Dữ liệu đơn hàng đầy đủ trả về từ backend để hiển thị theo dõi trạng thái và in hóa đơn
 export interface CustomerOrder {
   subtotal: string;
   discountAmount: string;

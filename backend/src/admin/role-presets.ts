@@ -1,3 +1,8 @@
+/**
+ * FILE: role-presets.ts
+ * VAI TRÒ: Khai báo 8 mẫu vai trò mặc định (Quản lý kho, Nhân viên kho, Trưởng bếp, Thu ngân, Admin...) kèm bộ quyền gợi ý.
+ * LUỒNG NGHIỆP VỤ: Được dùng bởi RoleTemplateService để gợi ý tạo nhanh vai trò trên trang Quản trị.
+ */
 // Mẫu mặc định; tùy chỉnh được lưu riêng trong RoleTemplate, không đổi vai trò hiện có.
 export const ROLE_PRESETS = [
   { id: 'warehouse-manager', name: 'Quản lý kho', workspace: 'Kho & Chế biến', description: 'Quản lý danh mục, nhập/cấp/hoàn, hao hụt và duyệt xuất. Có thể giao lệnh, nghiệm thu thay trưởng bếp.', permissions: ['catalog:manage', 'inventory:view', 'receipt:create', 'receipt:post', 'material:approve', 'waste:approve', 'export:approve', 'production:manage', 'production:inspect', 'bom:manage', 'report:stock'] },

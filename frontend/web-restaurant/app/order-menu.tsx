@@ -1,8 +1,16 @@
 'use client';
+/**
+ * FILE: order-menu.tsx
+ * VAI TRÒ: Hiển thị lưới thực đơn chọn món bên trái màn hình POS kèm tìm kiếm tiếng Việt không dấu, lọc danh mục và lọc món còn bán.
+ * LUỒNG NGHIỆP VỤ: Nằm trong `sale-editor.tsx`; nhận danh sách `products` và số lượng `selected` đang chọn, gọi `add(product)` khi nhân viên bấm món.
+ */
 import { useState } from 'react';
 import { fmt, money, type Product } from './sales-api';
 import { normalizeVi } from './lookup-picker-modal';
 
+/**
+ * Component thực đơn chọn món cho màn hình gọi món POS.
+ */
 export default function OrderMenu({
   products,
   selected,
@@ -16,14 +24,18 @@ export default function OrderMenu({
   full: boolean;
   add: (product: Product) => void;
 }) {
+  // search = từ khóa tìm món; category = tên nhóm món đang lọc (rỗng = tất cả); onlyReady = chỉ hiện món còn tồn > 0
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [onlyReady, setOnlyReady] = useState(true);
 
+  // Bước 1: Lấy danh sách nhóm món duy nhất từ prop products và chuẩn hóa từ khóa bằng normalizeVi() từ lookup-picker-modal.tsx
   const categories = [...new Set(products.map((p) => p.category.name))].sort((a, b) =>
     a.localeCompare(b, 'vi'),
   );
   const query = normalizeVi(search.trim());
+  // Bước 2: Lọc món theo tồn còn bán, danh mục (bỏ qua lọc danh mục khi người dùng đang gõ từ khóa tìm) và từ khóa không dấu
+  // [REUSE-LIST-SEARCH]: Lọc mảng prop products đã tải trên RAM và ưu tiên sắp xếp món còn bán lên đầu
   const shown = products
     .filter(
       (p) =>
@@ -81,6 +93,7 @@ export default function OrderMenu({
       </div>
 
       <div className="pos-menu-grid">
+        {/* Duyệt mảng shown đã lọc; tính lượng còn lại (remaining = available - choosing từ prop selected) và định dạng bằng fmt()/money() từ sales-api.ts */}
         {shown.map((p) => {
           const choosing = selected[p.id] || 0;
           const remaining = Math.max(0, Math.round((Number(p.available) - choosing) * 1000) / 1000);

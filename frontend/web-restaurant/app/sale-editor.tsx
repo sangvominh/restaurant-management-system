@@ -1,4 +1,10 @@
 'use client';
+/**
+ * FILE: sale-editor.tsx
+ * VAI TRÒ: Cửa sổ POS trung tâm để gọi món, lưu nháp, xác nhận món, giảm/bỏ món, áp khách thành viên/khuyến mãi, hủy đơn và thu tiền thanh toán.
+ * LUỒNG NGHIỆP VỤ: Mở từ `sales-app.tsx` (bàn ăn hoặc hóa đơn); nhúng `OrderMenu`, `ConfirmedItems`, `SaleMemberFields`, `BillReceipt`;
+ *   gọi các API `sales`, `sales/:id`, `sales/:id/change-line`, `sales/:id/cancel`, `sales/:id/pay` và tự động đồng bộ tồn kho mỗi 15 giây.
+ */
 import { useEffect, useRef, useState } from 'react';
 import { api, money, fmt, can, type User, type Product, type Sale, type DiningTable } from './sales-api';
 import ConfirmedItems from './confirmed-items';
@@ -8,6 +14,7 @@ import SaleMemberFields, { cleanCode, cleanPhone, discountPreview, useMemberProm
 import { Drawer } from './document-ui';
 import './order-entry.css';
 
+// Các hàm tiện ích chuẩn hóa giỏ hàng nháp, chữ ký so sánh thay đổi và kiểm tra số lượng hợp lệ
 type Line = { key: string; id?: string; productId: string; quantity: string; note: string };
 const draftOf = (sale: Sale | null): Line[] => sale?.lines.filter(l => !l.sentAt).map(l => ({ key: l.id, id: l.id, productId: l.productId, quantity: l.quantity, note: l.note })) || [];
 const payload = (lines: Line[]) => lines.map(({ id, productId, quantity, note }) => ({ id, productId, quantity, note }));
@@ -16,15 +23,23 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 const positive = (value: string) => /^\d{1,15}(\.\d{1,3})?$/.test(value) && Number(value) > 0;
 const message = (e: unknown) => e instanceof Error ? e.message : 'Không thực hiện được';
 
+/**
+ * Component hộp thoại POS đầy đủ vòng đời một đơn hàng (Chọn món -> Xác nhận -> Tính tiền / Hủy đơn).
+ */
 export default function SaleEditor({ sale, products, close, saved, tables, initialTableId = '', user }: {
   sale: Sale | null; products: Product[]; close: () => void; saved: () => Promise<void>;
   tables: DiningTable[]; initialTableId?: string; user: User;
 }) {
+  // current = dữ liệu đơn hàng mới nhất từ server (null nếu tạo mới); lines = các dòng món nháp đang chọn trong giỏ
   const [current, setCurrent] = useState(sale), [lines, setLines] = useState<Line[]>(() => draftOf(sale));
+  // stockProducts = bản sao danh sách sản phẩm kèm tồn khả dụng cập nhật theo thời gian thực; tableId = bàn gắn với đơn
   const [stockProducts, setStockProducts] = useState(products), [tableId, setTableId] = useState(sale?.tableId || initialTableId);
+  // view = chế độ màn hình đang xem ('order' chọn món / 'bill' tính tiền / 'cancel' hủy đơn); dùng can() từ sales-api.ts kiểm tra quyền tạo đơn
   const [view, setView] = useState<'order' | 'bill' | 'cancel'>(sale && (!['DRAFT', 'CONFIRMED'].includes(sale.status) || !can(user, 'sale:create')) ? 'bill' : 'order');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [refreshError, setRefreshError] = useState('');
+  // remoteChange = cờ cảnh báo khi đơn bị máy khác sửa tăng version trong lúc nhân viên đang nhập dở
   const [remoteChange, setRemoteChange] = useState(false), [method, setMethod] = useState('CASH'), [cancelReason, setCancelReason] = useState('');
+  // Các ref giữ giá trị mới nhất cho vòng lặp polling 15s không bị closure cũ (epoch đánh số thế hệ thao tác ghi)
   const currentRef = useRef(current), linesRef = useRef(lines), busyRef = useRef(false), epoch = useRef(0), nextKey = useRef(0);
   const [phone, setPhoneValue] = useState(sale?.customer?.phone || '');
   const [code, setCodeValue] = useState(sale?.voucherCode || '');
@@ -32,19 +47,24 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   const [cashReceived, setCashReceived] = useState('');
   const phoneRef = useRef(phone);
   const codeRef = useRef(code);
+  // Cập nhật đồng thời ref và state SĐT thành viên để polling đọc được ngay giá trị mới nhất
   function setPhone(value: string) {
     phoneRef.current = value;
     setPhoneValue(value);
   }
+  // Cập nhật đồng thời ref và state mã khuyến mãi / voucher
   function setCode(value: string) {
     codeRef.current = value;
     setCodeValue(value);
   }
+  // Kiểm tra SĐT khách hoặc mã voucher có thay đổi so với bản đã lưu trên server không (dùng cleanPhone/cleanCode từ sale-member-fields.tsx)
   function metadataChanged(previous: Sale | null) {
     return cleanPhone(phoneRef.current) !== (previous?.customer?.phone || '')
       || cleanCode(codeRef.current) !== (previous?.voucherCode || '');
   }
+  // Cập nhật đồng thời ref và state danh sách dòng món nháp
   function setDraft(next: Line[]) { linesRef.current = next; setLines(next); }
+  // Chấp nhận bản ghi Sale mới từ server; nếu resetDraft = true thì đồng bộ lại cả giỏ nháp, SĐT và mã voucher
   function accept(next: Sale, resetDraft: boolean) {
     currentRef.current = next;
     setCurrent(next);
@@ -54,12 +74,17 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
       setCode(next.voucherCode || '');
     }
   }
+  // Khóa thao tác trước khi gọi API ghi (tăng epoch để hủy bỏ kết quả polling đang bay)
   function begin() { if (busyRef.current) return false; busyRef.current = true; epoch.current++; setBusy(true); setError(''); setNotice(''); return true; }
+  // Mở khóa thao tác sau khi API ghi kết thúc
   function finish() { epoch.current++; busyRef.current = false; setBusy(false); }
+  // dirty = true nếu giỏ nháp hoặc SĐT/mã KM khác với bản đã lưu; editable = quyền sửa đơn chưa thanh toán/hủy
   const dirty = signature(lines) !== signature(draftOf(current)) || metadataChanged(current);
   const editable = can(user, 'sale:create') && (!current || ['DRAFT', 'CONFIRMED'].includes(current.status));
+  // Gọi hook useSaleLookups() từ sale-member-fields.tsx tải danh sách thành viên & khuyến mãi khả dụng
   const { members, promotions, lookupError, setMembers } = useSaleLookups(editable, current);
   const member = members.find(item => item.phone === cleanPhone(phone));
+  // Gọi hook useMemberPromotions() từ sale-member-fields.tsx kiểm tra mã voucher khách đã từng dùng
   const memberPromotions = useMemberPromotions(editable ? member?.id : undefined, current?.id);
   const promotionCode = cleanCode(code);
   const voucherError = memberPromotions.data?.usedVoucherCodes.includes(promotionCode)
@@ -67,8 +92,10 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
     : '';
   const availablePromotions = editable && member ? memberPromotions.data?.promotions ?? [] : promotions;
   const promotion = availablePromotions.find(item => item.code === promotionCode);
+  // legacy = đơn cũ có phiếu xuất bán theo luồng cũ; locked = khóa toàn bộ form khi bận/xung đột/không sửa được
   const legacy = !!current?.exports.some(e => ['PENDING', 'APPROVED'].includes(e.status));
   const locked = busy || remoteChange || !editable || legacy;
+  // confirmed = các món đã gửi xác nhận giữ tồn; selected = map productId -> tổng SL đang chọn trong giỏ nháp
   const confirmed = current?.lines.filter(l => l.sentAt && Number(l.quantity) > 0) || [];
   const selected = lines.reduce<Record<string, number>>((all, l) => { all[l.productId] = round((all[l.productId] || 0) + (positive(l.quantity) ? Number(l.quantity) : 0)); return all; }, {});
   const product = (id: string) => stockProducts.find(p => p.id === id);
@@ -76,28 +103,37 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   const draftTotal = lines.reduce((sum, l) => sum + (positive(l.quantity) ? Number(l.quantity) : 0) * Number(price(l)), 0);
   const confirmedTotal = confirmed.reduce((sum, l) => sum + Number(l.quantity) * Number(l.unitPrice), 0);
   const subtotal = Math.round((draftTotal + confirmedTotal) * 100) / 100;
+  // Tính thử tiền giảm dự kiến bằng discountPreview() từ sale-member-fields.tsx trên cả món đã xác nhận và món nháp
   const estimatedDiscount = discountPreview(promotion, subtotal, [
     ...confirmed.map(line => ({ productId: line.productId, quantity: Number(line.quantity), unitPrice: Number(line.unitPrice) })),
     ...lines.map(line => ({ productId: line.productId, quantity: positive(line.quantity) ? Number(line.quantity) : 0, unitPrice: Number(price(line)) })),
   ]);
+  // roomFor = số lượng tối đa dòng l có thể nhập thêm dựa trên tồn khả dụng của sản phẩm
   const roomFor = (l: Line) => Math.max(0, round(Number(product(l.productId)?.available || 0) - (selected[l.productId] || 0) + (positive(l.quantity) ? Number(l.quantity) : 0)));
+  // Kiểm tra lỗi cho từng dòng món nháp (SL <= 0, món ngừng bán, vượt quá tồn khả dụng; dùng fmt() từ sales-api.ts)
   const problems = lines.map(l => !positive(l.quantity) ? 'Nhập số lượng lớn hơn 0, tối đa 3 chữ số lẻ.' : !product(l.productId) ? 'Món đã ngừng bán; bỏ khỏi phần đang chọn.' : Number(l.quantity) > roomFor(l) ? 'Chỉ còn chọn được ' + fmt(roomFor(l)) + ' ' + product(l.productId)!.unit.symbol + ' cho dòng này.' : '');
   const title = current?.table?.name || tables.find(t => t.id === tableId)?.name || 'Mang đi';
+  // payable = điều kiện cho phép bấm nút Thu tiền (đơn CONFIRMED, chưa trả, không có món nháp/chưa lưu, tiền hàng > 0)
   const payable = !!current && current.status === 'CONFIRMED' && !current.payment && !legacy && !dirty && !voucherError && !current.lines.some(l => !l.sentAt) && Number(current.subtotalAmount) > 0;
+  // Nếu đơn không còn cho phép sửa (đã thanh toán/hủy) thì tự động chuyển sang tab Tính tiền/Hóa đơn
   useEffect(() => { if (!editable) setView('bill'); }, [editable]);
 
-  // Discard polling responses that started before a write; preserve the local cart.
+  // Bước 1: Tự động đồng bộ tồn kho và phiên bản đơn (version) mỗi 15 giây; bỏ qua phản hồi cũ nếu đang có thao tác ghi
   useEffect(() => {
     let active = true;
     async function poll() {
+      // Bỏ qua lượt poll nếu đang có thao tác ghi API khác chạy
       if (busyRef.current) return;
       const generation = epoch.current;
       try {
         const id = currentRef.current?.id;
+        // [REALTIME-SYNC]: Gọi api() từ sales-api.ts tải lại tồn kho sản phẩm và danh sách đơn để phát hiện sửa đổi từ máy khác
         const [ps, orders] = await Promise.all([api<Product[]>('products'), id ? api<Sale[]>('sales') : Promise.resolve([])]);
+        // Nếu component đã unmount hoặc có thao tác ghi xảy ra trong lúc chờ thì hủy kết quả poll này
         if (!active || busyRef.current || generation !== epoch.current) return;
         setStockProducts(ps); setRefreshError('');
         const fresh = orders.find(s => s.id === id), previous = currentRef.current;
+        // Nếu server có version mới hơn: bật cảnh báo remoteChange nếu người dùng đang sửa dở, ngược lại tự cập nhật êm
         if (fresh && previous && fresh.version > previous.version) {
           if (signature(linesRef.current) !== signature(draftOf(previous)) || metadataChanged(previous)) setRemoteChange(true);
           else { accept(fresh, true); setRemoteChange(false); }
@@ -108,37 +144,48 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
     return () => { active = false; window.clearInterval(timer); };
   }, [current?.id]);
 
+  // Đóng hộp thoại (có hỏi xác nhận nếu dirty = true tức đang có thay đổi nháp chưa lưu)
   function dismiss() { if (!dirty || window.confirm('Bỏ các thay đổi chưa lưu trong phần đang chọn và đóng đơn?')) close(); }
+  // Cập nhật số lượng hoặc ghi chú của một dòng món nháp theo khóa key
   function change(key: string, patch: Partial<Line>) { setNotice(''); setError(''); setDraft(linesRef.current.map(l => l.key === key ? { ...l, ...patch } : l)); }
+  // Xóa một dòng món khỏi phần đang chọn theo khóa key
   function remove(key: string) { setNotice(''); setError(''); setDraft(linesRef.current.filter(l => l.key !== key)); }
+  // Thêm 1 đơn vị món ăn từ thực đơn vào giỏ đang chọn (kiểm tra giới hạn tồn cửa hàng khả dụng)
   function add(p: Product) {
     if (locked) return;
+    // Bước 1: Tính phần tồn khả dụng còn lại (room) sau khi trừ tổng lượng sản phẩm p đã chọn trong giỏ
     const previous = linesRef.current, chosen = previous.filter(l => l.productId === p.id).reduce((sum, l) => sum + (positive(l.quantity) ? Number(l.quantity) : 0), 0);
     const room = round(Number(p.available) - chosen);
     if (room <= 0) { setError('Đã chọn hết lượng còn bán của ' + p.name); return; }
+    // Bước 2: Nếu món đã có dòng trong giỏ thì cộng thêm 1 (hoặc phần room còn lại), ngược lại tạo dòng mới (tối đa 100 dòng)
     const line = previous.find(l => l.productId === p.id);
     if (line && !positive(line.quantity)) { setError('Sửa số lượng của ' + p.name + ' trong phần đang chọn trước.'); return; }
     const amount = Math.min(1, room);
     if (line) change(line.key, { quantity: String(round(Number(line.quantity) + amount)) });
     else if (previous.length < 100) { setNotice(''); setError(''); setDraft([...previous, { key: 'new-' + ++nextKey.current, productId: p.id, quantity: String(amount), note: '' }]); }
   }
-  // [REALTIME-SYNC]: Tải lại tồn và danh sách hóa đơn ngay sau khi DB ghi thay đổi.
+  // [REALTIME-SYNC]: Gọi api('products') từ sales-api.ts và callback saved() của sales-app.tsx để đồng bộ tồn và danh sách đơn sau khi ghi DB
   async function refreshAfterWrite() {
     const results = await Promise.allSettled([api<Product[]>('products'), saved()]);
     if (results[0].status === 'fulfilled') setStockProducts(results[0].value);
     setRefreshError(results.some(r => r.status === 'rejected') ? 'Thao tác đã lưu, nhưng chưa tải lại được toàn bộ dữ liệu. Bấm Tải lại.' : '');
   }
+  // Tải lại thủ công dữ liệu tồn kho và bản mới nhất của đơn hiện tại (xóa cờ xung đột remoteChange)
   async function reloadOrder() {
+    // Nếu đang có thay đổi nháp chưa lưu (dirty), hỏi xác nhận trước khi nạp đè bản mới từ server
     if (busyRef.current || currentRef.current && dirty && !window.confirm('Nạp bản mới sẽ bỏ thay đổi chưa lưu trong phần đang chọn. Tiếp tục?')) return;
     if (!begin()) return;
     try {
+      // Gọi api() từ sales-api.ts lấy tồn kho mới và chi tiết đơn hiện tại
       const [ps, orders] = await Promise.all([api<Product[]>('products'), currentRef.current ? api<Sale[]>('sales') : Promise.resolve([])]);
       setStockProducts(ps); setRefreshError('');
       if (currentRef.current) { const fresh = orders.find(s => s.id === currentRef.current!.id); if (!fresh) throw new Error('Không tìm thấy đơn'); accept(fresh, true); }
       setRemoteChange(false);
     } catch (e) { setError(message(e)); } finally { finish(); }
   }
+  // Lưu nháp (confirm = false) hoặc xác nhận gọi món giữ tồn (confirm = true) lên Backend
   async function submit(confirm: boolean) {
+    // Bước 1: Chặn gửi nếu đang khóa, đơn rỗng, có lỗi dòng món/voucher hoặc SĐT chưa khớp thành viên
     if (locked || !lines.length && !confirmed.length || confirm && !lines.length) return;
     const invalid = voucherError || problems.find(Boolean);
     if (invalid) { setError(invalid); return; }
@@ -148,6 +195,7 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
     }
     if (!begin()) return;
     try {
+      // Bước 2: Gọi api() từ sales-api.ts gửi POST (tạo mới) hoặc PUT (cập nhật kèm version chống ghi đè đồng thời)
       const result = await api<Sale>(current ? 'sales/' + current.id : 'sales', current ? 'PUT' : 'POST', {
         tableId: tableId || null,
         version: current?.version,
@@ -156,30 +204,39 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
         ...(cleanPhone(phone) !== (current?.customer?.phone || '') && { customerId: member?.id || null }),
         voucherCode: cleanCode(code) || null,
       });
+      // Bước 3: Cập nhật trạng thái đơn cục bộ, báo kết quả và gọi refreshAfterWrite() đồng bộ tồn kho + danh sách đơn ngoài
       accept(result, true); setRemoteChange(false);
       setNotice(confirm ? 'Đã xác nhận ' + lines.length + ' dòng món. Có thể gọi thêm hoặc chuyển sang Tính tiền.' : 'Đã lưu nháp. Món nháp chưa giữ lượng tại cửa hàng.');
       await refreshAfterWrite();
     } catch (e) {
+      // Nếu lỗi (VD thiếu tồn hoặc xung đột version), hiển thị lỗi và nạp lại tồn mới nhất
       setError(message(e));
       try { setStockProducts(await api<Product[]>('products')); } catch { setRefreshError('Không tải được tồn mới.'); }
     } finally { finish(); }
   }
+  // Giảm hoặc bỏ bớt số lượng một món đã xác nhận (kèm lý do) và giữ nguyên các món nháp đang chọn (resetDraft = false)
   async function changeLine(body: { lineId: string; quantity: string; reason: string }) {
     if (!current || locked || !begin()) return false;
     try {
+      // Gọi api() từ sales-api.ts tới endpoint change-line kèm version kiểm soát đồng thời
       const next = await api<Sale>('sales/' + current.id + '/change-line', 'POST', { ...body, version: current.version });
       accept(next, false); setNotice('Đã cập nhật món xác nhận. Các món đang chọn vẫn được giữ trên màn hình.');
       await refreshAfterWrite(); return true;
     } catch (e) { setError(message(e)); return false; } finally { finish(); }
   }
+  // Hủy toàn bộ đơn hàng kèm lý do, giải phóng tồn giữ và chuyển sang xem biên nhận hủy
   async function cancelOrder(reason: string) {
     if (!current || locked || !reason.trim() || !begin()) return;
+    // Gọi api() từ sales-api.ts tới endpoint cancel rồi chuyển sang tab 'bill' hiển thị biên nhận đã hủy
     try { const next = await api<Sale>('sales/' + current.id + '/cancel', 'POST', { reason, version: current.version }); accept(next, true); setView('bill'); await refreshAfterWrite(); }
     catch (e) { setError(message(e)); } finally { finish(); }
   }
+  // Xác nhận thu tiền (Tiền mặt / Chuyển khoản), trừ tồn lô FEFO và đóng đơn hàng
   async function pay() {
+    // Hỏi xác nhận thu đủ số tiền (định dạng bằng money() từ sales-api.ts) trước khi chốt đơn
     if (!current || !payable || remoteChange || busyRef.current || !window.confirm('Xác nhận các món trên hóa đơn đúng thực tế và đã thu đủ ' + money(current.total) + '?')) return;
     if (!begin()) return;
+    // Gọi api() từ sales-api.ts tới endpoint pay, chuyển sang xem hóa đơn đã thanh toán và đồng bộ lại tồn
     try { const paid = await api<Sale>('sales/' + current.id + '/pay', 'POST', { method, version: current.version }); accept(paid, true); setView('bill'); setNotice('Đã thu tiền và đóng đơn.'); await refreshAfterWrite(); }
     catch (e) { setError(message(e)); } finally { finish(); }
   }

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: reference-cart-drawer.tsx
+ * VAI TRÒ: Ngăn kéo (Drawer) giỏ hàng trượt lên giúp khách xem nhanh món đã chọn, chỉnh số lượng/ghi chú, chọn bàn và áp khuyến mãi mà không rời trang thực đơn.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng giỏ hàng & đặt món; dùng CartContext, gọi fetchProducts (lib/api.ts) để đồng bộ tồn kho, nhúng PromotionPicker, CartAvailability và TableSelectorModal.
+ */
+
 import Link from "next/link";
 import { PromotionPicker } from './promotion-picker';
 import { CartAvailability } from './cart-availability';
@@ -12,25 +18,35 @@ import { ProductImage } from "./product-image";
 import { TableSelectorModal } from "./table-selector-modal";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "./ui/drawer";
 
+/**
+ * Component ngăn kéo giỏ hàng (Cart Drawer): nhận callback onOpenChange để đóng/mở và hiển thị toàn bộ thao tác giỏ hàng.
+ */
 export function ReferenceCartDrawer({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  // Gọi useCart (context/cart-context.tsx) lấy toàn bộ dữ liệu và hàm thao tác giỏ hàng
   const cart = useCart();
+  // State bật/tắt hộp thoại chọn bàn và cờ cảnh báo nếu không đồng bộ được tồn kho mới nhất
   const [choosingTable, setChoosingTable] = useState(false);
   const [syncWarning, setSyncWarning] = useState(false);
   const { syncWithProducts } = cart;
+  // Gọi formatTableDisplayLabel (lib/format.ts) tạo chuỗi hiển thị tên bàn + khu vực
   const table = formatTableDisplayLabel(cart.tableName, cart.tableCode, cart.tableArea);
 
+  // Bước 1: Khi mở ngăn kéo giỏ hàng, gọi API lấy danh sách món mới nhất để đồng bộ tồn kho và giá
   useEffect(() => {
     const controller = new AbortController();
+    // [REALTIME-SYNC]: Gọi fetchProducts (lib/api.ts) lấy tồn kho mới nhất rồi truyền vào syncWithProducts (context/cart-context.tsx)
     fetchProducts(undefined, controller.signal)
       .then(products => {
         if (!controller.signal.aborted) syncWithProducts(products);
       })
       .catch(() => {
+        // Nếu mất mạng thì bật cảnh báo mềm cho khách biết tồn kho sẽ được kiểm tra lại lúc gửi đơn
         if (!controller.signal.aborted) setSyncWarning(true);
       });
     return () => controller.abort();
   }, [syncWithProducts]);
 
+  // Nếu khách bấm "Thay đổi" bàn thì tạm hiển thị TableSelectorModal thay cho ngăn kéo giỏ hàng
   if (choosingTable) return <TableSelectorModal open onClose={() => setChoosingTable(false)} />;
 
   return (

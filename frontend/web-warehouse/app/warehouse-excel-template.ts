@@ -1,3 +1,8 @@
+/**
+ * FILE: warehouse-excel-template.ts
+ * VAI TRÒ: Sinh và tải xuống file Excel (.xlsx) mẫu nhập kho gồm 3 sheet: `MauNhapKho` (dữ liệu mẫu), `DanhMucHang` và `DanhMucNCC` để tra cứu nhanh.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ nút "Tải mẫu Excel (.xlsx)" trong `receipt-editor.tsx`.
+ */
 import * as XLSX from 'xlsx';
 import { plusDaysIso, vietnamTodayIso, type ExcelCatalogItem } from './warehouse-values';
 
@@ -8,6 +13,7 @@ export function downloadReceiptTemplate(
   suppliers: { code?: string; name: string }[] = [],
   usedLotCodes?: Iterable<string>,
 ): void {
+  // Bước 1: Tạo các dòng mẫu lấy từ 3 mặt hàng đầu tiên trong danh mục (hoặc dữ liệu mẫu mặc định nếu danh mục trống)
   const today = vietnamTodayIso();
   const defaultExpiry = plusDaysIso(today, 180);
   const sampleLot = '';
@@ -61,6 +67,7 @@ export function downloadReceiptTemplate(
             },
       ];
 
+  // Bước 2: Ghép sheet mẫu nhập kho + 2 sheet danh mục tham chiếu (Hàng hóa & Nhà cung cấp) rồi tải file .xlsx xuống
   const wb = XLSX.utils.book_new();
   const wsMain = XLSX.utils.json_to_sheet(sampleRows);
   wsMain['!cols'] = [

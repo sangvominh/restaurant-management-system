@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: payroll-lines.tsx
+ * VAI TRÒ: Bảng chi tiết các dòng lương nhân viên trong một kỳ lương, cho phép click chỉnh sửa trực tiếp (inline edit) ngày công, lương cơ bản, phụ cấp, thưởng doanh số, khấu trừ và in phiếu lương cá nhân.
+ * LUỒNG NGHIỆP VỤ: Phân hệ Bảng lương -> được nhúng trong Subform của `payroll-manager.tsx`, gọi callback `update` và `print`.
+ */
 
 import { useState } from 'react';
 import type { PayrollLineDto } from './admin-api';
@@ -7,8 +12,10 @@ import { Icon } from './admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+// Kiểu dòng lương có thể chỉnh sửa trên UI (lược bỏ sheetId)
 export type EditablePayrollLine = Omit<PayrollLineDto, 'sheetId'>;
 
+// Cấu hình các cột số liệu cho phép sửa trực tiếp kèm bước nhảy và giới hạn ngày công
 const columns = [
   { field: 'workDays', label: 'Ngày công', step: 0.1, max: 31 },
   { field: 'baseSalary', label: 'Lương cơ bản', step: 100_000 },
@@ -19,6 +26,10 @@ const columns = [
 
 export type PayrollAmountField = (typeof columns)[number]['field'];
 
+/**
+ * Component bảng dòng lương chi tiết (`PayrollLines`).
+ * Tự khóa chỉnh sửa khi `readOnly = true` (bảng lương đã chốt) và hiển thị dòng tổng cộng quỹ lương ở cuối bảng.
+ */
 export default function PayrollLines({ lines, readOnly, busy, totalNet, update, print }: {
   lines: EditablePayrollLine[];
   readOnly: boolean;
@@ -27,6 +38,7 @@ export default function PayrollLines({ lines, readOnly, busy, totalNet, update, 
   update: (id: string, field: PayrollAmountField, value: string) => void;
   print: (line: EditablePayrollLine) => void;
 }) {
+  // State lưu khóa ô đang mở sửa trực tiếp (`line.id + column.field`), undefined nghĩa là không có ô nào đang nhập
   const [editing, setEditing] = useState<string>();
   return (
     <div className="payroll-lines-wrap">
@@ -40,18 +52,22 @@ export default function PayrollLines({ lines, readOnly, busy, totalNet, update, 
           </tr>
         </thead>
         <tbody>
+          {/* Duyệt từng dòng nhân viên trong prop `lines` */}
           {lines.map((line) => (
             <tr key={line.id}>
               <td><strong>{line.employee.name}</strong><small>{line.employee.code}</small></td>
               {columns.map((column) => (
                 <td className="number" key={column.field}>
+                  {/* Nhánh 1: Bảng lương đã chốt (`readOnly=true`) -> chỉ hiển thị số tĩnh (dùng `formatVnd` từ `admin-excel.ts` cho cột tiền) */}
                   {readOnly ? (
                     column.field === 'workDays' ? line.workDays : formatVnd(line[column.field])
                   ) : editing !== line.id + column.field ? (
+                    /* Nhánh 2: Chưa click vào ô này -> hiển thị nút số để người dùng bấm mở ô nhập inline */
                     <Button type="button" variant="ghost" size="sm" className="tw:w-full tw:justify-end tw:px-1 tw:tabular-nums" disabled={busy} onClick={() => setEditing(line.id + column.field)}>
                       {column.field === 'workDays' ? line.workDays : formatVnd(line[column.field])}
                     </Button>
                   ) : (
+                    /* Nhánh 3: Đang sửa trực tiếp -> hiện Input tự bôi đen khi focus, nhấn Enter hoặc blur để đóng và gọi prop `update()` tính lại thực lĩnh */
                     <Input
                       autoFocus
                       onFocus={(event) => event.target.select()}
@@ -76,8 +92,10 @@ export default function PayrollLines({ lines, readOnly, busy, totalNet, update, 
                   )}
                 </td>
               ))}
+              {/* Cột Thực lĩnh định dạng bằng `formatVnd()` (từ `admin-excel.ts`) */}
               <td className="payroll-net-cell">{formatVnd(line.netSalary)}</td>
               <td>
+                {/* Bấm nút máy in gọi prop `print(line)` -> mở cửa sổ in phiếu lương cá nhân trong `payroll-print.ts` */}
                 <Button type="button" variant="outline" size="icon-sm" disabled={busy}
                   aria-label={`In phiếu lương ${line.employee.name}`} onClick={() => print(line)}>
                   <Icon name="printer" />
@@ -86,6 +104,7 @@ export default function PayrollLines({ lines, readOnly, busy, totalNet, update, 
             </tr>
           ))}
         </tbody>
+        {/* Hàng chân bảng cộng dồn từng cột số tiền và hiển thị `totalNet` truyền từ `PayrollManager` */}
         <tfoot className="payroll-tfoot">
           <tr>
             <td>Tổng cộng ({lines.length} nhân viên)</td>

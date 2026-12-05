@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: promotions-manager.tsx
+ * VAI TRÒ: Màn hình Quản lý Khuyến mãi & Voucher theo 3 nhóm (Theo hóa đơn, Theo sản phẩm, Mã voucher), hỗ trợ tìm kiếm và Nhập/Xuất Excel.
+ * LUỒNG NGHIỆP VỤ: Gọi API `promotions` và `promotions/bulk`; nhúng `PromotionForm` (tạo/sửa chi tiết) và `VoucherBatchForm` (phát hành hàng loạt mã voucher).
+ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { exportRowsToXlsx, readObjectsFromXlsx } from './excel-utils';
@@ -14,6 +19,7 @@ const categories: Record<PromotionCategory, string> = {
   VOUCHER: 'Mã voucher',
 };
 
+// Xác định nhãn trạng thái hiển thị thực tế của khuyến mãi dựa trên trạng thái bật/tắt, thời hạn và số lượt đã dùng
 function promotionStatus(row: ManagedPromotion, now: number) {
   if (row.status !== 'ACTIVE') return 'Ngừng áp dụng';
   if (now < Date.parse(row.startAt)) return 'Chưa bắt đầu';
@@ -22,6 +28,7 @@ function promotionStatus(row: ManagedPromotion, now: number) {
   return 'Đang áp dụng';
 }
 
+// Tạo danh sách các dòng mô tả điều kiện áp dụng khuyến mãi để hiển thị trên bảng
 function promotionConditions(row: ManagedPromotion) {
   const conditions: string[] = [];
   if (row.category === 'PRODUCT') {
@@ -49,7 +56,11 @@ const excelFields = {
   description: 'Ghi chú',
 };
 
+/**
+ * Component quản lý toàn bộ chương trình khuyến mãi và mã voucher dạng Master–Detail.
+ */
 export default function PromotionsManager({ products }: { products: Product[] }) {
+  // category = tab loại khuyến mãi ('ORDER' | 'PRODUCT' | 'VOUCHER'); selected = id đang xem ở cột phải (null = form tạo mới, undefined = đóng)
   const [category, setCategory] = useState<PromotionCategory>('ORDER');
   const [promotions, setPromotions] = useState<ManagedPromotion[]>([]);
   const [selected, setSelected] = useState<string | null | undefined>();
@@ -62,11 +73,13 @@ export default function PromotionsManager({ products }: { products: Product[] })
   const upload = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLDivElement>(null);
 
+  // Tải toàn bộ danh sách khuyến mãi từ Backend qua api() từ sales-api.ts
   const load = useCallback(async () => {
     const next = await api<ManagedPromotion[]>('promotions');
     setPromotions(next);
   }, []);
 
+  // Làm mới danh sách khuyến mãi có bật trạng thái bận (busy) và hiển thị lỗi nếu thất bại
   async function refresh() {
     setBusy(true);
     setError('');
@@ -79,12 +92,14 @@ export default function PromotionsManager({ products }: { products: Product[] })
     }
   }
 
+  // Effect tải danh sách khuyến mãi lần đầu khi mở màn hình
   useEffect(() => {
     load()
       .catch(error => setError(error instanceof Error ? error.message : 'Không tải được khuyến mãi'))
       .finally(() => setBusy(false));
   }, [load]);
 
+  // Effect lắng nghe phím tắt toàn cục: Esc đóng form chi tiết; Ctrl+K hoặc '/' đưa con trỏ vào ô tìm kiếm
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
       if (event.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]')) return;
@@ -99,16 +114,18 @@ export default function PromotionsManager({ products }: { products: Product[] })
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  // [REUSE-LIST-SEARCH]: Lọc mã, tên và món trên danh sách khuyến mãi đã tải trong RAM.
+  // [REUSE-LIST-SEARCH]: Lọc mảng promotions trên RAM theo tab category và từ khóa không dấu (dùng normalizeVi() từ lookup-picker-modal.tsx)
   const rows = useMemo(() => {
     const keyword = normalizeVi(search.trim());
     return promotions.filter(promo => promo.category === category && normalizeVi(
       [promo.code, promo.name, promo.product?.name].filter(Boolean).join(' '),
     ).includes(keyword));
   }, [promotions, category, search]);
+  // active = bản ghi khuyến mãi đang mở chỉnh sửa ở cột phải (PromotionForm)
   const active = promotions.find(promotion => promotion.id === selected);
   const now = Date.now();
 
+  // Tải file Excel mẫu chứa đầy đủ cột chuẩn bằng exportRowsToXlsx() (excel-utils.ts) và todayVN()/shiftDay() (sales-dates.ts)
   function template() {
     exportRowsToXlsx('mau-khuyen-mai', 'Khuyến mãi', Object.values(excelFields), [
       ['BBQ-DEMO', 'Giảm 10% cho đơn từ 500.000', 'ORDER', 'PERCENT', 10, 500000, 100000, '', '',
@@ -116,12 +133,15 @@ export default function PromotionsManager({ products }: { products: Product[] })
     ]);
   }
 
+  // Đọc file Excel (.xlsx) bằng readObjectsFromXlsx() (excel-utils.ts), chuyển ngày YYYY-MM-DD sang ISO +07:00 và gửi API tạo/cập nhật hàng loạt
   async function importExcel(file: File) {
     setError('');
     setNotice('');
     setBusy(true);
     try {
+      // Bước 1: Đọc toàn bộ dòng dữ liệu từ file Excel upload
       const entries = await readObjectsFromXlsx(file);
+      // Bước 2: Ánh xạ tiêu đề cột tiếng Việt sang tên trường API và gắn giờ đầu/cuối ngày (+07:00) cho startAt/endAt
       const items = entries.map(row => Object.fromEntries(
         Object.entries(excelFields).map(([key, title]) => {
           const value = row[title] || '';
@@ -131,7 +151,7 @@ export default function PromotionsManager({ products }: { products: Product[] })
           return [key, value];
         }),
       ));
-      // [REALTIME-SYNC]: Lưu danh mục Excel vào DB và tải lại danh sách.
+      // Bước 3: [REALTIME-SYNC] Gọi api('promotions/bulk', 'POST') từ sales-api.ts lưu vào DB rồi gọi load() tải lại danh sách
       const result = await api<{ created: number; updated: number }>('promotions/bulk', 'POST', { items });
       await load();
       setNotice(`Đã tạo ${result.created} và cập nhật ${result.updated} khuyến mãi.`);

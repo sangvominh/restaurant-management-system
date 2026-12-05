@@ -1,3 +1,8 @@
+/**
+ * FILE: admin-report.controller.ts
+ * VAI TRÒ: Cung cấp API báo cáo tổng hợp toàn hệ thống (/api/admin/reports/system) theo năm.
+ * LUỒNG NGHIỆP VỤ: Xác thực qua CatalogGuard, kiểm tra quyền xem báo cáo rồi gọi AdminReportService.
+ */
 import { Controller, ForbiddenException, Get, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { CatalogGuard } from '../catalog/catalog.guard.js';
@@ -11,6 +16,7 @@ type R = Request & { catalogUser: AdminUser };
 export class AdminReportController {
   constructor(private readonly reports: AdminReportService) {}
 
+  // GET /api/admin/reports/system?year=YYYY: Lấy báo cáo tổng hợp doanh thu, quỹ lương, nhân sự và khách hàng theo năm
   @Get('system')
   getSystemReport(
     @Query('year') year: string | undefined,

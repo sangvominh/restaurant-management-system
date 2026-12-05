@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: session-context.tsx
+ * VAI TRÒ: Quản lý phiên truy cập của khách hàng (nhận diện thiết bị, tự động bắt mã bàn QR từ URL, lưu lịch sử 20 đơn đặt gần nhất vào localStorage).
+ * LUỒNG NGHIỆP VỤ: Dùng chung toàn app web; liên kết với CartContext (gắn bàn tự động), gọi fetchDiningTable (lib/api.ts) và cung cấp SessionProvider, useSession().
+ */
+
 import {
   createContext,
   useCallback,
@@ -34,6 +40,9 @@ interface StoredSessionMeta {
   tableVerificationError: string | null;
 }
 
+/**
+ * Đọc metadata phiên truy cập (thời điểm vào, nguồn QR/thủ công/mang đi, trạng thái xác thực bàn) từ localStorage.
+ */
 function readStoredSessionMeta(): StoredSessionMeta {
   const nowIso = new Date().toISOString();
   if (typeof window === "undefined") {
@@ -89,6 +98,9 @@ function readStoredSessionMeta(): StoredSessionMeta {
   }
 }
 
+/**
+ * Lưu metadata phiên truy cập xuống localStorage.
+ */
 function writeStoredSessionMeta(meta: StoredSessionMeta) {
   if (typeof window === "undefined") return;
   try {
@@ -98,6 +110,9 @@ function writeStoredSessionMeta(meta: StoredSessionMeta) {
   }
 }
 
+/**
+ * Đọc danh sách tóm tắt các đơn hàng gần đây (tối đa 20 đơn) từ localStorage.
+ */
 function readStoredOrders(): TrackedOrderSummary[] {
   if (typeof window === "undefined") return [];
   try {
@@ -119,6 +134,9 @@ function readStoredOrders(): TrackedOrderSummary[] {
   }
 }
 
+/**
+ * Ghi danh sách đơn hàng gần đây xuống localStorage.
+ */
 function writeStoredOrders(orders: TrackedOrderSummary[]) {
   if (typeof window === "undefined") return;
   try {
@@ -131,6 +149,9 @@ function writeStoredOrders(orders: TrackedOrderSummary[]) {
   }
 }
 
+/**
+ * Chuyển đổi đối tượng đơn hàng đầy đủ từ API sang bản tóm tắt gọn để lưu lịch sử phiên.
+ */
 function toOrderSummary(order: CustomerOrder): TrackedOrderSummary {
   return {
     code: order.code,
@@ -160,9 +181,14 @@ export interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+/**
+ * Provider quản lý phiên truy cập khách hàng, tự động kích hoạt QrTableAutoCapture để bắt mã bàn từ URL.
+ */
 export function SessionProvider({ children }: { children: ReactNode }) {
+  // Gọi useCart (context/cart-context.tsx) để đọc bàn hiện tại và truyền hàm setDiningTable cho bộ bắt mã QR
   const { tableId, tableCode, setDiningTable } = useCart();
 
+  // State lưu thông tin thiết bị (OS/trình duyệt), metadata phiên vào quán, danh sách 20 đơn gần đây và cờ đang xác thực QR
   const [device, setDevice] = useState<DeviceEnvironmentInfo>(DEFAULT_DEVICE_ENV);
   const [meta, setMeta] = useState<StoredSessionMeta>(() => ({
     enteredAt: "",
@@ -174,7 +200,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [recentOrders, setRecentOrders] = useState<TrackedOrderSummary[]>([]);
   const [isResolvingQrTable, setIsResolvingQrTable] = useState(false);
 
-  // Hydrate client environment + stored session + tracked orders on mount
+  // Sau khi render phía trình duyệt (mount): gọi detectDeviceEnvironment (lib/device.ts) và khôi phục phiên + lịch sử đơn từ localStorage
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDevice(detectDeviceEnvironment());
@@ -184,6 +210,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, []);
 
+  // Hàm nội bộ cập nhật metadata phiên đồng thời ghi bền vững xuống localStorage qua writeStoredSessionMeta
   const updateMeta = useCallback(
     (updater: (prev: StoredSessionMeta) => StoredSessionMeta) => {
       setMeta((prev) => {
@@ -196,6 +223,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // Đánh dấu nguồn chọn bàn (quét QR / chọn tay / mang đi), kết quả xác thực với server và thời điểm chọn
   const markTableSelected = useCallback(
     (options: {
       source: TableEntrySource;
@@ -215,9 +243,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [updateMeta],
   );
 
+  // Ghi nhận hoặc cập nhật 1 đơn hàng vào đầu danh sách đơn gần đây của thiết bị (giữ tối đa MAX_TRACKED_ORDERS = 20 đơn)
   const recordOrder = useCallback((order: CustomerOrder) => {
     const summary = toOrderSummary(order);
     setRecentOrders((prev) => {
+      // Lọc bỏ bản ghi cũ cùng mã đơn rồi đưa bản mới nhất lên đầu mảng
       const filtered = prev.filter((item) => item.code !== summary.code);
       const next = [summary, ...filtered].slice(0, MAX_TRACKED_ORDERS);
       writeStoredOrders(next);
@@ -225,6 +255,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Xóa 1 mã đơn cụ thể khỏi lịch sử theo dõi trên thiết bị
   const removeTrackedOrder = useCallback((code: string) => {
     const normalized = code.trim().toUpperCase();
     setRecentOrders((prev) => {
@@ -234,6 +265,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Đếm số lượng đơn hàng đang hoạt động (chờ xác nhận PENDING hoặc đang phục vụ CONFIRMED) để hiện badge thông báo
   const activeOrderCount = useMemo(
     () =>
       recentOrders.filter(
@@ -318,9 +350,11 @@ function QrTableAutoCapture({
   const targetCodeToResolve =
     urlTableParam || (!tableId && tableCode ? tableCode : "");
 
+  // Tự động gọi fetchDiningTable (lib/api.ts) xác thực mã bàn khi phát hiện tham số QR trên URL hoặc bàn cũ chưa có UUID
   useEffect(() => {
     if (!targetCodeToResolve) return;
 
+    // Tránh gọi lại API lặp vô ích nếu đúng mã bàn đó đã được xác thực thành công trước đó
     const resolveKey = `${urlTableParam ? "qr" : "saved"}::${targetCodeToResolve.toLowerCase()}`;
     if (
       urlTableParam &&
@@ -334,6 +368,7 @@ function QrTableAutoCapture({
     const controller = new AbortController();
     setIsResolvingQrTable(true);
 
+    // Gọi fetchDiningTable (lib/api.ts) lấy thông tin bàn từ server rồi cập nhật vào CartContext (setDiningTable) và SessionContext (markTableSelected)
     fetchDiningTable(targetCodeToResolve, controller.signal)
       .then(({ table, verified, error }) => {
         if (controller.signal.aborted) return;
@@ -370,6 +405,9 @@ function QrTableAutoCapture({
   return null;
 }
 
+/**
+ * Hook useSession: lấy thông tin phiên truy cập, danh sách đơn gần đây và các hàm cập nhật trạng thái bàn/đơn.
+ */
 export function useSession(): SessionContextValue {
   const ctx = useContext(SessionContext);
   if (!ctx) {

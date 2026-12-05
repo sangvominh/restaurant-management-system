@@ -1,3 +1,9 @@
+/**
+ * FILE: (tabs)/index.tsx
+ * VAI TRÒ: Màn hình Thực đơn chính trên ứng dụng di động khách hàng (danh mục bên trái, danh sách món, tìm kiếm tiếng Việt, lọc còn hàng/sắp xếp giá và nhận diện mã bàn QR).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng xem thực đơn & chọn món; gọi getMenuCategories, getMenuProducts, lookupDiningTable (services/menu-api.ts), đồng bộ CartContext và điều hướng tới /product/[id], /cart.
+ */
+
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -33,6 +39,9 @@ type SortOption = 'default' | 'price_asc' | 'price_desc';
 
 const QUICK_SEARCH_TAGS = ['Sườn heo', 'Brisket', 'Xúc xích', 'Khoai tây', 'Đồ uống'];
 
+/**
+ * Làm sạch tiền tố dữ liệu mẫu "[BBQ mẫu]" khỏi tên danh mục trước khi hiển thị.
+ */
 function cleanCategoryLabel(name: string): string {
   return name.replace(/^\[BBQ mẫu\]\s*/i, '');
 }
@@ -43,9 +52,14 @@ const SORT_LABELS: Record<SortOption, string> = {
   price_desc: 'Giá ↓',
 };
 
+/**
+ * Component màn hình Thực đơn chính (HomeScreen): quản lý tìm kiếm, lọc danh mục, đồng bộ tồn kho thời gian thực và thao tác thêm món nhanh.
+ */
 export default function HomeScreen() {
+  // Gọi useTheme (hooks/use-theme.ts) lấy bảng màu giao diện sáng/tối và đọc tham số URL (?table=, ?categoryId=, ?reselect=)
   const theme = useTheme();
   const params = useLocalSearchParams<{ table?: string; categoryId?: string; reselect?: string }>();
+  // Gọi useCart (context/cart-context.tsx) lấy bàn đang chọn và các hàm thao tác giỏ hàng / đồng bộ tồn kho
   const {
     selectedTable,
     getItemQuantity,
@@ -56,12 +70,14 @@ export default function HomeScreen() {
     syncWithMenuProducts,
   } = useCart();
 
+  // State lưu toàn bộ danh sách món ăn, danh mục, cờ đang tải lần đầu, chế độ dữ liệu mẫu offline và thông báo lỗi
   const [allProducts, setAllProducts] = useState<MenuProduct[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // State lưu danh mục đang chọn và từ khóa tìm kiếm; tự động đồng bộ khi nhận params.categoryId từ giỏ hàng ("Chọn lại")
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const selectionRoute = `${params.categoryId ?? ''}:${params.reselect ?? ''}`;
@@ -73,23 +89,28 @@ export default function HomeScreen() {
       setSearchQuery('');
     }
   }
+  // Gọi useDebouncedValue (hooks/use-debounced-value.ts) trì hoãn 300ms khi gõ tìm kiếm để tránh gọi API liên tục mỗi ký tự
   const debouncedQuery = useDebouncedValue(searchQuery, 300);
+  // State lưu bộ lọc "Còn hàng", thứ tự sắp xếp giá, modal chọn bàn, trạng thái kéo làm mới và thông báo nổi (toast)
   const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [tableModalVisible, setTableModalVisible] = useState<boolean>(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // Ref ghi nhớ mã bàn QR đã xử lý để không gọi lại lookupDiningTable nhiều lần cho cùng 1 mã
   const handledTableParamRef = useRef<string | null>(null);
 
-  // Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
+  // Bước 1: Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
   useEffect(() => {
     const controller = new AbortController();
+    // [REALTIME-SYNC]: Gọi song song getMenuCategories và getMenuProducts (services/menu-api.ts) lấy thực đơn mới nhất
     Promise.all([
       getMenuCategories(controller.signal),
       getMenuProducts(undefined, controller.signal),
     ])
       .then(([liveCategories, liveProducts]) => {
+        // Thành công: lưu dữ liệu thật vào state, tắt preview mode và gọi syncWithMenuProducts (context/cart-context.tsx) cập nhật tồn kho giỏ
         setCategories(liveCategories);
         setAllProducts(liveProducts);
         setIsPreviewMode(false);
@@ -100,6 +121,7 @@ export default function HomeScreen() {
       })
       .catch(error => {
         if (!controller.signal.aborted) {
+          // Kiểm tra isPreviewFallbackEnabled (services/api-client.ts): nếu bật chế độ mẫu offline thì dùng PREVIEW_PRODUCTS, ngược lại báo lỗi mạng
           if (isPreviewFallbackEnabled()) {
             setCategories(PREVIEW_CATEGORIES);
             setAllProducts(PREVIEW_PRODUCTS);
@@ -198,6 +220,9 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  /**
+   * Kéo để làm mới (pull-to-refresh): tải lại danh mục và danh sách món ăn mới nhất từ server.
+   */
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -233,10 +258,12 @@ export default function HomeScreen() {
     }
   }, [syncWithMenuProducts]);
 
+  // Xử lý bấm nút "+" trên thẻ món: nếu món đã có trong giỏ thì gọi incrementItem, chưa có thì gọi addItem (context/cart-context.tsx)
   const handleIncrement = useCallback(
     (product: MenuProduct) => {
       const currentQty = getItemQuantity(product.id);
       const result = currentQty > 0 ? incrementItem(product.id) : addItem(product);
+      // Nếu có thông báo cảnh báo (VD: chạm giới hạn tồn kho) thì hiện toast
       if (result.message) {
         setToast(result.message);
       }
@@ -244,6 +271,7 @@ export default function HomeScreen() {
     [addItem, getItemQuantity, incrementItem],
   );
 
+  // Xử lý bấm nút "-" trên thẻ món: gọi decrementItem (context/cart-context.tsx) để giảm 1 bước số lượng
   const handleDecrement = useCallback(
     (product: MenuProduct) => {
       decrementItem(product.id);
@@ -251,6 +279,7 @@ export default function HomeScreen() {
     [decrementItem],
   );
 
+  // Mở màn hình chi tiết món (/product/[id]) khi khách bấm vào thẻ món
   const handleOpenProduct = useCallback((product: MenuProduct) => {
     router.push({
       pathname: '/product/[id]',
@@ -258,10 +287,12 @@ export default function HomeScreen() {
     });
   }, []);
 
+  // Mở màn hình giỏ hàng (/cart) khi khách bấm thanh nổi phía dưới
   const handleOpenCart = useCallback(() => {
     router.push('/cart');
   }, []);
 
+  // Xoay vòng 3 chế độ sắp xếp giá: Mặc định -> Giá tăng dần -> Giá giảm dần
   const cycleSortOption = useCallback(() => {
     setSortOption(prev =>
       prev === 'default'
@@ -272,14 +303,18 @@ export default function HomeScreen() {
     );
   }, []);
 
+  // [REUSE-LIST-SEARCH]: Lọc danh sách món trên RAM theo danh mục, trạng thái còn hàng, từ khóa tiếng Việt không dấu (matchesVietnameseSearch từ utils/search.ts) và sắp xếp giá
   const filteredProducts = useMemo(() => {
     const matched = allProducts.filter(product => {
+      // Nhánh 1: Nếu đang chọn 1 danh mục cụ thể thì loại bỏ các món thuộc danh mục khác
       if (selectedCategoryId && product.category.id !== selectedCategoryId) {
         return false;
       }
+      // Nhánh 2: Nếu bật bộ lọc "Còn hàng" thì loại bỏ món hết hàng hoặc tồn kho <= 0 (dùng parseDecimal từ utils/format.ts)
       if (onlyInStock && (!product.inStock || parseDecimal(product.available) <= 0)) {
         return false;
       }
+      // Nhánh 3: Nếu có từ khóa tìm kiếm thì đối chiếu tên, mã, danh mục, mô tả bằng matchesVietnameseSearch (utils/search.ts)
       if (
         searchQuery.trim() &&
         !matchesVietnameseSearch(
@@ -300,6 +335,7 @@ export default function HomeScreen() {
       if (a.inStock !== b.inStock) {
         return a.inStock ? -1 : 1;
       }
+      // Sắp xếp theo giá tăng dần hoặc giảm dần nếu người dùng chọn
       if (sortOption === 'price_asc') {
         return parseDecimal(a.sellingPrice) - parseDecimal(b.sellingPrice);
       }

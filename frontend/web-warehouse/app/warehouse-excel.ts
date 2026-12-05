@@ -1,3 +1,8 @@
+/**
+ * FILE: warehouse-excel.ts
+ * VAI TRÒ: Cung cấp các hàm xuất file Excel (.xlsx) cho danh sách phiếu nhập, chi tiết 1 phiếu nhập và bảng tồn kho hiện tại.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ `receipt-workspace.tsx`, `receipt-detail.tsx` và `stock-dashboard.tsx`.
+ */
 import * as XLSX from 'xlsx';
 import { vietnamTodayIso } from './warehouse-values';
 
@@ -28,6 +33,7 @@ export function exportReceiptsListExcel(
   receipts: ExportReceiptSummary[],
   kind: 'material' | 'product',
 ): void {
+  // Bước 1: Tạo mảng dòng tổng hợp cho sheet 1 (DanhSachPhieuNhap), tính tổng tiền từng phiếu và làm tròn 2 số lẻ
   const summaryRows = receipts.map((r, idx) => {
     const totalAmount = r.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
     return {
@@ -43,6 +49,7 @@ export function exportReceiptsListExcel(
     };
   });
 
+  // Bước 2: Trải phẳng toàn bộ dòng hàng của tất cả phiếu vào sheet 2 (ChiTietDongNhap); chỉ thêm cột NSX khi kind === 'product'
   const detailRows: Record<string, string | number>[] = [];
   for (const r of receipts) {
     for (const l of r.lines) {
@@ -63,6 +70,7 @@ export function exportReceiptsListExcel(
     }
   }
 
+  // Bước 3: Khởi tạo workbook XLSX, gắn thêm dòng "Tổng cộng" vào cuối sheet 1 và thiết lập độ rộng cột (!cols)
   const wb = XLSX.utils.book_new();
   const total = summaryRows.reduce((sum, row) => sum + row['Tổng tiền (VND)'], 0);
   const wsSummary = XLSX.utils.json_to_sheet<Record<string, string | number>>([
@@ -82,6 +90,7 @@ export function exportReceiptsListExcel(
   ];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'DanhSachPhieuNhap');
 
+  // Nếu có dòng chi tiết thì gắn thêm sheet ChiTietDongNhap vào workbook
   if (detailRows.length) {
     const wsDetail = XLSX.utils.json_to_sheet(detailRows);
     wsDetail['!cols'] = [
@@ -101,6 +110,7 @@ export function exportReceiptsListExcel(
     XLSX.utils.book_append_sheet(wb, wsDetail, 'ChiTietDongNhap');
   }
 
+  // Bước 4: Gọi vietnamTodayIso (từ warehouse-values.ts) lấy ngày hôm nay ghép vào tên file rồi kích hoạt tải file .xlsx
   const stamp = vietnamTodayIso().replaceAll('-', '');
   const prefix = kind === 'product' ? 'DS_Phieu_Nhap_TP' : 'DS_Phieu_Nhap_NVL';
   XLSX.writeFile(wb, `${prefix}_${stamp}.xlsx`);
@@ -111,6 +121,7 @@ export function exportSingleReceiptExcel(
   doc: ExportReceiptSummary,
   kind: 'material' | 'product',
 ): void {
+  // Bước 1: Tính tổng tiền toàn phiếu và dựng mảng 2 chiều (AOA) phần tiêu đề + thông tin đầu phiếu + dòng header bảng
   const totalAmount = doc.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
   const rows: (string | number)[][] = [
     [kind === 'product' ? 'PHIẾU NHẬP KHO THÀNH PHẨM MUA SẴN' : 'PHIẾU NHẬP KHO NGUYÊN VẬT LIỆU'],
@@ -124,6 +135,7 @@ export function exportSingleReceiptExcel(
       : ['STT', 'Mã lô', 'Mã hàng', 'Tên nguyên vật liệu', 'ĐVT', 'HSD', 'Số lượng', 'Đơn giá (VND)', 'Thành tiền (VND)'],
   ];
 
+  // Bước 2: Đẩy từng dòng hàng vào mảng rows (nhánh if có thêm cột NSX cho thành phẩm, nhánh else bỏ cột NSX cho NVL)
   doc.lines.forEach((l, index) => {
     const lineTotal = Math.round(l.quantity * l.unitPrice * 100) / 100;
     if (kind === 'product') {
@@ -154,6 +166,7 @@ export function exportSingleReceiptExcel(
     }
   });
 
+  // Bước 3: Chèn dòng tổng cộng căn đúng cột Thành tiền (cột 10 với thành phẩm, cột 9 với NVL) rồi xuất file .xlsx
   rows.push([]);
   if (kind === 'product') {
     rows.push(['', '', '', '', '', '', '', '', 'TỔNG CỘNG:', Math.round(totalAmount * 100) / 100]);
@@ -179,6 +192,7 @@ export function exportSingleReceiptExcel(
   XLSX.writeFile(wb, `PhieuNhap_${doc.code}.xlsx`);
 }
 
+/** Xuất bảng tồn kho hiện tại (NVL hoặc thành phẩm) ra file Excel (.xlsx) gồm 1 sheet `TonKho`. */
 export function exportStockExcel(rows: {
   code: string;
   name: string;
@@ -190,6 +204,7 @@ export function exportStockExcel(rows: {
   storeStock?: string;
   minimum?: string;
 }[], kind: 'materials' | 'products') {
+  // Chuyển danh sách tồn kho thành sheet Excel (cột cuối là "Tồn tối thiểu" nếu xem NVL, hoặc "Tồn cửa hàng" nếu xem thành phẩm)
   const sheet = XLSX.utils.json_to_sheet(rows.map(row => ({
     'Mã hàng': row.code,
     'Tên hàng': row.name,
@@ -203,5 +218,6 @@ export function exportStockExcel(rows: {
   sheet['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 20 }, { wch: 10 }, ...Array.from({ length: 4 }, () => ({ wch: 16 }))];
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, 'TonKho');
+  // Gọi vietnamTodayIso (từ warehouse-values.ts) gắn ngày xuất vào tên file
   XLSX.writeFile(book, `TonKho_${kind === 'materials' ? 'NVL' : 'TP'}_${vietnamTodayIso()}.xlsx`);
 }

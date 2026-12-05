@@ -1,3 +1,9 @@
+/**
+ * FILE: api.ts
+ * VAI TRÒ: Tầng giao tiếp HTTP (API client) của ứng dụng Khách hàng trên web, gọi toàn bộ API public (danh mục, món ăn, bàn, báo giá, gửi đơn, theo dõi đơn) và API thành viên.
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi các trang và component (reference-menu, cart, checkout, orders, table-selector-modal, member-account, promotion-picker).
+ */
+
 import { cleanCategoryName } from "./format";
 import type {
   CategoryItem,
@@ -11,6 +17,9 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000"
 ).replace(/\/+$/, "");
 
+/**
+ * Lớp lỗi chuẩn hóa cho các phản hồi lỗi từ Backend API kèm mã trạng thái HTTP (statusCode).
+ */
 export class ApiError extends Error {
   readonly statusCode: number;
 
@@ -21,6 +30,9 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Hàm gọi HTTP chung tới backend: tự động đính kèm Bearer token thành viên (nếu có), xử lý lỗi 401 và chuẩn hóa thông báo lỗi tiếng Việt.
+ */
 export async function requestPublicApi<T>(
   path: string,
   options?: {
@@ -33,6 +45,7 @@ export async function requestPublicApi<T>(
   const method = options?.method ?? "GET";
   const hasBody = options?.body !== undefined;
   let response: Response;
+  // Bước 1: Thực hiện gọi fetch tới backend kèm header xác thực (Bearer token trong localStorage nếu có) và Content-Type JSON
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
@@ -47,15 +60,18 @@ export async function requestPublicApi<T>(
       signal: options?.signal,
     });
   } catch (err) {
+    // Nếu lỗi do chủ động hủy request (AbortController) thì ném nguyên lỗi để caller tự bỏ qua
     if (err instanceof DOMException && err.name === "AbortError") {
       throw err;
     }
+    // Các lỗi mạng khác (mất Wi-Fi, server chưa chạy) -> ném ApiError mã 0 kèm thông báo dễ hiểu
     throw new ApiError(
       "Không thể kết nối đến máy chủ nhà hàng. Vui lòng kiểm tra mạng và thử lại.",
       0,
     );
   }
 
+  // Bước 2: Xử lý phản hồi lỗi HTTP (tự xóa token hết hạn nếu 401 và trích xuất message lỗi từ JSON của NestJS)
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') localStorage.removeItem('customer-token');
     let errorMessage = `Không thể xử lý yêu cầu (mã lỗi ${response.status}).`;
@@ -63,6 +79,7 @@ export async function requestPublicApi<T>(
       const payload = (await response.json()) as {
         message?: string | string[];
       };
+      // NestJS có thể trả message dạng mảng chuỗi (lỗi validate DTO) hoặc 1 chuỗi đơn
       if (Array.isArray(payload?.message) && payload.message.length > 0) {
         errorMessage = payload.message.join(", ");
       } else if (
@@ -77,6 +94,7 @@ export async function requestPublicApi<T>(
     throw new ApiError(errorMessage, response.status);
   }
 
+  // Bước 3: Phản hồi thành công (2xx) -> giải mã JSON và trả về kiểu dữ liệu T
   return (await response.json()) as T;
 }
 
@@ -192,11 +210,14 @@ export async function submitCustomerOrder(
   payload: OrderDraftPayload,
   signal?: AbortSignal,
 ): Promise<CustomerOrder> {
+  // Bước 1: Lấy mã ưu đãi và đối chiếu báo giá (quote) do PromotionPicker lưu trong localStorage để chống lệch giá khi gửi đơn
   const voucherCode = localStorage.getItem('customer-promotion') || '';
   const key = JSON.stringify({ items: payload.items.map(item => ({ productId: item.productId, quantity: item.quantity })), voucherCode });
   let quote;
   try { quote = JSON.parse(localStorage.getItem('customer-quote') || 'null'); } catch { /* Invalid saved quote requires a refresh. */ }
+  // Nếu chưa có báo giá khớp với giỏ hàng hiện tại thì chặn gửi (409) để khách chờ giá cập nhật xong
   if (!quote || quote.key !== key) throw new ApiError('Vui lòng chờ cập nhật giá trong giỏ hoặc chọn lại ưu đãi trước khi gửi đơn.', 409);
+  // Bước 2: Gửi POST /api/public/orders kèm voucherCode và tổng tiền kỳ vọng (expectedTotal) qua requestPublicApi
   return requestPublicApi<CustomerOrder>("/api/public/orders", {
     method: "POST",
       body: { ...payload, voucherCode: voucherCode || undefined, expectedTotal: quote.total },

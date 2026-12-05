@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: warehouse-app.tsx
+ * VAI TRÒ: Khung ứng dụng chính của cổng Kho & Chế biến: thanh điều hướng theo quyền, chuyển đổi giữa các phân hệ nghiệp vụ và màn hình quản lý Danh mục (đơn vị, phân loại, NVL, NCC, thành phẩm).
+ * LUỒNG NGHIỆP VỤ: Được gọi từ `warehouse-session.tsx` sau khi đăng nhập; điều phối sang `inventory-app.tsx`, `production-app.tsx`, `finished-app.tsx`, `product-receipts.tsx` và gọi API `catalog/*`.
+ */
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, can, readRights, type Kind, type CatalogItem, type User } from './catalog-api';
@@ -15,10 +20,14 @@ type Data = Record<Kind, CatalogItem[]>;
 const workspaceContainer = 'tw:w-full tw:max-w-[1440px] tw:mx-auto tw:px-6';
 const initialData: Data = { units: [], categories: [], materials: [], suppliers: [], products: [] };
 const format = (value?: string) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+/** Component vỏ ứng dụng Kho & Chế biến: phân quyền menu, tải danh mục và render module nghiệp vụ đang chọn. */
 export default function WarehouseApp({ user, logout, busy }: { user: User; logout: () => Promise<void>; busy: boolean }) {
+  // Bước 1: Xác định các tab danh mục được phép truy cập (gọi can và readRights từ catalog-api.ts) và màn hình mặc định phù hợp vai trò
   const pages = (Object.keys(titles) as Kind[]).filter(key => can(user, 'catalog:manage', 'product:manage') && can(user, ...readRights[key]));
+  // operation: phân hệ đang mở (catalog/receipts/inventory/orders/boms/exports/finished/report); section: tab danh mục đang mở
   const [operation, setOperation] = useState<'catalog' | 'productReceipts' | 'receipts' | 'inventory' | 'boms' | 'orders' | 'exports' | 'finished' | 'report'>(can(user, 'production:manage') && !can(user, 'catalog:manage') ? 'orders' : can(user, 'production:perform') && !can(user, 'production:manage', 'catalog:manage') ? 'orders' : can(user, 'receipt:create', 'receipt:post') ? 'receipts' : can(user, 'bom:manage') ? 'boms' : can(user, 'production:manage', 'material:approve', 'production:inspect', 'waste:approve', 'material:request', 'waste:request') ? 'orders' : can(user, 'receipt:create', 'receipt:post') ? 'receipts' : can(user, 'inventory:view') ? 'inventory' : can(user, 'export:request', 'export:approve') ? 'exports' : can(user, 'report:stock') ? 'report' : can(user, 'material:view') ? 'orders' : 'catalog');
   const [section, setSection] = useState<Kind>(can(user, 'product:manage') && !can(user, 'catalog:manage') ? 'products' : pages[0] || 'units');
+  // data: kho lưu 5 mảng danh mục; label: tem đang mở in; formulaProductId: thành phẩm đang mở xem công thức; editing/deleting: bản ghi đang sửa/xóa
   const [data, setData] = useState<Data>(initialData);
   const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [search, setSearch] = useState(''); const [filter, setFilter] = useState('');
@@ -26,29 +35,44 @@ export default function WarehouseApp({ user, logout, busy }: { user: User; logou
   const [formulaProductId, setFormulaProductId] = useState<string>();
   const [editing, setEditing] = useState<CatalogItem | null | undefined>(); const [deleting, setDeleting] = useState<string>();
   const pageKey = pages.join(',');
+  // sequence: bộ đếm chống race-condition để phản hồi API cũ không ghi đè phản hồi mới hơn
   const sequence = useRef(0);
+  /** Tải song song tất cả các bảng danh mục người dùng có quyền xem, có bảo vệ race-condition bằng biến sequence. */
   const load = useCallback(async () => {
     const request = ++sequence.current; setLoading(true); setError('');
     try {
+      // Gọi api (từ catalog-api.ts) song song cho từng loại danh mục có trong pageKey
       const entries = await Promise.all(pageKey.split(',').filter(Boolean).map(async key => [key, await api<CatalogItem[]>(`catalog/${key}`)] as const));
       if (request === sequence.current) setData({ ...initialData, ...Object.fromEntries(entries) });
     } catch (err) { if (request === sequence.current) setError(err instanceof Error ? err.message : 'Không tải được dữ liệu'); }
     finally { if (request === sequence.current) setLoading(false); }
   }, [pageKey]);
+  // Bước 2: Tự động tải lại danh mục mỗi khi người dùng mở màn hình Danh mục (hủy request cũ khi rời tab)
   useEffect(() => { const pending = sequence; const initial = window.setTimeout(() => { if (operation === 'catalog') void load(); }, 0); return () => { window.clearTimeout(initial); pending.current++; }; }, [load, operation]);
+  // editable: kiểm tra bằng can (từ catalog-api.ts) xem người dùng có quyền thêm/sửa/xóa ở tab danh mục hiện tại không
   const editable = section === 'products' ? can(user, 'catalog:manage', 'product:manage') : can(user, 'catalog:manage');
+  // [REUSE-LIST-SEARCH]: Lọc danh sách danh mục ngay trên RAM theo từ khóa mã/tên/ký hiệu/phân loại và bộ lọc trạng thái
   const rows = data[section].filter(row => `${row.code || ''} ${row.name} ${row.symbol || ''} ${row.category?.name || ''}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')) && (!filter || (section === 'categories' ? row.objectType : row.status) === filter));
+  // Gọi usePagination (từ list-pagination.tsx) cắt trang danh sách danh mục đã lọc
   const pager = usePagination(rows, `${section}:${search}:${filter}`);
+  /** Xóa một bản ghi danh mục sau khi người dùng xác nhận và tải lại danh sách mới. */
   async function remove(row: CatalogItem) {
     if (!window.confirm(`Xóa ${row.name}? Bản ghi đã được sử dụng trong nghiệp vụ sẽ không xóa được.`)) return;
     setDeleting(row.id); setError('');
-    try { await api(`catalog/${section}/${row.id}`, 'DELETE'); await load(); }
+    try {
+      // Gọi api (từ catalog-api.ts) gửi DELETE xóa bản ghi danh mục theo loại section và id
+      await api(`catalog/${section}/${row.id}`, 'DELETE');
+      // [REALTIME-SYNC]: Tải lại danh mục mới nhất từ DB sau khi xóa thành công
+      await load();
+    }
     catch (err) { setError(err instanceof Error ? err.message : 'Không xóa được'); }
     finally { setDeleting(undefined); }
   }
+  /** Chuyển sang một tab danh mục cụ thể và xóa trắng ô tìm kiếm/bộ lọc. */
   function navigate(key: Kind) { setOperation('catalog'); setSection(key); setSearch(''); setFilter(''); }
   const formulaProduct = data.products.find(p => p.id === formulaProductId);
   const hasState = ['materials', 'suppliers', 'products'].includes(section);
+  // Bước 3: Xây dựng cây menu 2 tầng (nhóm lớn trên header + tab con bên dưới) lọc theo quyền (hàm can từ catalog-api.ts)
   const groups = [
     { id: 'stock' as const, title: 'Kho hàng', items: [
       { key: 'orders', label: 'Phiếu cấp / hoàn NVL', show: can(user, 'material:view') && !can(user, 'production:manage', 'production:perform', 'production:inspect', 'material:approve', 'waste:approve', 'material:request', 'waste:request') },
@@ -66,6 +90,7 @@ export default function WarehouseApp({ user, logout, busy }: { user: User; logou
     { id: 'report' as const, title: 'Báo cáo', items: [{ key: 'report', label: 'Thống kê & kế hoạch', show: can(user, 'report:stock') }] },
   ].map(g => ({ ...g, items: g.items.filter(i => i.show) })).filter(g => g.items.length);
   const activeGroup = groups.find(g => operation === 'catalog' ? g.id === 'catalog' : g.items.some(i => i.key === operation)) || groups[0];
+  /** Điều hướng tới mục chức năng (nếu key thuộc danh mục titles thì mở tab danh mục, ngược lại chuyển sang phân hệ nghiệp vụ). */
   function openItem(key: string) {
     if (key in titles) navigate(key as Kind);
     else setOperation(key as Exclude<typeof operation, 'catalog'>);
@@ -138,18 +163,31 @@ export default function WarehouseApp({ user, logout, busy }: { user: User; logou
     {label && <Drawer title="In tem mặt hàng" onClose={() => setLabel(undefined)}><LabelPrint label={label} /></Drawer>}{formulaProduct?.currentBom && <Drawer title={`Công thức hiện hành · ${formulaProduct.name}`} onClose={() => setFormulaProductId(undefined)}><div className="formula-meta"><strong>Phiên bản v{formulaProduct.currentBom.version} · Định mức cho {format(formulaProduct.currentBom.outputQuantity)} {formulaProduct.unit?.symbol}</strong><span>Hiệu lực từ {new Date(formulaProduct.currentBom.effectiveAt).toLocaleString('vi-VN')}</span></div><div className="table-wrap"><table><thead><tr><th>Nguyên liệu</th><th>Định mức</th></tr></thead><tbody>{formulaProduct.currentBom.lines.map(l => <tr key={l.id}><td>{l.material.name}{l.material.status !== 'ACTIVE' && <small className="danger">Ngừng sử dụng</small>}</td><td>{format(l.quantity)} {l.material.unit.symbol}</td></tr>)}</tbody></table></div></Drawer>}{editing !== undefined && <Editor key={section + ':' + (editing?.id || 'new')} kind={section} item={editing} data={data} close={() => setEditing(undefined)} saved={load} />}</div>;
 }
 
+/** Hộp thoại thêm mới hoặc cập nhật một bản ghi danh mục, tự ẩn các trường bị khóa khi sửa. */
 function Editor({ kind, item, data, close, saved }: { kind: Kind; item: CatalogItem | null; data: Data; close: () => void; saved: () => Promise<void> }) {
+  // values: bộ giá trị form khởi tạo từ bản ghi item (khi sửa) hoặc giá trị mặc định (khi thêm mới)
   const [values, setValues] = useState<Record<string, string>>({ supplyType: item?.supplyType || 'PRODUCED', name: item?.name || '', code: item?.code || '', symbol: item?.symbol || '', objectType: item?.objectType || 'MATERIAL', unitId: item?.unitId || '', categoryId: item?.categoryId || '', status: item?.status || 'ACTIVE', phone: item?.phone || '', address: item?.address || '' });
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  /** Render một trường nhập liệu hoặc dropdown, tự động ẩn nếu trường đó không được phép sửa sau khi tạo. */
   function field(name: string, label: string, options?: { value: string; label: string }[], optional = false, step?: string) {
+    // Khóa các trường định danh cốt lõi khi sửa (VD: mã/tên/đơn vị/nguồn của NVL-TP, mã/tên NCC, loại đối tượng của phân loại đã dùng)
     const locked = !!item && ((['materials', 'products'].includes(kind) && ['code', 'name', 'unitId', 'supplyType'].includes(name)) || (kind === 'suppliers' && ['code', 'name'].includes(name)) || (kind === 'categories' && name === 'objectType' && item.canDelete === false));
     if (locked) return null;
+    // Nếu có options thì render <select>, ngược lại render <input> với giới hạn maxLength theo loại trường
     return <div className={`field field-${name}`} key={name}><label htmlFor={`field-${name}`}>{label}{optional ? ' (không bắt buộc)' : ''}</label>{options ? <select id={`field-${name}`} disabled={locked} required={!optional} value={values[name]} onChange={e => setValues({ ...values, [name]: e.target.value })}><option value="">Chọn…</option>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select> : <input id={`field-${name}`} readOnly={locked} required={!optional} maxLength={name === 'symbol' || name === 'phone' ? 20 : name === 'address' ? 500 : 200} value={values[name]} type={step ? 'number' : 'text'} min={step ? '0' : undefined} step={step} onChange={e => setValues({ ...values, [name]: e.target.value })} />}</div>;
   }
+  /** Đóng gói payload theo loại danh mục, gửi POST/PUT tới API và tải lại dữ liệu mới. */
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
+    // Tùy loại danh mục (kind) chỉ gửi đúng các trường hợp lệ để khớp DTO phía backend
     const body = kind === 'units' ? { name: values.name, symbol: values.symbol } : kind === 'categories' ? { name: values.name, objectType: values.objectType } : kind === 'suppliers' ? { ...(item ? { code: values.code } : {}), name: values.name, phone: values.phone, address: values.address, status: values.status } : { ...(!item && ['materials', 'products'].includes(kind) ? {} : { code: values.code }), name: values.name, unitId: values.unitId, categoryId: values.categoryId, status: values.status, ...(kind === 'products' ? { supplyType: values.supplyType } : {}) };
-    try { await api(item ? `catalog/${kind}/${item.id}` : `catalog/${kind}`, item ? 'PUT' : 'POST', body); await saved(); close(); }
+    try {
+      // Gọi api (từ catalog-api.ts): PUT nếu đang sửa bản ghi item, POST nếu tạo mới
+      await api(item ? `catalog/${kind}/${item.id}` : `catalog/${kind}`, item ? 'PUT' : 'POST', body);
+      // [REALTIME-SYNC]: Đồng bộ lại danh sách danh mục sau khi thêm/cập nhật thành công
+      await saved();
+      close();
+    }
     catch (err) { setError(err instanceof Error ? err.message : 'Không lưu được dữ liệu'); }
     finally { setBusy(false); }
   }

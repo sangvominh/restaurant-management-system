@@ -1,3 +1,9 @@
+/**
+ * FILE: api-client.ts
+ * VAI TRÒ: HTTP client lõi của ứng dụng di động khách hàng (tự động nhận diện Base URL theo nền tảng Web/Android/iOS/Expo Go, gắn token thành viên, timeout và chuẩn hóa lỗi ApiError).
+ * LUỒNG NGHIỆP VỤ: Được dùng bởi menu-api.ts, order-api.ts, member-account.tsx, promotion-picker.tsx; liên kết với services/member-storage.ts để đọc/xóa token khi gặp 401.
+ */
+
 import Constants from 'expo-constants';
 import { clearMemberToken, getMemberToken } from './member-storage';
 import { Platform } from 'react-native';
@@ -13,6 +19,9 @@ export function isPreviewFallbackEnabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_MOCK_FALLBACK === 'true';
 }
 
+/**
+ * Lớp lỗi API chuẩn hóa kèm mã trạng thái HTTP (statusCode) và cờ phân biệt lỗi mạng/timeout (isNetworkError).
+ */
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly isNetworkError: boolean;
@@ -91,6 +100,7 @@ export interface ApiRequestOptions {
   timeoutMs?: number;
 }
 
+// Trích xuất chuỗi thông báo lỗi thân thiện từ payload JSON trả về của NestJS backend
 function extractErrorMessage(payload: unknown, fallback: string): string {
   if (payload && typeof payload === 'object' && 'message' in payload) {
     const raw = (payload as { message?: unknown }).message;
@@ -120,6 +130,7 @@ export async function apiRequest<T>(
     timeoutMs = DEFAULT_TIMEOUT_MS,
   } = options;
 
+  // Bước 1: Chuẩn bị URL đầy đủ, bộ đếm timeout và liên kết AbortSignal bên ngoài (nếu có)
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${getApiBaseUrl()}${normalizedPath}`;
 
@@ -151,6 +162,7 @@ export async function apiRequest<T>(
       headers.Authorization = `Bearer ${token}`;
     }
 
+    // Bước 2: Gửi request HTTP kèm header JSON và Authorization Bearer token (nếu thành viên đã đăng nhập)
     const response = await fetch(url, {
       method,
       headers,
@@ -163,6 +175,7 @@ export async function apiRequest<T>(
       ? await response.json().catch(() => null)
       : await response.text().catch(() => null);
 
+    // Bước 3: Kiểm tra mã HTTP trả về (nếu 401 thì tự xóa token hết hạn và ném ApiError)
     if (!response.ok) {
         if (response.status === 401) await clearMemberToken().catch(() => {});
       const message = extractErrorMessage(

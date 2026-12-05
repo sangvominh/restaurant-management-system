@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: sales-report.tsx
+ * VAI TRÒ: Màn hình Báo cáo Quản trị Giám đốc gồm 4 tab (Thu–Chi–Lợi nhuận, Sản phẩm, Nhân viên, Khách thành viên), kèm biểu đồ, bảng số liệu, Xuất Excel và In A4.
+ * LUỒNG NGHIỆP VỤ: Gọi API `GET reports/sales` (hỗ trợ snapshot & nút làm mới có cooldown); kết hợp `report-period.ts`, `report-charts.tsx`, `report-table.tsx`, `report-print.tsx` và `excel-utils.ts`.
+ */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Clock, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
@@ -42,9 +47,14 @@ const quarterPresets = [
   [1, '3 tháng'], [2, '6 tháng'], [3, '9 tháng'], [4, 'Cả năm'],
 ] as const;
 
+/**
+ * Chuyển đổi JSON báo cáo từ Backend thành dữ liệu bảng (`ReportTableData`) và biểu đồ Recharts tương ứng cho tab đang chọn.
+ */
 function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, top: TopSliceOption, search: string) {
   const { overview, matrix } = data;
+  // Bước 1: Nếu là tab Tổng quan, dựng bảng Thu – Chi – Lợi nhuận – Biên LN (%) và biểu đồ OverviewProfitChart từ report-charts.tsx
   if (tab === 'overview') {
+    // Hàm con lấy mảng 4 số [revenue, expense, profit, biên LN %] cho mỗi dòng kỳ và dòng tổng cộng
     const values = (row: typeof overview.totals | typeof overview.rows[number]) => [
       row.revenue, row.expense, row.profit, Number(row.revenue) ? Math.round(Number(row.profit) / Number(row.revenue) * 10000) / 100 : 0,
     ].map(Number);
@@ -56,10 +66,12 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     return { table, chart: <OverviewProfitChart rows={overview.rows} />, period: overview.heading };
   }
 
+  // Bước 2: Với 3 tab Ma trận, chuẩn hóa từ khóa bằng normalizeVi() (lookup-picker-modal.tsx) để lọc nhanh trên RAM
   const keyword = normalizeVi(search.trim());
   const matchText = (text: string) => normalizeVi(text).includes(keyword);
   const quarterlyProducts = tab === 'products' && matrix.granularity === 'quarter';
   const { columns } = matrix;
+  // [REUSE-LIST-SEARCH]: Lọc dòng ma trận Sản phẩm (kèm cắt Top 5/Top 10), Nhân viên hoặc Khách thành viên (bỏ khách lẻ) ngay trên RAM
   const productRows = matrix.productsMatrix.rows
     .filter(r => matchText(`${r.name} ${r.code} ${r.category}`))
     .slice(0, top === 'top5' ? 5 : top === 'top10' ? 10 : undefined);
@@ -67,6 +79,7 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
   const customerRows = matrix.customersMatrix.rows.filter(row => !row.isGuest && matchText(`${row.name} ${row.phone} ${row.city}`));
   const rows = tab === 'products' ? productRows : tab === 'employees' ? employeeRows : customerRows;
 
+  // Bước 3: Tính lại dòng Tổng cộng động trên tập dòng đã lọc bằng sumMatrixRows() và làm sạch nhãn bằng cleanLabel() từ report-period.ts
   const { columnTotals, grandTotal } = sumMatrixRows(rows, columns);
   const table: ReportTableData = {
     headers: [tab === 'products' ? 'Sản phẩm' : tab === 'employees' ? 'Nhân viên' : 'Khách hàng', ...columns.map(column => column.label), 'Tổng cộng'],
@@ -77,6 +90,7 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     ]),
     total: ['Tổng cộng', ...columns.map(column => columnTotals[column.key]), grandTotal],
   };
+  // Bước 4: Chọn bộ biểu đồ Recharts tương ứng từng tab từ report-charts.tsx
   const chart = tab === 'products'
     ? <ProductsRankedChart rows={productRows} columns={columns} grandTotal={grandTotal} quarterly={quarterlyProducts} />
     : tab === 'employees'
@@ -86,12 +100,17 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
   return { table, chart, period };
 }
 
+/**
+ * Component trang Báo cáo bán hàng & Tài chính dành cho quản lý/giám đốc.
+ */
 export default function SalesReport() {
+  // tab = 1 trong 4 tab báo cáo; filter = trạng thái bộ lọc khởi tạo từ createDefaultDirectorFilter() (report-period.ts)
   const [tab, setTab] = useState<DirectorReportTab>('overview');
   const [filter, setFilter] = useState(createDefaultDirectorFilter);
   const [top, setTop] = useState<TopSliceOption>('top10');
   const [search, setSearch] = useState('');
   const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
+  // result/failure gắn kèm chuỗi query để đảm bảo không hiển thị nhầm dữ liệu của bộ lọc cũ khi đang tải bộ lọc mới
   const [result, setResult] = useState<{ query: string; data: DirectorSalesReportResponse }>();
   const [failure, setFailure] = useState<{ query: string; message: string }>();
   const [printError, setPrintError] = useState('');
@@ -99,13 +118,16 @@ export default function SalesReport() {
   const [refreshError, setRefreshError] = useState('');
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  // Đóng gói bộ lọc thành URL query string qua buildDirectorReportQuery() từ report-period.ts
   const query = buildDirectorReportQuery(tab === 'products' ? filter : { ...filter, matrixQuarterCount: 4 });
   const data = result?.query === query ? result.data : undefined;
   const error = failure?.query === query ? failure.message : '';
+  // Tính bảng + biểu đồ cho tab hiện tại bằng reportView() và ghi nhớ qua useMemo
   const view = useMemo(() => data && reportView(data, tab, top, search), [data, tab, top, search]);
   const tableProbe = useRef<HTMLDivElement>(null);
   const [expandTable, setExpandTable] = useState(false);
 
+  // Đo chiều rộng thực tế của bảng bằng ResizeObserver để tự mở rộng cột bảng (expandTable=true) khi có nhiều cột (VD: 12 tháng)
   useLayoutEffect(() => {
     const container = tableProbe.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
     if (!container) return;
@@ -129,9 +151,11 @@ export default function SalesReport() {
     };
   }, [view]);
 
+  // Lấy danh sách 6 năm gần nhất từ getYearOptions() (report-period.ts) và metadata bản chụp (_snapshot) từ server
   const years = getYearOptions();
   const snapshot = data?._snapshot;
 
+  // Bộ đếm ngược thời gian chờ (cooldown) từng giây dựa trên snapshot.nextRefreshAt trước khi cho phép bấm "Cập nhật báo cáo" lại
   useEffect(() => {
     const nextAt = snapshot?.nextRefreshAt ? Date.parse(snapshot.nextRefreshAt) : 0;
     if (!nextAt) { setCooldownLeft(0); return; }
@@ -141,6 +165,7 @@ export default function SalesReport() {
     return () => window.clearInterval(id);
   }, [snapshot?.nextRefreshAt]);
 
+  // Tự động gọi api('reports/sales') từ sales-api.ts mỗi khi chuỗi query hoặc attempt (nút Thử lại) thay đổi
   useEffect(() => {
     let active = true;
     setRefreshError('');
@@ -158,11 +183,13 @@ export default function SalesReport() {
     return () => { active = false; };
   }, [query, attempt]);
 
+  // Bỏ qua snapshot cũ, gọi api('reports/sales?...&refresh=1') từ sales-api.ts buộc Backend tính toán lại báo cáo trực tiếp từ DB
   async function refreshNow() {
     if (refreshing || cooldownLeft > 0) return;
     setRefreshing(true);
     setRefreshError('');
     try {
+      // [REALTIME-SYNC]: Yêu cầu Backend tính lại số liệu báo cáo mới nhất từ DB thay vì dùng bản chụp cũ
       const next = await api<DirectorSalesReportResponse>(`reports/sales?${query}&refresh=1`);
       setResult({ query, data: next });
       setFailure(undefined);
@@ -173,6 +200,7 @@ export default function SalesReport() {
     }
   }
 
+  // Cập nhật 1 trường trong state filter (tự đặt lại matrixQuarterCount = 4 khi đổi độ chia kỳ) và xóa dòng đang chọn
   function patch<K extends keyof DirectorReportFilter>(key: K, value: DirectorReportFilter[K]) {
     setFilter(previous => ({
       ...previous,
@@ -183,9 +211,11 @@ export default function SalesReport() {
     setPrintError('');
   }
 
+  // Định dạng bảng số liệu hiện tại bằng money() (sales-api.ts) và mở cửa sổ In A4 / Lưu PDF qua openDirectorReportPrintWindow() (report-print.tsx)
   function print() {
     if (!view) return;
     const { headers, rows, total } = view.table;
+    // Cột thứ 4 (index 3) ở tab Tổng quan là Biên LN (%) nên gắn hậu tố %, các cột còn lại định dạng tiền VND
     const formatted = ([label, ...numbers]: ReportRow) => [label, ...numbers.map((value, i) => tab === 'overview' && i === 3 ? value.toLocaleString('vi-VN') + '%' : money(value))];
     setPrintError(openDirectorReportPrintWindow({
       reportTitle: titles[tab],
@@ -424,6 +454,7 @@ export default function SalesReport() {
 const fieldClass = 'tw:m-0 tw:flex tw:min-w-32 tw:flex-[1_1_auto] tw:flex-col tw:gap-2 tw:text-label-sm tw:text-muted-foreground';
 const alertClass = 'tw:m-0 tw:rounded-md tw:border tw:border-solid tw:border-destructive/25 tw:bg-card tw:px-4 tw:py-3 tw:text-sm tw:text-destructive';
 
+// Hộp chọn tiêu chí lọc dùng riêng trong thanh lọc báo cáo
 function ReportSelect({ label, value, options, onChange }: {
   label: string;
   value: string | number;
@@ -445,6 +476,7 @@ function ReportSelect({ label, value, options, onChange }: {
   );
 }
 
+// Thẻ hiển thị 1 chỉ số KPI tổng quan (Doanh thu, Chi phí, Lợi nhuận ròng, Giá trị TB/đơn)
 function MetricCard({ label, value, detail, negative }: {
   label: string;
   value: string;

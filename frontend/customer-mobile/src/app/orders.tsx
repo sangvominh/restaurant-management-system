@@ -1,3 +1,9 @@
+/**
+ * FILE: orders.tsx
+ * VAI TRÒ: Màn hình Theo dõi đơn hàng trên mobile (hiển thị lịch sử đơn đã lưu trên máy, tra cứu bằng mã, tự động polling trạng thái mỗi 8 giây và in/xuất PDF hóa đơn).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng theo dõi đơn hàng; gọi fetchOrder, readOrderHistory, rememberOrder (services/order-api.ts), mergeOrderHistory (utils/order-history.ts) và receiptHtml (utils/receipt.ts).
+ */
+
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -10,10 +16,15 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { receiptHtml } from '@/utils/receipt';
 
+/**
+ * Component màn hình Theo dõi đơn hàng (OrdersScreen): quản lý lịch sử đơn cục bộ, polling trạng thái đơn theo mã và in/chia sẻ PDF hóa đơn.
+ */
 export default function OrdersScreen() {
   const theme = useTheme();
+  // Đọc mã đơn truyền sang từ màn Checkout (?code=...) nếu có
   const params = useLocalSearchParams<{ code?: string }>();
   const initialCode = typeof params.code === 'string' ? params.code : '';
+  // State lưu ô nhập mã tra cứu, mã đơn đang theo dõi, lịch sử đơn trên máy, lỗi bộ nhớ, chi tiết đơn hiện tại và bộ đếm làm mới
   const [input, setInput] = useState(initialCode);
   const [code, setCode] = useState(initialCode);
   const [history, setHistory] = useState<OrderHistoryEntry[]>([]);
@@ -24,6 +35,7 @@ export default function OrdersScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  // Bước 1: Gọi readOrderHistory (services/order-api.ts) đọc lịch sử đơn đã đặt trên máy mỗi khi màn hình được mở
   useFocusEffect(useCallback(() => {
     let active = true;
     setHistoryLoading(true);
@@ -33,15 +45,18 @@ export default function OrdersScreen() {
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, []));
+  // Bước 2: Tự động polling trạng thái đơn hàng mỗi 8 giây cho tới khi đơn hoàn tất/hủy/từ chối
   useFocusEffect(useCallback(() => {
-    // A manual refresh starts a new polling cycle, including for finished orders.
+    // Khi khách bấm "Cập nhật trạng thái" (tăng refresh) thì khởi động lại chu kỳ tải mới
     void refresh;
     if (!code) return;
     let active = true;
     let busy = false;
     let finished = false;
     const controller = new AbortController();
+    // [REALTIME-SYNC]: Gọi fetchOrder (services/order-api.ts) lấy trạng thái đơn mới nhất, trộn vào lịch sử bằng mergeOrderHistory (utils/order-history.ts) và lưu máy bằng rememberOrder (services/order-api.ts)
     async function update() {
+      // Bỏ qua nếu đang tải dở, đơn đã kết thúc hoặc app đang ẩn dưới nền
       if (busy || finished || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
       busy = true;
       setLoading(true);
@@ -49,12 +64,15 @@ export default function OrdersScreen() {
         const result = await fetchOrder(code, controller.signal);
         if (!active) return;
         setOrder(result); setError('');
+        // Cập nhật ngay trạng thái mới nhất vào danh sách lịch sử hiển thị trên màn hình
         setHistory(previous => mergeOrderHistory(previous, {
           code: result.code, createdAt: result.createdAt, total: result.total, trackingLabel: result.trackingLabel,
         }));
+        // Lưu bền vững xuống AsyncStorage qua rememberOrder (services/order-api.ts)
         void rememberOrder(result).then(() => { if (active) setStorageError(''); }).catch(() => {
           if (active) setStorageError('Chưa lưu được lịch sử trên thiết bị. Hãy giữ lại mã đơn này.');
         });
+        // Nếu đơn đã rơi vào trạng thái kết thúc thì đánh dấu finished = true để dừng polling
         finished = ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(result.trackingStatus);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Không tải được trạng thái đơn.');
@@ -65,10 +83,14 @@ export default function OrdersScreen() {
     }
     void update();
     const timer = setInterval(() => { void update(); }, 8000);
+    // Tự cập nhật ngay khi người dùng quay lại ứng dụng
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void update(); });
     return () => { active = false; controller.abort(); clearInterval(timer); subscription.remove(); };
   }, [code, refresh]));
 
+  /**
+   * Tra cứu đơn hàng theo mã khách chọn từ lịch sử hoặc nhập tay (xóa đơn cũ và kích hoạt tải lại qua state refresh).
+   */
   function lookup(value: string) {
     if (!value.trim()) { setError('Vui lòng nhập mã đơn hàng.'); return; }
     setInput(value.trim()); setCode(value.trim()); setOrder(null); setError(''); setRefresh(v => v + 1);

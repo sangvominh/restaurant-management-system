@@ -1,11 +1,18 @@
 'use client';
+/**
+ * FILE: label-print.tsx
+ * VAI TRÒ: Giao diện xem trước và in hàng loạt tem mã vạch CODE128 (kích thước 100×50 mm) cho mặt hàng hoặc lô nguyên liệu theo khổ giấy A4 hoặc tem cuộn.
+ * LUỒNG NGHIỆP VỤ: Được mở trong Drawer từ `warehouse-app.tsx` (in tem danh mục) và `stock-dashboard.tsx` (in tem lô nguyên liệu); tái sử dụng `Barcode` từ `document-print.tsx`.
+ */
 import { useState } from 'react';
 import JsBarcode from 'jsbarcode';
 import { Barcode } from './document-print';
 export type StockLabel = { reference: string; name: string; code: string; kind: string; expiry?: string | null };
 const escape = (v: string) => v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+/** Component chọn số lượng tem (1–100), khổ giấy (A4 / cuộn 100×50mm) và mở cửa sổ in tem mã vạch. */
 export default function LabelPrint({ label }: { label: StockLabel }) {
   const [copies, setCopies] = useState('1'), [layout, setLayout] = useState('A4'), [error, setError] = useState('');
+  /** Kiểm tra số lượng tem hợp lệ, dựng SVG mã vạch CODE128 và mở cửa sổ popup HTML để in đúng tỷ lệ 100%. */
   function print() {
     setError(''); const count = Number(copies);
     if (!Number.isInteger(count) || count < 1 || count > 100) { setError('Chọn từ 1 đến 100 tem.'); return; }

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: orders/page.tsx
+ * VAI TRÒ: Trang danh sách đơn hàng đã đặt trong phiên của khách và form tra cứu nhanh theo mã đơn.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng theo dõi đơn hàng; đọc danh sách từ SessionContext, gọi fetchOrderByCode (lib/api.ts) để cập nhật trạng thái và điều hướng sang /orders/[code].
+ */
+
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +18,9 @@ import { formatOrderTimestamp, triggerHaptic } from "@/lib/device";
 import { cleanCategoryName, formatVnd } from "@/lib/format";
 import type { OrderTrackingStatus } from "@/lib/types";
 
+/**
+ * Trả về bộ màu CSS (nền và chấm trạng thái) tương ứng với trạng thái xử lý của đơn hàng.
+ */
 function getStatusPillStyle(status: OrderTrackingStatus): {
   bg: string;
   dot: string;
@@ -46,15 +55,22 @@ function getStatusPillStyle(status: OrderTrackingStatus): {
   }
 }
 
+/**
+ * Component trang Danh sách đơn của tôi: hiển thị các đơn gần đây, tự đồng bộ trạng thái đơn đang hoạt động và cho phép tra cứu theo mã.
+ */
 export default function OrdersPage() {
+  // Hook điều hướng của Next.js dùng khi khách tra cứu theo mã đơn
   const router = useRouter();
+  // Gọi useSession (context/session-context.tsx) lấy danh sách đơn gần đây (recentOrders) và hàm cập nhật lịch sử (recordOrder)
   const { recentOrders, recordOrder } = useSession();
+  // State lưu mã đơn đang gõ trong ô tra cứu, thông báo lỗi nhập liệu và trạng thái đang đồng bộ nền
   const [lookupCode, setLookupCode] = useState("");
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   // Tự động đồng bộ trạng thái mới nhất cho các đơn đang mở khi vào trang
   useEffect(() => {
+    // Bước 1: Lọc ra mã của các đơn chưa kết thúc (PENDING: chờ xác nhận, CONFIRMED: đang phục vụ)
     const activeCodes = recentOrders
       .filter(
         (order) =>
@@ -63,40 +79,53 @@ export default function OrdersPage() {
       )
       .map((order) => order.code);
 
+    // Nếu không có đơn nào đang hoạt động thì dừng, không gọi API
     if (activeCodes.length === 0) return;
 
     const controller = new AbortController();
 
+    // [REALTIME-SYNC]: Gọi song song fetchOrderByCode (lib/api.ts) để lấy trạng thái mới nhất cho từng đơn đang mở
     async function syncActiveOrders() {
       setRefreshing(true);
       try {
+        // Dùng Promise.allSettled để 1 đơn lỗi không làm hỏng việc cập nhật các đơn còn lại
         const results = await Promise.allSettled(
           activeCodes.map((code) => fetchOrderByCode(code, controller.signal)),
         );
+        // Nếu người dùng đã rời trang thì bỏ qua kết quả trả về
         if (controller.signal.aborted) return;
         for (const res of results) {
+          // Với mỗi đơn tải thành công, gọi recordOrder (context/session-context.tsx) để lưu trạng thái mới vào localStorage
           if (res.status === "fulfilled") {
             recordOrder(res.value);
           }
         }
       } finally {
+        // Tắt chỉ báo "Đang cập nhật..." nếu trang vẫn đang mở
         if (!controller.signal.aborted) setRefreshing(false);
       }
     }
 
     void syncActiveOrders();
 
+    // Cleanup: hủy toàn bộ request đang chạy nếu rời trang
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * Xử lý tra cứu nhanh đơn hàng khi khách nhập mã đơn và bấm "Xem đơn".
+   */
   const handleLookup = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Chuẩn hóa mã đơn: bỏ khoảng trắng thừa và chuyển sang chữ in hoa
     const normalized = lookupCode.trim().toUpperCase();
+    // Nếu để trống thì báo lỗi nhắc khách nhập đúng định dạng mã đơn
     if (!normalized) {
       setLookupError("Vui lòng nhập mã đơn (ví dụ: KH-20261203-ABC123).");
       return;
     }
+    // Xóa lỗi, rung nhẹ bằng triggerHaptic (lib/device.ts) và chuyển sang trang chi tiết /orders/[code]
     setLookupError(null);
     triggerHaptic(10);
     router.push(`/orders/${encodeURIComponent(normalized)}`);

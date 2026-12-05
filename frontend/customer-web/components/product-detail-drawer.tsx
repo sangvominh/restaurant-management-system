@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: product-detail-drawer.tsx
+ * VAI TRÒ: Ngăn kéo chi tiết món ăn (hỗ trợ Next.js intercepted route /menu/[id]), cho phép xem mô tả, tồn kho, chọn định lượng, nhập ghi chú và thêm vào giỏ.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng xem chi tiết món & thêm vào giỏ; gọi fetchProductById (lib/api.ts) và gọi addItem của CartContext.
+ */
+
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -26,6 +32,9 @@ import {
 } from "@/lib/format";
 import type { ProductItem } from "@/lib/types";
 
+/**
+ * Khung xương (Skeleton) hiển thị trong lúc chờ tải dữ liệu chi tiết món ăn.
+ */
 function ProductDetailSkeleton() {
   return (
     <div className="mx-auto w-full max-w-[1200px] px-3.5 py-5 sm:px-6 lg:px-8">
@@ -44,6 +53,9 @@ function ProductDetailSkeleton() {
   );
 }
 
+/**
+ * Component nội dung chi tiết món ăn: tải dữ liệu món từ API, tính giới hạn số lượng có thể đặt thêm và xử lý thêm vào giỏ.
+ */
 function ProductDetailScreen({ onAdded }: { onAdded: () => void }) {
   const params = useParams<{ id: string }>();
   const productId = typeof params?.id === "string" ? params.id : "";
@@ -57,6 +69,7 @@ function ProductDetailScreen({ onAdded }: { onAdded: () => void }) {
   const [quantity, setQuantity] = useState<number | null>(null);
   const [noteInput, setNoteInput] = useState<string | null>(null);
 
+  // Bước 1: Gọi API tải chi tiết món ăn theo productId trên URL
   useEffect(() => {
     if (!productId) return;
     const controller = new AbortController();
@@ -119,6 +132,7 @@ function ProductDetailScreen({ onAdded }: { onAdded: () => void }) {
     return null;
   }
 
+  // Bước 2: Tính toán số lượng tối đa có thể đặt thêm (tồn kho trừ phần đã có trong giỏ) và bước tăng/giảm phù hợp
   const maxOrderable = getMaxOrderableQty(product);
   const qtyInCart = getItemQuantity(product.id);
   const existingItem = getItem(product.id);
@@ -150,6 +164,9 @@ function ProductDetailScreen({ onAdded }: { onAdded: () => void }) {
   const categoryLabel =
     cleanCategoryName(product.category.name) || product.category.name;
 
+  /**
+   * Thêm món ăn với số lượng và ghi chú đã chọn vào giỏ hàng, sau đó đóng ngăn kéo chi tiết.
+   */
   const handleAddToCart = () => {
     if (!isAvailable || remainingCanAdd <= 0) return;
     const added = addItem(product, clampedQuantity, effectiveNote);
@@ -206,6 +223,9 @@ function ProductDetailScreen({ onAdded }: { onAdded: () => void }) {
   );
 }
 
+/**
+ * Component vỏ ngoài của ngăn kéo chi tiết món (hỗ trợ cả mở đè route intercepted và truy cập trực tiếp).
+ */
 export function ProductDetailDrawer({ intercepted = false }: { intercepted?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -213,6 +233,7 @@ export function ProductDetailDrawer({ intercepted = false }: { intercepted?: boo
   // The parallel slot can stay mounted when the browser returns to the menu.
   if (!/^\/menu\/[^/]+\/?$/.test(pathname)) return null;
 
+  // Đóng ngăn kéo: quay lại trang trước nếu mở bằng intercepted route, ngược lại về trang chủ
   function close() {
     if (intercepted) router.back();
     else router.replace("/");

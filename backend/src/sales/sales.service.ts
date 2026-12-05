@@ -1,3 +1,8 @@
+/**
+ * FILE: sales.service.ts
+ * VAI TRÒ: Xử lý toàn bộ nghiệp vụ bán hàng nhà hàng (sơ đồ khu vực/bàn, giá bán, thành viên, lập/sửa/xác nhận/đổi món/hủy/thu tiền hóa đơn, tìm kiếm phân trang server-side và trừ tồn cửa hàng FEFO).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi SalesController; phối hợp với PromotionsService để tính giảm giá/voucher và productAvailability để kiểm tra/trừ lô FEFO.
+ */
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import {
   BadRequestException,
@@ -15,6 +20,7 @@ import {
   type DiscountLineInput,
 } from '../promotions/promotions.service.js';
 
+// saleInclude: cấu hình Prisma join đầy đủ chi tiết hóa đơn (bàn, nhân viên, khách, khuyến mãi, từng dòng món, lô xuất, đổi món, thanh toán)
 const saleInclude = {
   table: true,
   createdBy: { select: { id: true, name: true } },
@@ -97,6 +103,7 @@ const saleInclude = {
   },
 } as const;
 
+// saleSummaryInclude: cấu hình Prisma join rút gọn (không lấy lines/runs) giúp tải nhanh danh sách lịch sử hàng trăm nghìn hóa đơn
 const saleSummaryInclude = {
   table: true,
   createdBy: { select: { id: true, name: true } },
@@ -158,6 +165,7 @@ function asQuantity(value: unknown): Prisma.Decimal {
   return qty;
 }
 
+// Tính tổng tiền hàng chưa trừ giảm giá (subtotal) của các dòng món có số lượng > 0
 function calcSubtotal(
   lines: { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }[],
 ): Prisma.Decimal {
@@ -177,6 +185,7 @@ function hashDefaultPassword(rawPassword: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
+// Chuẩn hóa dữ liệu hóa đơn trả về frontend (tính tạm tính, chiết khấu và tổng thực thu ròng)
 function serializeSale(sale: LoadedSale | SummarySale) {
   const zero = new Prisma.Decimal(0);
   const lines = 'lines' in sale && Array.isArray(sale.lines) ? sale.lines : [];
@@ -399,6 +408,7 @@ export class SalesService {
           ? Math.min(2000, Math.trunc(parsedLimit))
           : 500;
 
+    // [QUERY-DB]: Truy vấn danh sách hóa đơn (bản đầy đủ khi OPEN hoặc bản tóm tắt khi xem lịch sử)
     if (includeLines) {
       const rows = await this.db.sale.findMany({
         where,
@@ -420,6 +430,7 @@ export class SalesService {
 
   /** Chi tiết đầy đủ 1 hóa đơn (bao gồm danh sách món, lịch sử chỉnh sửa món, thanh toán) */
   async findOne(id: string) {
+    // [QUERY-DB]: Truy vấn chi tiết 1 hóa đơn theo ID
     const sale = await this.db.sale.findUnique({
       where: { id: asUuid(id, 'Hóa đơn') },
       include: saleInclude,
@@ -441,6 +452,7 @@ export class SalesService {
     const pageSize = Math.min(100, Math.max(10, Math.trunc(Number(query?.pageSize) || 20)));
     const skip = (page - 1) * pageSize;
 
+    // Bước 1: Khởi tạo mảng lọc (andFilters) theo trạng thái hóa đơn, khoảng ngày (múi giờ VN), hình thức (tại bàn / mang đi), bàn, nhân viên, thanh toán và Tỉnh/TP
     const where: Prisma.SaleWhereInput = {};
     const andFilters: Prisma.SaleWhereInput[] = [];
 
@@ -522,9 +534,10 @@ export class SalesService {
       }
     }
 
+    // Bước 2: Nếu người dùng nhập từ khóa tìm kiếm q -> chuẩn hóa bỏ dấu tiếng Việt (NFD) rồi chạy SQL raw tìm khớp tên bàn/NV/KH/món ăn
     const q = query?.q?.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd');
     if (q) {
-      // Chuẩn hóa tên ngay trong PostgreSQL; Prisma vẫn kết hợp các điều kiện trước khi phân trang.
+      // [QUERY-DB]: Chuẩn hóa tên bỏ dấu ngay trong PostgreSQL để tìm kiếm tiếng Việt không dấu chính xác trước khi phân trang
       const matches = await this.db.$queryRaw<{ field: 'table' | 'employee' | 'customer' | 'product'; value: string }[]>`
         WITH names(field, value) AS (
           SELECT 'table', name FROM "DiningTable"
@@ -558,6 +571,7 @@ export class SalesService {
       where.AND = andFilters;
     }
 
+    // Bước 3: Ánh xạ tiêu chí sắp xếp (mới nhất, cũ nhất, tổng tiền tăng/giảm, hoặc tên nhân viên tiếng Việt qua pageSalesByEmployeeName)
     const sort = query?.sort?.trim() || 'newest';
     const orderBy: Prisma.SaleOrderByWithRelationInput[] =
       sort === 'oldest'
@@ -568,6 +582,7 @@ export class SalesService {
             ? [{ subtotalAmount: 'asc' }, { createdAt: 'desc' }]
             : [{ createdAt: 'desc' }, { id: 'desc' }];
 
+    // [QUERY-DB]: Truy vấn song song 1 trang hóa đơn, tổng số bản ghi và danh mục lọc (nhân viên, bàn)
     const [result, employees, tables] = await Promise.all([
       sort === 'employee_name_asc'
         ? this.pageSalesByEmployeeName(where, skip, pageSize)
@@ -600,6 +615,7 @@ export class SalesService {
     };
   }
 
+  // Phân trang hóa đơn sắp xếp theo tên nhân viên tiếng Việt (gom nhóm theo tên trước rồi mới tải đúng trang cần lấy)
   private pageSalesByEmployeeName(where: Prisma.SaleWhereInput, skip: number, pageSize: number) {
     return this.db.$transaction(async tx => {
       // Xếp các nhóm tên trước, rồi chỉ tải hóa đơn thuộc trang cần hiển thị.
@@ -1411,6 +1427,7 @@ export class SalesService {
         throw new ForbiddenException('Cần liên kết người sử dụng đang hoạt động');
       }
 
+      // Nhánh 1: Hủy đơn (action === 'cancel') — ghi nhận lịch sử giảm về 0 cho mọi dòng món, hủy yêu cầu bổ sung và chuyển trạng thái CANCELLED
       if (action === 'cancel') {
         const body = asObject(input);
         if (
@@ -1483,7 +1500,7 @@ export class SalesService {
         return serializeSale(cancelled);
       }
 
-      // Luồng thanh toán ('pay')
+      // Nhánh 2: Thu tiền thanh toán (action === 'pay') — xác thực tồn FEFO, khóa dòng Promotion (FOR UPDATE), trừ sổ kho cửa hàng/lô, tăng usedCount và tạo Payment PAID
       const body = asObject(input);
       if (!['CASH', 'TRANSFER'].includes(String(body.method))) {
         throw new BadRequestException('Chọn tiền mặt hoặc chuyển khoản');
@@ -1509,6 +1526,7 @@ export class SalesService {
         );
       }
 
+      // Bước 2.1: Gọi productAvailability (từ product-availability.ts) cho từng món để xác nhận tồn cửa hàng FEFO đủ cho toàn bộ dòng đơn
       const byProduct = new Map<string, Awaited<ReturnType<typeof productAvailability>>>();
       for (const productId of new Set(sale.lines.map((l) => l.productId))) {
         const availability = await productAvailability(tx, productId);
@@ -1525,7 +1543,7 @@ export class SalesService {
         }
       }
 
-      // Kiểm tra hiệu lực khuyến mãi/voucher tại thời điểm thu tiền và tính số tiền thực thu
+      // Bước 2.2: Khóa bản ghi khuyến mãi (SELECT ... FOR UPDATE) và gọi resolveMemberAndDiscount tính lại số tiền thực thu ròng (netAmount)
       if (sale.promotionId) {
         await tx.$queryRaw`SELECT "id" FROM "Promotion" WHERE "id" = ${sale.promotionId}::uuid FOR UPDATE`;
       }
@@ -1544,6 +1562,7 @@ export class SalesService {
         throw new ConflictException('Số tiền thanh toán đã thay đổi. Kiểm tra mã khuyến mãi và lưu lại đơn trước khi thu tiền.');
       }
 
+      // Bước 2.3: Ghi sổ trừ tồn cửa hàng (StoreMovement loại SALE) và trừ từng lô theo phân bổ FEFO (ProductLotMovement tại STORE)
       for (const line of sale.lines.filter((l) => l.quantity.gt(0))) {
         await tx.storeMovement.create({
           data: {
@@ -1566,6 +1585,7 @@ export class SalesService {
         });
       }
 
+      // Bước 2.4: Tăng số lượt đã sử dụng (usedCount) của khuyến mãi/voucher (nếu có), tạo bản ghi Payment PAID và đóng hóa đơn sang COMPLETED
       if (pricing.promotionId) {
         await tx.promotion.update({
           where: { id: pricing.promotionId },

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: reference-menu.tsx
+ * VAI TRÒ: Màn hình thực đơn chính của khách hàng trên web (hiển thị danh mục, tìm kiếm tiếng Việt không dấu, danh sách món và chọn bàn).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng xem thực đơn & chọn món; gọi fetchCategories, fetchProducts (lib/api.ts), đồng bộ tồn kho vào CartContext và mở ProductDetailDrawer hoặc TableSelectorModal.
+ */
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -12,41 +18,61 @@ import { fetchCategories, fetchProducts } from "@/lib/api";
 import { cleanCategoryName, formatTableDisplayLabel, formatVnd, matchesVietnameseSearch } from "@/lib/format";
 import type { CategoryItem, ProductItem } from "@/lib/types";
 
+/**
+ * Component nội dung thực đơn: tải danh mục + món ăn, lọc theo danh mục hoặc từ khóa tìm kiếm và hiển thị danh sách món.
+ */
 function MenuScreen() {
+  // Đọc tham số query trên URL (?q=, ?categoryId=, ?categoryName=) và công cụ điều hướng Next.js
   const params = useSearchParams();
   const router = useRouter();
+  // State lưu danh mục đang chọn, từ khóa tìm kiếm, đóng/mở modal chọn bàn, dữ liệu thực đơn, lỗi và số lần thử tải lại
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [tableOpen, setTableOpen] = useState(false);
   const [result, setResult] = useState<{ categories: CategoryItem[]; products: ProductItem[] }>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // Gọi useCart (context/cart-context.tsx) lấy mã/tên bàn hiện tại và hàm syncWithProducts để đồng bộ tồn kho giỏ hàng
   const { tableCode, tableName, syncWithProducts } = useCart();
+  // Ưu tiên từ khóa khách đang gõ trong ô tìm kiếm, nếu chưa gõ thì lấy từ query URL (?q=)
   const search = query ?? params.get("q") ?? "";
+  // Xác định ID danh mục đang chọn từ URL (?categoryId / ?categoryName) hoặc từ state người dùng bấm
   const selected = params.get("categoryId") ?? (params.get("categoryName") ? result?.categories.find(item => item.name === params.get("categoryName"))?.id : undefined) ?? category ?? "";
+  // Chế độ "Món nổi bật": hiển thị banner quảng bá khi không chọn danh mục nào và không nhập từ khóa
   const featured = !selected && !search.trim();
   const categories = result?.categories ?? [];
+  // [REUSE-LIST-SEARCH]: Lọc danh sách món ăn trên RAM theo danh mục đang chọn và từ khóa bằng matchesVietnameseSearch (lib/format.ts - hỗ trợ tiếng Việt không dấu)
   const products = result?.products.filter(product =>
     (!selected || product.category.id === selected) &&
     [product.name, product.category.name, product.code, product.description].some(value => matchesVietnameseSearch(value, search))
   ) ?? [];
+  // Tính tiêu đề khu vực món ăn bằng cleanCategoryName (lib/format.ts)
   const heading = search.trim() ? "Kết quả tìm kiếm" : cleanCategoryName(categories.find(item => item.id === selected)?.name) || "Món nổi bật";
 
+  // Bước 1: Gọi song song API lấy danh mục và danh sách món ăn, đồng thời cập nhật tồn kho vào giỏ hàng
   useEffect(() => {
     const controller = new AbortController();
+    // [REALTIME-SYNC]: Gọi fetchCategories và fetchProducts (lib/api.ts) lấy toàn bộ danh mục và món ăn mới nhất từ server
     Promise.all([fetchCategories(controller.signal), fetchProducts(undefined, controller.signal)])
       .then(([categories, products]) => {
+        // Nếu người dùng đã rời trang thì bỏ qua
         if (controller.signal.aborted) return;
+        // Lưu kết quả vào state để hiển thị thực đơn và gọi syncWithProducts (context/cart-context.tsx) cập nhật tồn kho cho giỏ
         setResult({ categories, products });
         syncWithProducts(products);
       })
       .catch((error: unknown) => {
+        // Nếu tải lỗi (không phải do abort) thì lưu thông báo lỗi để hiện nút Thử lại
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Không thể tải thực đơn.");
       });
     return () => controller.abort();
   }, [attempt, syncWithProducts]);
 
+  /**
+   * Chuyển danh mục thực đơn được chọn, xóa từ khóa tìm kiếm hiện tại và cập nhật query URL.
+   */
   function selectCategory(id: string) {
+    // Cập nhật danh mục đang chọn, xóa ô tìm kiếm và đồng bộ tham số ?categoryId lên thanh địa chỉ
     setCategory(id);
     setQuery("");
     router.replace(id ? `/?categoryId=${encodeURIComponent(id)}` : '/');
@@ -80,6 +106,9 @@ function MenuScreen() {
   </>;
 }
 
+/**
+ * Component trang Thực đơn chính (bọc Suspense để hỗ trợ useSearchParams).
+ */
 export default function MenuPage() {
   return <Suspense fallback={<p className="no-results px-4" role="status">Đang tải thực đơn…</p>}><MenuScreen /></Suspense>;
 }

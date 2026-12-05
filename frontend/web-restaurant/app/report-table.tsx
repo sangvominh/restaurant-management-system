@@ -1,3 +1,9 @@
+/**
+ * FILE: report-table.tsx
+ * VAI TRÒ: Component bảng số liệu báo cáo dùng chung (hỗ trợ chế độ gọn khi nhiều cột, dòng Tổng cộng ở footer và chọn dòng xem chi tiết).
+ * LUỒNG NGHIỆP VỤ: Được nhúng trong `sales-report.tsx` cho cả 4 tab báo cáo và bảng chi tiết 3 khoản chi phí.
+ */
+
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { formatMatrixCellMoney } from './report-period';
@@ -16,9 +22,14 @@ type ReportTableProps = {
   onRowClick?: (rowIndex: number, label: string) => void;
 };
 
+/**
+ * Component hiển thị bảng số liệu tài chính/ma trận kèm định dạng tiền tệ rút gọn (có tooltip số đầy đủ) và dòng Tổng cộng.
+ */
 export default function ReportTable({ table, fit = false, selectedRowIndex, onRowClick }: ReportTableProps) {
+  // Bật chế độ gọn (compact = rút gọn số tiền k/tr/tỷ, chữ nhỏ) khi bảng có từ 5 cột trở lên
   const compact = table.headers.length >= 5;
 
+  // Render các ô số liệu (từ cột thứ 2 trở đi): dùng formatMatrixCellMoney() từ report-period.ts, riêng cột '(%)'' gắn dấu %; thuộc tính title luôn hiện số đầy đủ khi rê chuột
   function cells(row: ReportRow) {
     return row.slice(1).map((value, index) => (
       <TableCell

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: table-selector-modal.tsx
+ * VAI TRÒ: Hộp thoại (Modal) hiển thị thông tin phiên truy cập QR/thiết bị và cho phép khách nhập mã bàn hoặc chuyển sang chế độ đặt mang đi.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng chọn bàn/hình thức phục vụ; gọi lookupDiningTableStrict (lib/api.ts), cập nhật CartContext và SessionContext.
+ */
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useCart } from "@/context/cart-context";
 import { useSession } from "@/context/session-context";
@@ -16,6 +22,9 @@ interface TableSelectorModalProps {
   onClose: () => void;
 }
 
+/**
+ * Component nội dung hộp thoại chọn bàn: hiển thị trạng thái phiên hiện tại, xác thực mã bàn với server hoặc chuyển sang mang đi.
+ */
 function TableSelectorDialogContent({ onClose }: { onClose: () => void }) {
   const { tableCode, tableName, tableArea, setDiningTable } = useCart();
   const { session, markTableSelected } = useSession();
@@ -34,8 +43,12 @@ function TableSelectorDialogContent({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
 
+  /**
+   * Xử lý xác thực mã bàn người dùng nhập bằng API lookupDiningTableStrict và lưu vào giỏ + phiên.
+   */
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Bước 1: Kiểm tra mã bàn không được để trống
     const trimmed = inputCode.trim();
     if (!trimmed) {
       setStatusMessage("Vui lòng nhập mã bàn hoặc chọn Mang đi.");
@@ -45,6 +58,7 @@ function TableSelectorDialogContent({ onClose }: { onClose: () => void }) {
     setSubmitting(true);
     setStatusMessage(null);
     try {
+      // Bước 2: Gọi API kiểm tra bàn tồn tại và đang hoạt động
       const resolved = await lookupDiningTableStrict(trimmed);
       setDiningTable(resolved);
       markTableSelected({ source: "manual", verified: true, error: null });
@@ -73,6 +87,9 @@ function TableSelectorDialogContent({ onClose }: { onClose: () => void }) {
     }
   };
 
+  /**
+   * Chuyển hình thức phục vụ sang "Đặt mang đi" (xóa bàn đang gắn khỏi giỏ và phiên).
+   */
   const handleSelectTakeaway = () => {
     setDiningTable(null);
     markTableSelected({ source: "takeaway", verified: true, error: null });
@@ -252,6 +269,9 @@ function TableSelectorDialogContent({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * Component Modal chọn bàn: chỉ mount nội dung hộp thoại khi prop open === true.
+ */
 export function TableSelectorModal({ open, onClose }: TableSelectorModalProps) {
   if (!open) return null;
   return <TableSelectorDialogContent onClose={onClose} />;

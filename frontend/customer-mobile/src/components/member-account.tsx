@@ -1,22 +1,40 @@
+/**
+ * FILE: member-account.tsx
+ * VAI TRÒ: Component đăng ký, đăng nhập, chỉnh sửa hồ sơ và đăng xuất tài khoản thành viên trên ứng dụng di động khách hàng.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng tài khoản thành viên (nhúng trong (tabs)/explore.tsx); gọi apiRequest (services/api-client.ts) và lưu token qua services/member-storage.ts.
+ */
+
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '@/services/api-client';
 import { clearMemberToken, getMemberToken, saveMemberToken } from '@/services/member-storage';
 import { useTheme } from '@/hooks/use-theme';
 interface Member { name: string; phone: string; city: string; address: string }
+/**
+ * Component biểu mẫu tài khoản thành viên: tự khôi phục phiên từ token lưu cục bộ, hỗ trợ đăng nhập/đăng ký, cập nhật hồ sơ và đăng xuất.
+ */
 export function MemberAccount() {
   const theme = useTheme();
+  // State lưu hồ sơ thành viên đang đăng nhập, chế độ Đăng ký/Đăng nhập, dữ liệu form, thông báo trạng thái và cờ đang gửi
   const [member, setMember] = useState<Member | null>(null);
   const [register, setRegister] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', password: '', city: 'TP.HCM', address: '' });
   const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
+  // Đổ thông tin thành viên từ API vào state form để hiển thị và cho phép chỉnh sửa
   function populate(value: Member) { setMember(value); setForm({ name: value.name, phone: value.phone, city: value.city || 'TP.HCM', address: value.address || '', password: '' }); }
+  // Bước 1: Khi mở màn hình, gọi getMemberToken (services/member-storage.ts); nếu có token thì gọi apiRequest (services/api-client.ts) lấy /api/customer/auth/me
   useEffect(() => { void getMemberToken().then(token => token ? apiRequest<Member>('/api/customer/auth/me').then(populate) : undefined).catch(error => setMessage(error.message)); }, []);
+  /**
+   * Gửi yêu cầu cập nhật hồ sơ (nếu đã đăng nhập) hoặc đăng ký/đăng nhập (nếu chưa đăng nhập).
+   */
   async function submit() {
+    // Chống bấm đúp khi yêu cầu trước đang chạy
     if (busy) return; setBusy(true); setMessage('');
     try {
+      // Nhánh 1: Đã đăng nhập -> gọi PUT /api/customer/profile qua apiRequest (services/api-client.ts) để cập nhật hồ sơ
       if (member) { populate(await apiRequest<Member>('/api/customer/profile', { method: 'PUT', body: form })); setMessage('Đã lưu hồ sơ'); }
       else {
+        // Nhánh 2: Chưa đăng nhập -> gọi POST /api/customer/auth/register hoặc /login, lưu token bằng saveMemberToken (services/member-storage.ts)
         const result = await apiRequest<{ token: string; customer: Member }>(`/api/customer/auth/${register ? 'register' : 'login'}`, { method: 'POST', body: form });
         await saveMemberToken(result.token); populate(result.customer);
       }

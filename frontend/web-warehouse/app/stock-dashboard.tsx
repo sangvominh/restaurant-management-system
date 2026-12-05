@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: stock-dashboard.tsx
+ * VAI TRÒ: Bảng điều khiển tồn kho trực quan (dùng chung cho Nguyên liệu và Thành phẩm): xem cảnh báo hết hạn/thiếu hàng, thiết lập tồn tối thiểu, quản lý lô FEFO, hủy lô và xuất Excel.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ `inventory-app.tsx` (NVL) và `finished-app.tsx` (TP); gọi API `stock-insights`, `inventory/lots/:id/discard`, `inventory/:id/minimum` và liên kết `product-lots.tsx`, `label-print.tsx`, `warehouse-excel.ts`.
+ */
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -17,17 +22,23 @@ type Data = { asOf: string; rows: Row[] };
 type Lot = NonNullable<Row['lots']>[number];
 const n = (v?: string) => Number(v || 0);
 const fmt = (v?: string) => n(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+/** Quản lý chi tiết từng lô nguyên liệu trong ngăn kéo: lọc/sắp xếp FEFO, xem lịch sử hủy, in tem lô và lập phiếu hủy lô tại kho. */
 function LotManager({ row, print, user, saved, locked, onBusyChange }: { row: Row; print: (lot: Lot) => void; user: User; saved: () => Promise<void>; locked: boolean; onBusyChange: (busy: boolean) => void }) {
+  // search/filter/sort/empty: tiêu chí lọc và sắp xếp bảng lô; discard/quantity/reason: dữ liệu form hủy lô đang mở
   const [search, setSearch] = useState(''), [filter, setFilter] = useState(''), [sort, setSort] = useState('FEFO'), [empty, setEmpty] = useState(true);
   const [discard, setDiscard] = useState<Lot>(), [quantity, setQuantity] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  /** Gửi yêu cầu hủy/ghi giảm tồn một lô nguyên liệu (POST inventory/lots/:id/discard) rồi tải lại số liệu tồn kho. */
   async function submitDiscard(e: FormEvent) {
     e.preventDefault(); if (!discard || !window.confirm('Xác nhận hủy và ghi giảm tồn lô?')) return;
     setBusy(true); onBusyChange(true); setError('');
+    // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) ghi sổ hủy lô xuống DB rồi gọi saved() tải lại tồn kho mới nhất
     try { await api(`inventory/lots/${discard.id}/discard`, 'POST', { quantity, reason }); setDiscard(undefined); setEmpty(true); await saved(); } catch (e) { setError(e instanceof Error ? e.message : 'Không thể hủy'); } finally { setBusy(false); onBusyChange(false); }
   }
+  // all: toàn bộ lô của nguyên liệu từ prop row; date/state: helper định dạng ngày hết hạn và số ngày còn lại
   const all = row.lots || [];
   const date = (l: Lot) => l.expiryDate ? new Date(l.expiryDate).toLocaleDateString('vi-VN', { timeZone: 'UTC' }) : 'Không khai báo HSD';
   const state = (l: Lot) => l.daysRemaining === null ? 'Không có HSD' : l.daysRemaining < 0 ? `Quá hạn ${Math.abs(l.daysRemaining)} ngày` : l.daysRemaining === 0 ? 'Hết hạn hôm nay' : `Còn ${l.daysRemaining} ngày`;
+  // [REUSE-LIST-SEARCH]: Lọc và sắp xếp danh sách lô ngay trên RAM theo mã lô, trạng thái hạn sử dụng và thứ tự FEFO
   const rows = all.filter(l => (empty || n(l.quantity) !== 0) && l.code.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')) && (filter === 'EXPIRED' ? l.expired : filter === 'SOON' ? l.soon : filter === 'VALID' ? !l.expired && l.daysRemaining !== null : filter === 'NO_DATE' ? l.daysRemaining === null : filter === 'DISCARDED' ? (l.cancellations?.length || 0) > 0 : true)).sort((a, b) => {
     if (sort === 'CODE') return a.code.localeCompare(b.code, 'vi', { numeric: true });
     if (sort === 'HIGH' || sort === 'LOW') return (n(a.quantity) - n(b.quantity)) * (sort === 'HIGH' ? -1 : 1) || a.code.localeCompare(b.code);
@@ -35,39 +46,53 @@ function LotManager({ row, print, user, saved, locked, onBusyChange }: { row: Ro
     if (sort === 'FEFO') { const rank = (l: Lot) => n(l.quantity) <= 0 ? 2 : l.expired ? 1 : 0; const d = rank(a) - rank(b); if (d) return d; }
     return (a.expiryDate || '9999').localeCompare(b.expiryDate || '9999') || a.code.localeCompare(b.code);
   });
+  // Gọi usePagination (từ list-pagination.tsx) phân trang bảng lô
   const pager = usePagination(rows, `${row.id}:${search}:${filter}:${sort}:${empty}`);
   return <section className="lot-manager tw:font-sans tw:tabular-nums tw:text-foreground"><div className="lot-heading"><h3>Các lô nguyên liệu</h3><small>{all.filter(l => n(l.quantity) > 0).length} lô còn hàng · {all.filter(l => n(l.quantity) > 0 && l.expired).length} lô hết hạn</small></div><div className="lot-controls"><Input aria-label="Tìm mã lô" placeholder="Tìm theo mã lô…" value={search} onChange={e => setSearch(e.target.value)} /><select className="tw:h-9 tw:rounded-md tw:border-input tw:bg-card tw:px-3 tw:py-0 tw:font-sans tw:text-sm tw:text-foreground tw:focus:outline-ring" aria-label="Lọc hạn sử dụng" value={filter} onChange={e => setFilter(e.target.value)}><option value="">Tất cả hạn sử dụng</option><option value="VALID">Còn hạn</option><option value="SOON">Hết hạn trong 7 ngày</option><option value="EXPIRED">Đã hết hạn</option><option value="NO_DATE">Không khai báo HSD</option><option value="DISCARDED">Có lịch sử hủy</option></select><select className="tw:h-9 tw:rounded-md tw:border-input tw:bg-card tw:px-3 tw:py-0 tw:font-sans tw:text-sm tw:text-foreground tw:focus:outline-ring" aria-label="Sắp xếp lô" value={sort} onChange={e => setSort(e.target.value)}><option value="FEFO">Ưu tiên lô còn hạn gần nhất</option><option value="DATE">HSD tăng dần, gồm lô hết hạn</option><option value="HIGH">Số dư nhiều nhất</option><option value="LOW">Số dư ít nhất</option><option value="CODE">Mã lô A–Z</option></select></div><label className="stock-toggle tw:text-muted-foreground tw:[&>input]:accent-primary"><input type="checkbox" checked={empty} onChange={e => setEmpty(e.target.checked)} />Bao gồm lô hết tồn / đã hủy / chưa nhập</label><div className="table-wrap"><Table className="tw:tabular-nums"><TableHeader><TableRow><TableHead>Mã lô</TableHead><TableHead>Hạn sử dụng</TableHead><TableHead className="tw:text-right">Số dư ({row.unit})</TableHead><TableHead>Tem</TableHead></TableRow></TableHeader><TableBody>{pager.rows.map(l => <TableRow key={l.id}><TableCell><strong>{l.code}</strong>{n(l.quantity) === 0 && <small>{l.cancellations?.length ? 'Hết tồn · có lịch sử hủy' : 'Hết tồn / chưa nhập'}</small>}{n(l.quantity) < 0 && <small className="stock-alert">Tồn âm · cần đối chiếu</small>}</TableCell><TableCell>{date(l)}<div className="tw:mt-1"><Badge variant="secondary" className={l.expired ? 'tw:bg-red-50 tw:text-red-800' : l.soon ? 'tw:bg-warning-background tw:text-warning-foreground' : 'tw:bg-muted tw:text-muted-foreground'}>{state(l)}</Badge></div></TableCell><TableCell className="tw:text-right">{fmt(l.quantity)}{l.cancellations?.length > 0 && <details className="lot-history tw:text-left"><summary>Lịch sử hủy ({l.cancellations.length})</summary>{[...l.cancellations].sort((a, b) => (b.at || '').localeCompare(a.at || '')).map(c => <div key={c.id}><strong>{fmt(c.quantity)} {row.unit}</strong><small>{c.at ? new Date(c.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—'} · {c.by}</small><p>{c.reason}</p><small title={c.documentId}>Phiếu {c.documentId.slice(0, 8)}</small></div>)}</details>}</TableCell><TableCell><div className="lot-row-actions"><Button variant="link" size="xs" className="tw:px-0" disabled={locked || busy} onClick={() => print(l)}>In tem</Button>{can(user, 'waste:approve') && n(l.quantity) > 0 && <Button variant="ghost" size="xs" className="tw:px-0 tw:text-red-800" disabled={locked || busy} onClick={() => { setDiscard(l); setQuantity(l.quantity); setReason(l.expired ? 'Nguyên liệu hết hạn' : ''); setError(''); }}>Hủy / hao hụt</Button>}</div></TableCell></TableRow>)}{!rows.length && <TableRow><TableCell colSpan={4} className="empty">Không có lô phù hợp.</TableCell></TableRow>}</TableBody></Table></div><Pagination pager={pager} />{discard && <form className="lot-discard-form" onSubmit={submitDiscard}><fieldset disabled={busy || locked}><h3>Hủy lô {discard.code}</h3><label>Số lượng ({row.unit})<Input className="tw:tabular-nums" required type="number" min="0.001" max={discard.quantity} step="0.001" value={quantity} onChange={e => setQuantity(e.target.value)} /></label><label>Lý do<Input required maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} /></label>{error && <p className="error">{error}</p>}<div className="actions"><Button variant="outline" type="button" onClick={() => setDiscard(undefined)}>Đóng</Button><Button variant="destructive" type="submit">Xác nhận hủy và ghi sổ</Button></div></fieldset></form>}<p className="footnote">HSD tính đến hết ngày Việt Nam. Lô đã hết hạn không được cấp. Số dư và HSD của lô đã ghi sổ không sửa trực tiếp tại đây.</p></section>;
 }
+/** Form cập nhật ngưỡng tồn tối thiểu của một nguyên liệu để hệ thống bật cảnh báo thiếu hàng. */
 function MinimumEditor({ row, saved, locked, onBusyChange }: { row: Row; saved: () => Promise<void>; locked: boolean; onBusyChange: (busy: boolean) => void }) {
   const [value, setValue] = useState(row.minimum || '0'), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  /** Gửi PUT cập nhật mức tồn tối thiểu rồi đồng bộ lại bảng tồn kho. */
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); onBusyChange(true); setError('');
+    // [REALTIME-SYNC]: Cập nhật ngưỡng tồn tối thiểu và tải lại dữ liệu đối chiếu mới
     try { await api(`inventory/${row.id}/minimum`, 'PUT', { minStock: value }); await saved(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không lưu được mức tối thiểu'); }
     finally { setBusy(false); onBusyChange(false); }
   }
   return <form className="minimum-settings" onSubmit={submit}><fieldset disabled={busy || locked}><label className="field">Tồn tối thiểu ({row.unit})<Input className="tw:tabular-nums" aria-label="Tồn tối thiểu" required type="number" min="0" step="0.001" value={value} onChange={e => setValue(e.target.value)} /></label><small>Đặt 0 để tắt cảnh báo theo ngưỡng.</small>{error && <p className="error" role="alert">{error}</p>}<Button type="submit" disabled={busy || value === row.minimum}>{busy ? 'Đang lưu…' : 'Lưu tồn tối thiểu'}</Button></fieldset></form>;
 }
+/** Màn hình tổng quan tồn kho dạng lưới thẻ (cards), tự động ưu tiên mặt hàng tồn âm/thiếu/hết hạn lên đầu và làm mới khi sang ngày mới. */
 export default function StockDashboard({ kind, user }: { kind: 'materials' | 'products'; user: User }) {
+  // material: cờ phân biệt đang xem kho NVL hay kho Thành phẩm; data: kết quả đối chiếu từ API stock-insights
   const material = kind === 'materials';
   const [busy, setBusy] = useState(false);
   const [data, setData] = useState<Data>(), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const sequence = useRef(0);
+  // search/filter/inactive: bộ lọc trên RAM; selectedId: mặt hàng đang mở Drawer chi tiết; label: tem lô đang mở in
   const [search, setSearch] = useState(''), [filter, setFilter] = useState(''), [inactive, setInactive] = useState(false);
   const [selectedId, setSelected] = useState<string>(), [label, setLabel] = useState<StockLabel>();
+  /** Tải dữ liệu đối chiếu tồn kho bằng hàm api (từ catalog-api.ts) theo loại (materials hoặc products), chống ghi đè cũ bằng sequence. */
   const load = useCallback(async () => { const request = ++sequence.current; setLoading(true); setError(''); try { const result = await api<Data>(`stock-insights?kind=${kind}`); if (request === sequence.current) setData(result); } catch (e) { if (request === sequence.current) setError(e instanceof Error ? e.message : 'Không tải được tồn kho'); } finally { if (request === sequence.current) setLoading(false); } }, [kind]);
+  // useEffect tải dữ liệu tồn kho ban đầu khi mở màn hình hoặc chuyển đổi kind
   useEffect(() => { const pending = sequence; const initial = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(initial); pending.current++; }; }, [load]);
+  // Bước 1: Định kỳ 60 giây kiểm tra xem đã sang ngày mới (giờ Việt Nam) chưa để tự cập nhật trạng thái hết hạn
   useEffect(() => {
     const vietnamDate = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' }).format(d);
     const timer = window.setInterval(() => { if (data && vietnamDate(new Date(data.asOf)) !== vietnamDate(new Date())) void load(); }, 60000);
     return () => window.clearInterval(timer);
   }, [data, load]);
+  // Lọc mặt hàng đang hoạt động (trừ khi bật checkbox inactive); out/matches xác định điều kiện từng bộ lọc tình trạng tồn
   const rows = (data?.rows || []).filter(r => inactive || r.status === 'ACTIVE');
   const out = (r: Row) => material ? n(r.usable) <= 0 : n(r.stock) <= 0;
   const matches = (r: Row, f: string) => f === 'OUT' ? out(r) : f === 'SHORT' ? n(r.shortage) > 0 : f === 'EXPIRED' ? n(r.expired) > 0 : f === 'SOON' ? n(r.expiring) > 0 : f === 'PENDING' ? n(r.pending) > 0 : f === 'DEMAND' ? n(r.demand) > 0 : true;
   const metrics = material ? [{ id: 'OUT', title: 'Hết lượng còn hạn', help: 'Kiểm tra lô hoặc bổ sung hàng' }, { id: 'SHORT', title: 'Dưới mức tối thiểu', help: 'Tính trên lượng còn hạn' }, { id: 'EXPIRED', title: 'Có tồn hết hạn', help: 'Cần kiểm tra, không được cấp' }, { id: 'SOON', title: 'Hết hạn trong 7 ngày', help: 'Ưu tiên kiểm tra và sử dụng' }] : [{ id: 'OUT', title: 'Hết thành phẩm tại kho', help: 'Kiểm tra kế hoạch chế biến' }, { id: 'SHORT', title: 'Thiếu để chuyển cửa hàng', help: 'Lượng chờ chuyển vượt tồn kho' }, { id: 'PENDING', title: 'Đang chờ duyệt chuyển', help: 'Đề nghị chưa làm giảm tồn kho' }];
+  // Bước 2: Tính điểm ưu tiên cảnh báo (tồn âm > thiếu hàng > hết hạn > hết tồn > sắp hết hạn) để xếp mặt hàng cần chú ý lên đầu
   const priority = (r: Row) => (n(r.stock) < 0 ? 100 : 0) + (n(r.shortage) > 0 ? 20 : 0) + (n(r.expired) > 0 ? 10 : 0) + (out(r) ? 5 : 0) + (n(r.expiring) > 0 || n(r.pending) > 0 ? 2 : 0);
+  // [REUSE-LIST-SEARCH]: Lọc và sắp xếp thẻ tồn kho trên RAM theo từ khóa, tình trạng tồn và mức độ ưu tiên
   const shown = rows.filter(r => `${r.code} ${r.name} ${r.category}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')) && matches(r, filter)).sort((a, b) => priority(b) - priority(a) || a.code.localeCompare(b.code));
+  // Gọi usePagination (từ list-pagination.tsx) phân trang lưới thẻ tồn kho; selected tìm mặt hàng đang mở ngăn kéo
   const pager = usePagination(shown, `${kind}:${search}:${filter}:${inactive}`);
   const selected = data?.rows.find(r => r.id === selectedId);
   return <>{error && <div className="error" role="alert">{error} <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>Thử tải lại</Button></div>}{loading ? <p className="empty" role="status">Đang đối chiếu tồn kho…</p> : !error && data && <><section className="panel tw:font-sans tw:text-foreground tw:tabular-nums"><div className="list-controls"><div className="filters"><Button variant="outline" type="button" disabled={loading || busy} onClick={() => void load()}>Tải lại</Button><Input aria-label="Tìm tồn kho" placeholder="Tìm mã, tên hoặc phân loại…" value={search} onChange={e => setSearch(e.target.value)} /><select className="tw:h-9 tw:rounded-md tw:border-input tw:bg-card tw:px-3 tw:py-0 tw:font-sans tw:text-sm tw:text-foreground tw:focus:outline-ring" aria-label="Tình trạng tồn" value={filter} onChange={e => setFilter(e.target.value)}><option value="">Mọi tình trạng</option>{metrics.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select></div><label className="stock-toggle tw:text-muted-foreground tw:[&>input]:accent-primary"><input type="checkbox" checked={inactive} onChange={e => setInactive(e.target.checked)} />Gồm mặt hàng ngừng sử dụng</label>

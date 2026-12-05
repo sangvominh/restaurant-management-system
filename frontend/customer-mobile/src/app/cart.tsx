@@ -1,3 +1,9 @@
+/**
+ * FILE: cart.tsx
+ * VAI TRÒ: Màn hình Giỏ hàng trên mobile (quản lý món đã chọn, chọn bàn/mang đi, áp mã khuyến mãi, kiểm tra tồn kho định kỳ mỗi 5 giây và chuyển sang Checkout).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng đặt món (Giỏ hàng -> Xác nhận đặt món); sử dụng CartContext, gọi getMenuProducts & lookupDiningTable (services/menu-api.ts), nhúng PromotionPicker, CartItemCard, TableSelectorModal.
+ */
+
 import { router, useFocusEffect } from 'expo-router';
 import { PromotionPicker } from '@/components/promotion-picker';
 import { SymbolView } from 'expo-symbols';
@@ -24,6 +30,9 @@ import { ApiError } from '@/services/api-client';
 import { getMenuProducts, lookupDiningTable } from '@/services/menu-api';
 import { MAX_ORDER_NOTE_LENGTH, cleanDisplayLabel, formatVnd } from '@/utils/format';
 
+/**
+ * Quay lại màn hình thực đơn trước đó hoặc về trang chủ nếu không còn trang trước trong stack.
+ */
 function navigateBackToMenu() {
   if (router.canGoBack()) {
     router.back();
@@ -32,9 +41,14 @@ function navigateBackToMenu() {
   }
 }
 
+/**
+ * Component màn hình Giỏ hàng (CartScreen): tự động polling tồn kho & bàn ăn khi đang mở màn hình và điều hướng sang /checkout.
+ */
 export default function CartScreen() {
+  // Lấy bảng màu giao diện (useTheme) và vùng an toàn màn hình (useSafeAreaInsets)
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // Gọi useCart (context/cart-context.tsx) lấy toàn bộ dữ liệu giỏ hàng, bàn ăn, lỗi tồn kho và các hàm thao tác
   const {
     items,
     selectedTable,
@@ -54,6 +68,7 @@ export default function CartScreen() {
     clampItemsToAvailable,
   } = useCart();
 
+  // State kiểm tra tồn kho lúc bấm Đặt hàng, chế độ preview, hộp xác nhận xóa giỏ, modal chọn bàn, thông báo toast và lỗi bàn
   const [checkingStock, setCheckingStock] = useState(false);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -61,19 +76,26 @@ export default function CartScreen() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [tableError, setTableError] = useState('');
+  // Dùng ref giữ bản mới nhất của syncWithMenuProducts để tránh reset vòng lặp polling mỗi khi items thay đổi
   const syncRef = useRef(syncWithMenuProducts);
   useEffect(() => { syncRef.current = syncWithMenuProducts; }, [syncWithMenuProducts]);
   const tableCode = selectedTable?.code;
+  // Bước 1: Khi màn hình giỏ hàng đang được mở (focus), định kỳ 5 giây kiểm tra tồn kho món ăn và tính hợp lệ của bàn
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
+    // Cờ chống chạy chồng chéo 2 lượt kiểm tra cùng lúc
     let busy = false;
+    // [REALTIME-SYNC]: Gọi song song getMenuProducts và lookupDiningTable (services/menu-api.ts) để cập nhật tồn kho + bàn
     async function check() {
+      // Bỏ qua nếu đang có lượt kiểm tra chạy dở hoặc app đang ở chế độ nền (background/inactive)
       if (busy || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
       busy = true;
       const results = await Promise.allSettled([
+        // Nhánh 1: Gọi getMenuProducts (services/menu-api.ts) rồi đồng bộ vào giỏ qua syncWithMenuProducts (context/cart-context.tsx)
         getMenuProducts(undefined, controller.signal).then(products => {
           if (!controller.signal.aborted) { setIsPreviewMode(false); syncRef.current(products); }
         }),
+        // Nhánh 2: Nếu đang chọn bàn thì gọi lookupDiningTable (services/menu-api.ts); lỗi 404/409 hiện lỗi bàn cụ thể
         tableCode ? lookupDiningTable(tableCode, controller.signal).then(() => {
           if (!controller.signal.aborted) setTableError('');
         }).catch(error => {
@@ -82,11 +104,13 @@ export default function CartScreen() {
           else throw error;
         }) : Promise.resolve(),
       ]);
+      // Nếu có request thất bại do mạng thì hiện toast cảnh báo
       if (!controller.signal.aborted && results.some(result => result.status === 'rejected')) setToast('Chưa kiểm tra được tình trạng mới nhất. Vui lòng kiểm tra kết nối.');
       busy = false;
     }
     void check();
     const timer = setInterval(() => { void check(); }, 5000);
+    // Tự kiểm tra ngay khi người dùng chuyển từ app khác quay lại ứng dụng
     const listener = AppState.addEventListener('change', state => { if (state === 'active') void check(); });
     return () => { controller.abort(); clearInterval(timer); listener.remove(); };
   }, [tableCode]));
@@ -120,20 +144,27 @@ export default function CartScreen() {
     [incrementItem],
   );
 
+  /**
+   * Kiểm tra lại tồn kho lần cuối từ server trước khi chuyển sang màn hình xác nhận đặt món (/checkout).
+   */
   const handleProceedToCheckout = useCallback(async () => {
+    // Giỏ trống thì không làm gì
     if (lineCount === 0) {
       return;
     }
+    // Nhánh 1: Nếu giỏ đang có lỗi tồn kho -> gọi clampItemsToAvailable (context/cart-context.tsx) tự động cắt giảm/bỏ món hết thay vì đi tiếp
     if (hasStockIssues) {
       clampItemsToAvailable();
       setToast('Đã tự động điều chỉnh số lượng theo lượng còn tại quầy');
       return;
     }
 
+    // Nhánh 2: Gọi getMenuProducts (services/menu-api.ts) kiểm tra tồn kho lần cuối từ server trước khi sang Checkout
     setCheckingStock(true);
     try {
       const liveProducts = await getMenuProducts();
       if (liveProducts.length > 0) {
+        // Đồng bộ lại vào giỏ qua syncWithMenuProducts (context/cart-context.tsx); nếu phát sinh món vừa hết thì chặn lại báo khách
         const issues = syncWithMenuProducts(liveProducts);
         if (issues.length > 0) {
           setToast('Tồn kho tại quầy vừa thay đổi, vui lòng kiểm tra lại giỏ hàng');
@@ -146,7 +177,7 @@ export default function CartScreen() {
       setCheckingStock(false);
     }
 
-    // Replace the form sheet so it cannot remain above the confirmation screen.
+    // Chuyển sang màn hình xác nhận đặt món (/checkout), dùng replace để đóng form sheet giỏ hàng
     router.replace('/checkout');
   }, [clampItemsToAvailable, hasStockIssues, lineCount, syncWithMenuProducts]);
 

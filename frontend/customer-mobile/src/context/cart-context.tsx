@@ -1,3 +1,9 @@
+/**
+ * FILE: cart-context.tsx
+ * VAI TRÒ: Quản lý toàn bộ trạng thái giỏ hàng trên mobile (món đã chọn, bàn ăn, ghi chú, kiểm tra tồn kho) và lưu bền vững xuống AsyncStorage theo hàng đợi tuần tự.
+ * LUỒNG NGHIỆP VỤ: Lõi dùng chung cho Thực đơn, Chi tiết món, Giỏ hàng, Checkout và Tài khoản; sử dụng utils/cart-storage.ts và cung cấp CartProvider, useCart().
+ */
+
 import {
   createContext,
   useCallback,
@@ -7,8 +13,20 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+/**
+ * FILE: cart-context.tsx
+ * VAI TRÒ: Quản lý toàn bộ trạng thái giỏ hàng trên mobile (món đã chọn, bàn ăn, ghi chú, kiểm tra tồn kho) và lưu bền vững xuống AsyncStorage theo hàng đợi tuần tự.
+ * LUỒNG NGHIỆP VỤ: Lõi dùng chung cho Thực đơn, Chi tiết món, Giỏ hàng, Checkout và Tài khoản; sử dụng utils/cart-storage.ts và cung cấp CartProvider, useCart().
+ */
+
 import { ActivityIndicator, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+/**
+ * FILE: cart-context.tsx
+ * VAI TRÒ: Quản lý toàn bộ trạng thái giỏ hàng trên mobile (món đã chọn, bàn ăn, ghi chú, kiểm tra tồn kho) và lưu bền vững xuống AsyncStorage theo hàng đợi tuần tự.
+ * LUỒNG NGHIỆP VỤ: Lõi dùng chung cho Thực đơn, Chi tiết món, Giỏ hàng, Checkout và Tài khoản; sử dụng utils/cart-storage.ts và cung cấp CartProvider, useCart().
+ */
+
 import { createWriteQueue, decodeCart } from '@/utils/cart-storage';
 
 import type {
@@ -19,6 +37,12 @@ import type {
   MenuProduct,
   OrderDraftPayload,
 } from '@/types/menu';
+/**
+ * FILE: cart-context.tsx
+ * VAI TRÒ: Quản lý toàn bộ trạng thái giỏ hàng trên mobile (món đã chọn, bàn ăn, ghi chú, kiểm tra tồn kho) và lưu bền vững xuống AsyncStorage theo hàng đợi tuần tự.
+ * LUỒNG NGHIỆP VỤ: Lõi dùng chung cho Thực đơn, Chi tiết món, Giỏ hàng, Checkout và Tài khoản; sử dụng utils/cart-storage.ts và cung cấp CartProvider, useCart().
+ */
+
 import {
   MAX_CART_LINES,
   MAX_ITEM_NOTE_LENGTH,
@@ -41,6 +65,9 @@ interface PersistedCartState {
   orderNote: string;
 }
 
+/**
+ * Chuẩn hóa tên và khu vực bàn ăn trước khi lưu vào trạng thái giỏ hàng.
+ */
 function normalizeDiningTable(table: DiningTableInfo | null | undefined): DiningTableInfo | null {
   if (!table) {
     return null;
@@ -52,6 +79,9 @@ function normalizeDiningTable(table: DiningTableInfo | null | undefined): Dining
   };
 }
 
+/**
+ * Đọc và giải mã giỏ hàng đã lưu từ AsyncStorage khi khởi động ứng dụng.
+ */
 async function readPersistedCart(): Promise<PersistedCartState | null> {
   try {
     const parsed = decodeCart(await AsyncStorage.getItem(STORAGE_KEY));
@@ -75,6 +105,9 @@ function sanitizeNote(note: string | undefined, maxLength: number): string {
   return note.slice(0, maxLength);
 }
 
+/**
+ * Đánh giá toàn bộ món trong giỏ để tìm các món hết hàng (OUT_OF_STOCK) hoặc vượt tồn kho (EXCEEDS_AVAILABLE).
+ */
 function evaluateStockIssues(items: CartItem[]): CartStockIssue[] {
   const issues: CartStockIssue[] = [];
   for (const item of items) {
@@ -130,12 +163,16 @@ export interface CartContextValue {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
+/**
+ * Provider bọc ứng dụng mobile: khôi phục giỏ hàng từ AsyncStorage, tự động lưu mỗi khi thay đổi và cung cấp các thao tác giỏ hàng.
+ */
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [selectedTable, setSelectedTableState] = useState<DiningTableInfo | null>(null);
   const [orderNote, setOrderNoteState] = useState<string>('');
   const [isHydrated, setIsHydrated] = useState(false);
 
+  // Bước 1: Khôi phục dữ liệu giỏ hàng từ bộ nhớ thiết bị ngay khi app khởi chạy
   useEffect(() => {
     let cancelled = false;
     void readPersistedCart().then(restored => {
@@ -154,6 +191,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Bước 2: Mỗi khi giỏ hàng thay đổi sau khi đã hydrate, đẩy vào hàng đợi ghi tuần tự xuống AsyncStorage
   useEffect(() => {
     if (!isHydrated) {
       return;
@@ -173,8 +211,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [items],
   );
 
+  // Thêm món vào giỏ (hoặc cộng dồn nếu đã có), tự kiểm tra tồn kho và giới hạn tối đa MAX_CART_LINES món
   const addItem = useCallback(
     (product: MenuProduct, requestedQuantity?: number, note?: string): AddToCartResult => {
+      // Bước 1: Gọi parseDecimal và roundQuantity (utils/format.ts) kiểm tra tồn kho khả dụng; nếu hết hàng thì trả về thất bại
       const maxAvailable = roundQuantity(parseDecimal(product.available));
       if (!product.inStock || maxAvailable <= 0) {
         return {
@@ -186,6 +226,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      // Bước 2: Xác định số lượng cần thêm (dùng requestedQuantity hoặc mặc định từ getDefaultAddQuantity trong utils/format.ts)
       const desiredDelta =
         requestedQuantity !== undefined
           ? roundQuantity(requestedQuantity)
@@ -201,6 +242,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      // Bước 3: Kiểm tra xem món đã có trong giỏ chưa; nếu là món mới và giỏ đã đầy MAX_CART_LINES thì từ chối
       const existing = items.find(i => i.productId === product.id);
       if (!existing && items.length >= MAX_CART_LINES) {
         return {
@@ -212,12 +254,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      // Bước 4: Cộng dồn số lượng mới và giới hạn bằng clampQuantityToAvailable (utils/format.ts) để không vượt tồn kho
       const currentQty = existing?.quantity ?? 0;
       const targetQty = roundQuantity(currentQty + desiredDelta);
       const nextQty = clampQuantityToAvailable(targetQty, maxAvailable);
       const addedQty = roundQuantity(nextQty - currentQty);
       const capped = nextQty < targetQty;
 
+      // Nếu không thể thêm thêm chút nào nữa (đã chạm trần tồn kho) thì trả về thông báo giới hạn
       if (addedQty <= 0) {
         return {
           ok: false,
@@ -231,6 +275,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const cleanedNote =
         note !== undefined ? sanitizeNote(note.trim(), MAX_ITEM_NOTE_LENGTH) : undefined;
 
+      // Bước 5: Cập nhật mảng items (sửa tại chỗ nếu đã có, hoặc thêm phần tử mới vào cuối mảng)
       setItems(prev => {
         const index = prev.findIndex(i => i.productId === product.id);
         if (index >= 0) {
@@ -391,13 +436,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setOrderNoteState(sanitizeNote(note, MAX_ORDER_NOTE_LENGTH));
   }, []);
 
+  // Đồng bộ giá, tên, đơn vị và tồn kho mới nhất từ API thực đơn vào giỏ hàng; trả về danh sách cảnh báo tồn kho (nếu có)
   const syncWithMenuProducts = useCallback(
     (latestProducts: MenuProduct[]): CartStockIssue[] => {
+      // Tạo Map tra cứu nhanh theo ID món ăn (O(1))
       const productMap = new Map(latestProducts.map(p => [p.id, p]));
       const detectedIssues: CartStockIssue[] = [];
 
+      // Bước 1: Duyệt từng món đang có trong giỏ để phát hiện món ngừng bán (UNAVAILABLE), hết hàng (OUT_OF_STOCK) hoặc vượt tồn (EXCEEDS_AVAILABLE)
       for (const currentItem of items) {
         const latest = productMap.get(currentItem.productId);
+        // Nhánh 1: Món không còn trong thực đơn trả về từ server
         if (!latest) {
           detectedIssues.push({
             productId: currentItem.productId,
@@ -410,6 +459,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           continue;
         }
 
+        // Nhánh 2: Món đã hết hàng hoặc số lượng đặt lớn hơn lượng còn tại quầy
         const availableQty = roundQuantity(parseDecimal(latest.available));
         if (!latest.inStock || availableQty <= 0) {
           detectedIssues.push({
@@ -432,6 +482,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // Bước 2: Cập nhật giá bán, tồn kho, tên, ảnh mới nhất từ server vào từng món trong state items
       setItems(prev =>
         prev.map(item => {
           const latest = productMap.get(item.productId);
@@ -459,6 +510,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [items],
   );
 
+  // Tự động cắt giảm số lượng hoặc loại bỏ món hết hàng để giỏ hàng khớp với tồn kho thực tế
   const clampItemsToAvailable = useCallback(() => {
     setItems(prev =>
       prev.flatMap(item => {
@@ -472,6 +524,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  // Đóng gói giỏ hàng thành payload OrderDraftPayload để gửi lên API POST /api/public/orders
   const toOrderDraftPayload = useCallback((): OrderDraftPayload => {
     const trimmedOrderNote = orderNote.trim();
     const validTableUuid =
@@ -580,6 +633,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   )}</CartContext.Provider>;
 }
 
+/**
+ * Hook useCart: lấy trạng thái giỏ hàng và toàn bộ hàm thao tác giỏ hàng trong các màn hình mobile.
+ */
 export function useCart(): CartContextValue {
   const context = useContext(CartContext);
   if (!context) {

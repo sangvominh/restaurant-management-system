@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: payroll-manager.tsx
+ * VAI TRÒ: Màn hình quản lý Bảng lương hàng tháng theo bố cục Main–Subform (danh sách kỳ lương bên trái, bảng chi tiết dòng lương nhân viên bên phải), hỗ trợ tự tính lương + thưởng 2% doanh số, sửa nháp, chốt lương, xóa nháp, xuất Excel và in PDF.
+ * LUỒNG NGHIỆP VỤ: Phân hệ Bảng lương -> gọi API `payrolls/generate`, `PUT/DELETE payrolls/:id`, `POST payrolls/:id/finalize`; liên kết `payroll-lines.tsx`, `payroll-print.ts` và `admin-excel.ts`.
+ */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type PayrollSheetDto } from './admin-api';
@@ -12,8 +17,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
+// Mảng rỗng tái sử dụng để tránh tạo tham chiếu mảng mới mỗi lần render
 const emptyLines: EditablePayrollLine[] = [];
 
+// Tính lương thực lĩnh của một nhân viên theo công thức chuẩn: (Lương CB * Ngày công / 26) + Phụ cấp + Thưởng DS - Khấu trừ
 function calcNet(
   workDays: number,
   baseSalary: number,
@@ -25,6 +32,10 @@ function calcNet(
   return Math.max(0, Math.round(raw));
 }
 
+/**
+ * Component quản lý Bảng lương (`PayrollManager`).
+ * Nhận danh sách kỳ lương `sheets` từ `AdminRecords` và callback `onReload` để đồng bộ sau mỗi thao tác ghi.
+ */
 export default function PayrollManager({
   sheets,
   onReload,
@@ -32,24 +43,29 @@ export default function PayrollManager({
   sheets: PayrollSheetDto[];
   onReload: () => Promise<void>;
 }) {
+  // Lấy tháng/năm hiện tại làm giá trị mặc định cho thanh tạo kỳ lương mới
   const now = new Date();
+  // Nhóm state điều khiển thanh "Tạo kỳ lương tháng": đóng/mở, tháng, năm, lương cơ bản mặc định, ghi chú
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [genMonth, setGenMonth] = useState<number>(now.getMonth() + 1);
   const [genYear, setGenYear] = useState<number>(now.getFullYear());
   const [genBaseSalary, setGenBaseSalary] = useState<number>(7_000_000);
   const [genNote, setGenNote] = useState<string>('');
 
+  // Nhóm state lọc bảng trái (`search`, `statusFilter`), ID kỳ lương đang chọn (`selectedId`) và cờ đóng subform (`detailClosed`)
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string>(sheets[0]?.id || '');
   const [detailClosed, setDetailClosed] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
 
+  // State lưu bản nháp đang chỉnh sửa trên UI (`draft`) gắn theo tham chiếu `activeSheet` để tự hủy khi đổi kỳ lương
   const [draft, setDraft] = useState<{
     sheet: PayrollSheetDto | null;
     note: string;
     lines: EditablePayrollLine[];
   }>();
+  // State khóa nút khi đang gọi API (`busy`), thông báo lỗi (`error`) và thông báo thành công (`notice`)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -58,12 +74,15 @@ export default function PayrollManager({
   const filteredSheets = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('vi');
     return sheets.filter((sheet) => {
+      // Nhánh 1: Nếu người dùng chọn lọc trạng thái (DRAFT / FINALIZED) thì loại các bảng không khớp
       if (statusFilter && sheet.status !== statusFilter) {
         return false;
       }
+      // Nhánh 2: Nếu ô tìm kiếm trống thì giữ lại toàn bộ các bảng qua bộ lọc trạng thái
       if (!q) {
         return true;
       }
+      // Nhánh 3: Ghép mã kỳ, chuỗi tháng/năm, tên người lập, ghi chú và tên các nhân viên trong bảng để so khớp từ khóa
       const periodText = `${String(sheet.month).padStart(2, '0')}/${sheet.year} ${sheet.month}/${sheet.year}`;
       const empNames = sheet.lines.map((l) => `${l.employee.code} ${l.employee.name}`).join(' ');
       const haystack = `${sheet.code} ${periodText} ${sheet.createdBy.name} ${sheet.note} ${empNames}`.toLocaleLowerCase(
@@ -73,6 +92,7 @@ export default function PayrollManager({
     });
   }, [sheets, search, statusFilter]);
 
+  // Xác định kỳ lương đang hiển thị bên phải: ưu tiên `selectedId`, nếu bị lọc mất thì lấy dòng đầu tiên trong `filteredSheets`
   const activeSheet = useMemo(() => {
     return (
       filteredSheets.find((s) => s.id === selectedId) ||
@@ -81,14 +101,18 @@ export default function PayrollManager({
     );
   }, [filteredSheets, selectedId]);
 
+  // Nếu người dùng đã chỉnh sửa kỳ `activeSheet` thì lấy từ `draft`, ngược lại lấy dữ liệu gốc từ DB
   const activeDraft = draft?.sheet === activeSheet ? draft : undefined;
   const draftNote = activeDraft?.note ?? activeSheet?.note ?? '';
   const draftLines = activeDraft?.lines ?? activeSheet?.lines ?? emptyLines;
 
+  // Gắn phím tắt toàn cục: Escape để đóng khung chi tiết, Ctrl+K hoặc '/' để nhảy vào ô tìm kiếm
   useEffect(() => {
     function navigate(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented) return;
+      // Nhấn Escape sẽ đóng khung chi tiết bên phải
       if (event.key === 'Escape') setDetailClosed(true);
+      // Kiểm tra xem con trỏ có đang gõ trong input/select không để không cướp phím '/'
       const target = event.target;
       const typing = target instanceof HTMLElement
         && target.matches('input, select, textarea, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"]');
@@ -101,6 +125,7 @@ export default function PayrollManager({
     return () => window.removeEventListener('keydown', navigate);
   }, []);
 
+  // Chọn một kỳ lương ở bảng bên trái và mở khung chi tiết bên phải
   function selectSheet(id: string) {
     setSelectedId(id);
     setDetailClosed(false);
@@ -109,14 +134,17 @@ export default function PayrollManager({
   /** Điều hướng nhanh bảng Main bằng phím mũi tên và Enter. */
   function handleMainKeyDown(event: KeyboardEvent<HTMLTableElement>) {
     if (!filteredSheets.length) return;
+    // Nhấn Enter: mở lại khung chi tiết của kỳ lương đang chọn
     if (event.key === 'Enter' && activeSheet) {
       event.preventDefault();
       setDetailClosed(false);
       return;
     }
+    // Bỏ qua các phím khác ngoài mũi tên Lên/Xuống
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
 
+    // Tính vị trí dòng kế tiếp trong `filteredSheets`, chọn kỳ lương đó và cuộn dòng vào vùng nhìn thấy
     const currentIdx = filteredSheets.findIndex((s) => s.id === activeSheet?.id);
     const nextIdx =
       event.key === 'ArrowDown'
@@ -135,16 +163,19 @@ export default function PayrollManager({
     field: PayrollAmountField,
     rawVal: string,
   ) {
+    // Chặn số âm; nếu chuỗi rỗng hoặc NaN thì đưa về 0
     const parsed = Math.max(0, Number(rawVal) || 0);
     setDraft({
       sheet: activeSheet,
       note: draftNote,
       lines: draftLines.map((line) => {
         if (line.id !== lineId) return line;
+        // Nếu sửa cột `workDays` thì giới hạn tối đa 31 ngày và làm tròn 1 chữ số thập phân
         const updated = {
           ...line,
           [field]: field === 'workDays' ? Math.min(31, Math.round(parsed * 10) / 10) : parsed,
         };
+        // Gọi hàm `calcNet()` tính lại ngay `netSalary` để tổng quỹ lương cập nhật tức thì
         updated.netSalary = calcNet(
           updated.workDays,
           updated.baseSalary,
@@ -163,12 +194,14 @@ export default function PayrollManager({
     setError('');
     setNotice('');
     try {
+      // Bước 1: Gọi `api('payrolls/generate', 'POST', ...)` từ `admin-api.ts` để backend tính tự động bảng lương tháng
       const created = await api<PayrollSheetDto>('payrolls/generate', 'POST', {
         month: genMonth,
         year: genYear,
         baseSalaryDefault: genBaseSalary,
         note: genNote,
       });
+      // Bước 2: Gọi prop `onReload()` (từ `AdminRecords`) tải lại danh sách từ DB, xóa bộ lọc và mở ngay kỳ vừa tạo
       await onReload();
       setSearch('');
       setStatusFilter('');
@@ -183,6 +216,7 @@ export default function PayrollManager({
     }
   }
 
+  // Đóng gói dữ liệu ghi chú (`draftNote`) và các dòng lương nháp (`draftLines`) thành payload gửi lên backend
   function draftPayload() {
     return {
       note: draftNote,
@@ -194,11 +228,13 @@ export default function PayrollManager({
 
   // [REALTIME-SYNC]: Lưu cập nhật các dòng lương nháp và làm mới tức thì tổng quỹ lương trên Main–Subform
   async function handleSaveDraft() {
+    // Chỉ cho phép lưu khi có kỳ lương đang chọn và ở trạng thái bản nháp (DRAFT)
     if (!activeSheet || activeSheet.status !== 'DRAFT') return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
+      // Gọi `api('payrolls/:id', 'PUT', draftPayload())` từ `admin-api.ts`, sau đó gọi `onReload()` đồng bộ lại bảng
       await api<PayrollSheetDto>(`payrolls/${activeSheet.id}`, 'PUT', draftPayload());
       await onReload();
       setNotice(`Đã lưu cập nhật bảng lương ${activeSheet.code}.`);
@@ -211,6 +247,7 @@ export default function PayrollManager({
 
   // [REALTIME-SYNC]: Lưu số liệu mới nhất và chốt chính thức bảng lương (FINALIZED) để hạch toán vào Tổng chi toàn hệ thống
   async function handleFinalize() {
+    // Chặn nếu không phải bản nháp; hỏi xác nhận vì chốt xong sẽ khóa chỉnh sửa
     if (!activeSheet || activeSheet.status !== 'DRAFT') return;
     if (
       !window.confirm(
@@ -224,12 +261,14 @@ export default function PayrollManager({
     setError('');
     setNotice('');
     try {
+      // Gọi `api('payrolls/:id/finalize', 'POST', draftPayload())` từ `admin-api.ts` rồi gọi `onReload()` làm mới giao diện
       const finalized = await api<PayrollSheetDto>(
         `payrolls/${activeSheet.id}/finalize`,
         'POST',
         draftPayload(),
       );
       await onReload();
+      // Dùng `formatVnd()` (từ `admin-excel.ts`) để hiển thị tổng thực lĩnh đã chốt trong thông báo
       setNotice(
         `Đã chốt bảng lương ${finalized.code} với tổng thực lĩnh ${formatVnd(finalized.totalNetSalary)}.`,
       );
@@ -242,6 +281,7 @@ export default function PayrollManager({
 
   // [REALTIME-SYNC]: Xóa bảng lương nháp và cập nhật lại danh sách kỳ lương bên trái
   async function handleDeleteDraft() {
+    // Chỉ cho phép xóa bản nháp (DRAFT) sau khi người dùng xác nhận
     if (!activeSheet || activeSheet.status !== 'DRAFT') return;
     if (!window.confirm(`Xóa bảng lương nháp ${activeSheet.code}?`)) return;
 
@@ -249,6 +289,7 @@ export default function PayrollManager({
     setError('');
     setNotice('');
     try {
+      // Gọi `api('payrolls/:id', 'DELETE')` từ `admin-api.ts` rồi gọi `onReload()` cập nhật danh sách kỳ lương
       await api(`payrolls/${activeSheet.id}`, 'DELETE');
       await onReload();
       setNotice(`Đã xóa bảng lương nháp ${activeSheet.code}.`);
@@ -259,6 +300,7 @@ export default function PayrollManager({
     }
   }
 
+  // Tính tổng quỹ lương thực lĩnh và tổng thưởng doanh số trực tiếp từ `draftLines` (tự động cập nhật khi sửa inline)
   const liveTotalNet = useMemo(
     () => draftLines.reduce((sum, l) => sum + l.netSalary, 0),
     [draftLines],
@@ -267,6 +309,7 @@ export default function PayrollManager({
     () => draftLines.reduce((sum, l) => sum + l.salesBonus, 0),
     [draftLines],
   );
+  // Cờ xác định kỳ lương đang chọn còn được phép sửa/chốt/xóa hay không
   const isDraft = activeSheet?.status === 'DRAFT';
 
   return (
@@ -507,6 +550,7 @@ export default function PayrollManager({
                 </div>
 
                 <div className="ms-toolbar-group">
+                  {/* Gọi `exportPayrollToExcel()` (từ `admin-excel.ts`) xuất file .xlsx từ dữ liệu `draftLines` hiện tại */}
                   <Button
                     type="button"
                     variant="outline"
@@ -525,6 +569,7 @@ export default function PayrollManager({
                     <Icon name="download" />
                     Xuất Excel (.xlsx)
                   </Button>
+                  {/* Gọi `openPayrollPrintWindow()` (từ `payroll-print.ts`) mở cửa sổ in A4 ngang cho toàn bộ bảng lương */}
                   <Button
                     type="button"
                     variant="outline"

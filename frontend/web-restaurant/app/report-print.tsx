@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: report-print.tsx
+ * VAI TRÒ: Tạo bản in báo cáo quản trị khổ A4 (tự chuyển A4 ngang nếu bảng rộng >= 9 cột) và mở hộp thoại In / Lưu PDF của trình duyệt.
+ * LUỒNG NGHIỆP VỤ: Được gọi từ nút "In báo cáo / Lưu PDF" trong `sales-report.tsx`.
+ */
 
 /**
  * Tiện ích mở cửa sổ In Báo cáo khổ giấy chuẩn A4 / Lưu PDF (`window.open` + `window.print()`).
@@ -39,12 +44,14 @@ function escapeHtml(text: string): string {
  * Trả về chuỗi thông báo lỗi nếu trình duyệt chặn popup (ngược lại trả về chuỗi rỗng `""`).
  */
 export function openDirectorReportPrintWindow(payload: PrintableReportPayload): string {
+  // Bước 1: Mở cửa sổ popup mới để hiển thị trang xem trước bản in
   const popup = window.open('', '_blank', 'width=1080,height=860');
   if (!popup) {
     return 'Trình duyệt đang chặn cửa sổ bật lên (Popup). Vui lòng cho phép mở cửa sổ để In / Xuất PDF.';
   }
   popup.opener = null;
 
+  // Bước 2: Chuẩn bị thông tin tiêu đề nhà hàng và xác định hướng giấy (A4 ngang nếu bảng >= 9 cột)
   const restaurantName =
     process.env.NEXT_PUBLIC_RESTAURANT_NAME || 'HỆ THỐNG NHÀ HÀNG — BÁO CÁO QUẢN TRỊ';
   const restaurantAddress =
@@ -361,6 +368,7 @@ export function openDirectorReportPrintWindow(payload: PrintableReportPayload): 
 </body>
 </html>`;
 
+  // Bước 3: Ghi tài liệu HTML hoàn chỉnh vào popup và tự động kích hoạt hộp thoại in
   popup.document.open();
   popup.document.write(html);
   popup.document.close();

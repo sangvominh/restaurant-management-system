@@ -1,4 +1,10 @@
 'use client';
+/**
+ * FILE: sales-app.tsx
+ * VAI TRÒ: Khung ứng dụng chính (shell + điều hướng tab) của phân hệ Nhà hàng sau khi đăng nhập thành công.
+ * LUỒNG NGHIỆP VỤ: Quản lý trạng thái chung (products, sales đang mở, tables), tự động đồng bộ 30s/lần và điều phối các màn hình con:
+ *   `TablesPanel`, `SalesOrders`, `StoreInventory`, `SalesReport`, `PromotionsManager`, `SalesSettings` và modal `SaleEditor`.
+ */
 import { useCallback, useEffect, useState } from 'react';
 import { api, can, type Product, type Sale, type User, type DiningTable } from './sales-api';
 import TablesPanel from './tables-panel';
@@ -13,21 +19,38 @@ import { Button } from '@/components/ui/button';
 import './sales-management.css';
 type Tab = 'tables' | 'sales' | 'store' | 'reports' | 'settings' | 'promotions';
 const workspaceContainer = 'tw:w-full tw:max-w-[1440px] tw:mx-auto tw:px-6';
+/**
+ * Component không gian làm việc chính của web-restaurant: hiển thị thanh điều hướng theo quyền và nội dung từng tab.
+ */
 export default function SalesApp({ user, logout, logoutBusy }: { user: User; logout: () => Promise<void>; logoutBusy: boolean }) {
+ // State tab đang chọn ('tables' | 'sales' | 'store' | 'reports' | 'settings' | 'promotions')
  const [tab,setTab]=useState<Tab>('tables');
+ // State lưu dữ liệu dùng chung toàn ứng dụng: danh sách món (products), đơn đang mở (sales), sơ đồ bàn (tables)
  const [products,setProducts]=useState<Product[]>([]),[sales,setSales]=useState<Sale[]>([]),[tables,setTables]=useState<DiningTable[]>([]);
+ // State loading lần đầu và thông báo lỗi tải dữ liệu
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ // State điều khiển mở hộp thoại POS: undefined = đóng, null = tạo đơn mới, Sale = mở đơn đã có; initialTableId = bàn gắn sẵn khi tạo đơn
  const [editing,setEditing]=useState<Sale|null|undefined>(),[initialTableId,setInitialTable]=useState('');
+ // Bước 1: Hàm tải đồng thời danh sách sản phẩm, đơn đang mở và sơ đồ bàn từ Backend
  const load=useCallback(async(quiet=false)=>{
+  // Nếu không phải tải ngầm (quiet=false) thì bật trạng thái loading và xóa lỗi cũ
   if(!quiet)setLoading(true);setError('');
+  // [REALTIME-SYNC]: Gọi hàm api() từ sales-api.ts chạy song song 3 request GET để lấy tồn món, đơn đang mở và sơ đồ bàn mới nhất từ DB
   try{const [p,s,t]=await Promise.all([api<Product[]>('products'),api<Sale[]>('sales?status=OPEN'),api<DiningTable[]>('tables')]);setProducts(p);setSales(s);setTables(t);}
+  // Nếu gọi API lỗi thì lưu thông báo lỗi vào state error để hiển thị thanh cảnh báo kèm nút "Tải lại"
   catch(e){setError(e instanceof Error?e.message:'Không tải được dữ liệu');throw e;}finally{if(!quiet)setLoading(false);}
  },[]);
+ // Bước 2: Effect chạy 1 lần khi mount component để tải toàn bộ dữ liệu khởi tạo
  useEffect(()=>{void load().catch(()=>{});},[load]);
+ // Bước 3: Effect tạo bộ đếm polling 30 giây/lần để đồng bộ ngầm khi đang xem tab chính (tạm dừng nếu đang mở SaleEditor hoặc tab trình duyệt bị ẩn)
  useEffect(()=>{if(editing!==undefined)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void load(true).catch(()=>{});},30000);return()=>clearInterval(timer);},[load,editing]);
+ // [REALTIME-SYNC]: Callback truyền cho các màn hình con để đồng bộ lại dữ liệu ngầm (quiet=true) ngay sau khi ghi thay đổi
  const saved=()=>load(true);
+ // Bảng ánh xạ mã tab sang tên tiếng Việt hiển thị trên thanh điều hướng
  const labels:Record<Tab,string>={tables:'Phục vụ',sales:'Hóa đơn',reports:'Báo cáo bán hàng',store:'Tồn cửa hàng',settings:'Cài đặt',promotions:'Khuyến mãi'};
+ // Mở modal tạo đơn hàng mới: lưu bàn được bấm (nếu có) vào initialTableId rồi đặt editing = null để render SaleEditor
  function create(tableId=''){setInitialTable(tableId);setEditing(null);}
+ // Lọc danh sách tab điều hướng: ẩn tab Khuyến mãi nếu user không có quyền promotion:manage / product:price (dùng hàm can() từ sales-api.ts)
  const nav=(Object.keys(labels) as Tab[]).filter(key =>
    key !== 'promotions' || can(user, 'promotion:manage', 'product:price'),
  );

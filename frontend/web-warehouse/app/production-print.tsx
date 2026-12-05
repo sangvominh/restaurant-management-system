@@ -1,11 +1,18 @@
 'use client';
+/**
+ * FILE: production-print.tsx
+ * VAI TRÒ: Tổng hợp đầy đủ 7 bảng nghiệp vụ của một lệnh chế biến (định mức, cấp NVL, sản lượng, tiêu hao, hoàn, hao hụt, đối chiếu số dư) để truyền vào `DocumentTools` in A4/PDF.
+ * LUỒNG NGHIỆP VỤ: Được nhúng trong tab "Thông tin & In" của `execution-panel.tsx`; sử dụng `document-print.tsx` và `execution-types.ts`.
+ */
 import { DocumentTools, type PrintDocument, type PrintSection } from './document-print';
 import type { Detail } from './execution-types';
 import { statusInfo } from './status-ui';
 const n = (v: string | null | undefined) => Number(v || 0);
 const fmt = (v: number | string) => Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—';
+/** Component chuyển đổi dữ liệu chi tiết lệnh chế biến (`Detail`) sang cấu trúc `PrintDocument` 7 phần và hiển thị nút in. */
 export default function ProductionPrint({ data, disabled }: { data: Detail; disabled: boolean }) {
+  // Bước 1: Tính tổng sản lượng (đã làm, đạt, không đạt, chờ nghiệm thu) và tổng tiêu hao thực tế theo từng NVL
   const order = data.order, unit = order.bom.product.unit.symbol;
   const issued = order.materialIssues.filter(i => i.status === 'APPROVED').flatMap(i => i.lines);
   const actual = order.runs.reduce((sum, r) => sum + n(r.actualQuantity), 0);
@@ -21,6 +28,7 @@ export default function ProductionPrint({ data, disabled }: { data: Detail; disa
     consumption.set(key, row);
   }
   const planned = new Set(order.bom.lines.map(l => l.materialId));
+  // Bước 2: Gom các dòng hoàn NVL và hao hụt theo từng mã phiếu để hiển thị gọn trên bản in
   const returns = new Map<string, string[]>(), wastes = new Map<string, string[]>();
   for (const line of issued) {
     for (const entry of [
@@ -38,6 +46,7 @@ export default function ProductionPrint({ data, disabled }: { data: Detail; disa
       entry.target.set(d.id, row);
     }
   }
+  // Bước 3: Xây dựng 6 mục phụ (mục 2 → mục 7) và ghép cùng bảng chính (mục 1: Định mức vs Thực dùng) vào PrintDocument
   const sections: PrintSection[] = [
     {
       title: '2. Cấp nguyên liệu theo phiếu và lô',

@@ -1,3 +1,9 @@
+/**
+ * FILE: checkout.tsx
+ * VAI TRÒ: Màn hình xác nhận và gửi đơn đặt món trên mobile (kiểm tra thông tin liên hệ, đối chiếu giá/tồn kho lần cuối, chống gửi trùng đơn và điều hướng sang theo dõi đơn).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng đặt món (Giỏ hàng -> Checkout -> Theo dõi đơn); sử dụng CartContext, gọi getMenuProducts (services/menu-api.ts) và submitOrder, rememberOrder (services/order-api.ts).
+ */
+
 import { router } from 'expo-router';
 import { PromotionPicker } from '@/components/promotion-picker';
 import { getMemberToken } from '@/services/member-storage';
@@ -19,11 +25,17 @@ import {
   formatVnd,
 } from '@/utils/format';
 
+/**
+ * Component màn hình Xác nhận đặt món (CheckoutScreen): hiển thị tóm tắt món, chọn khuyến mãi, nhập liên hệ và gửi đơn lên hệ thống.
+ */
 export default function CheckoutScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // Gọi useCart (context/cart-context.tsx) lấy danh sách món, bàn ăn, ghi chú, tổng tạm tính và các hàm đóng gói/xóa/đồng bộ giỏ
   const { items, selectedTable, orderNote, subtotal, toOrderDraftPayload, clearCart, syncWithMenuProducts } = useCart();
+  // Chuẩn bị sẵn payload đơn hàng từ giỏ hàng hiện tại bằng toOrderDraftPayload (context/cart-context.tsx)
   const draftPayload = toOrderDraftPayload();
+  // State lưu tên/SĐT khách nhập, trạng thái đang gửi, cờ bất định (uncertain: không chắc server đã nhận chưa), lỗi và khóa chống bấm đúp
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -31,40 +43,51 @@ export default function CheckoutScreen() {
   const [error, setError] = useState('');
   const submitLock = useRef(false);
 
+  /**
+   * Xử lý gửi đơn hàng có khóa chống bấm đúp (submitLock) và bảo vệ chống trùng đơn khi mất mạng giữa chừng.
+   */
   async function handleSubmit() {
+    // Chặn nếu đang gửi, giỏ trống hoặc trạng thái mạng trước đó không rõ ràng (tránh gửi trùng 2 đơn)
     if (submitLock.current || !items.length || uncertain) return;
     submitLock.current = true;
     setSubmitting(true); setError('');
+    // Biến theo dõi: posted = đã gửi POST lên server, accepted = server đã trả về đơn thành công
     let posted = false;
     let accepted = false;
     try {
+      // Bước 1: Nếu đặt mang đi (!selectedTable), không nhập tên/SĐT và chưa đăng nhập (getMemberToken từ services/member-storage.ts) thì báo lỗi
       if (!selectedTable && !customerName.trim() && !customerPhone.trim() && !await getMemberToken()) {
         throw new Error('Đơn mang đi cần tên hoặc số điện thoại để nhân viên liên hệ.');
       }
+      // Bước 2: [REALTIME-SYNC] Gọi getMenuProducts (services/menu-api.ts) lấy giá & tồn kho mới nhất để đối chiếu trước khi gửi đơn
       const products = await getMenuProducts();
       const priceChanged = items.some(item => {
         const product = products.find(p => p.id === item.productId);
         return product && Number(product.sellingPrice) !== Number(item.unitPrice);
       });
+      // Đồng bộ lại vào giỏ bằng syncWithMenuProducts (context/cart-context.tsx); nếu có món hết hàng hoặc giá vừa đổi thì dừng lại cho khách xem
       const issues = syncWithMenuProducts(products);
       if (issues.length) throw new Error('Có món hết hàng hoặc không đủ số lượng. Vui lòng quay lại sửa giỏ hàng.');
       if (priceChanged) throw new Error('Giá món vừa thay đổi. Hãy xem lại tổng tiền rồi xác nhận gửi đơn.');
+      // Bước 3: Gọi submitOrder (services/order-api.ts) gửi đơn lên backend, lưu lịch sử qua rememberOrder, xóa giỏ và chuyển sang màn Theo dõi đơn
       posted = true;
       const order = await submitOrder({ ...draftPayload,
         ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
         ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
       });
       accepted = true;
-      // Persistence errors must never make an accepted order look like a failed POST.
+      // Lưu đơn vào lịch sử máy qua rememberOrder (services/order-api.ts); nếu lỗi lưu máy cũng không làm hỏng đơn đã được server chấp nhận
       await rememberOrder(order).catch(() => {});
       clearCart();
       router.replace({ pathname: '/orders', params: { code: order.code } });
     } catch (cause) {
+      // Nếu đã gửi POST (posted === true) mà gặp lỗi mạng hoặc lỗi 5xx -> bật cờ uncertain khóa nút gửi lại để tránh khách tạo trùng đơn
       if (posted && cause instanceof ApiError && (cause.isNetworkError || cause.statusCode >= 500)) {
         setUncertain(true);
         setError('Chưa xác định được nhà hàng đã nhận đơn chưa. Vui lòng hỏi nhân viên trước khi gửi lại để tránh trùng đơn.');
       } else setError(cause instanceof Error ? cause.message : 'Không gửi được đơn. Vui lòng thử lại.');
     } finally {
+      // Chỉ mở khóa submitLock nếu đơn chưa được server xác nhận thành công
       if (!accepted) submitLock.current = false;
       setSubmitting(false);
     }

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: checkout/page.tsx
+ * VAI TRÒ: Trang xác nhận và gửi đơn đặt món lên hệ thống nhà hàng (hỗ trợ cả ăn tại bàn và mang đi).
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng đặt món (Giỏ hàng -> Checkout -> Theo dõi đơn); sử dụng CartContext, SessionContext, gọi submitCustomerOrder (lib/api.ts).
+ */
+
 import Link from "next/link";
 import { PromotionPicker } from '@/components/promotion-picker';
 import { useRouter } from "next/navigation";
@@ -22,8 +28,13 @@ import {
   formatVnd,
 } from "@/lib/format";
 
+/**
+ * Component trang Xác nhận đặt món: kiểm tra thông tin liên hệ, gửi payload đơn hàng lên backend và chuyển sang trang theo dõi đơn.
+ */
 export default function CheckoutPage() {
+  // Hook điều hướng trang của Next.js (dùng để chuyển sang /orders/[code] sau khi đặt món thành công)
   const router = useRouter();
+  // Gọi useCart (context/cart-context.tsx) lấy danh sách món, bàn ăn, ghi chú, tổng tạm tính và các hàm xóa giỏ/đóng gói payload
   const {
     items,
     tableCode,
@@ -36,14 +47,17 @@ export default function CheckoutPage() {
     clearCart,
     toOrderDraftPayload,
   } = useCart();
+  // Gọi useSession (context/session-context.tsx) lấy thông tin phiên thiết bị/QR và hàm recordOrder để lưu lịch sử đơn mới đặt
   const { session, recordOrder } = useSession();
 
+  // State quản lý hộp thoại chọn bàn, tên/SĐT khách nhập, trạng thái đang gửi đơn và thông báo lỗi gửi đơn
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // Chuẩn bị các nhãn hiển thị (bàn/mang đi, giờ vào quán, tên thiết bị) bằng các hàm định dạng từ lib/format.ts và lib/device.ts
   const hasTable = Boolean(tableCode);
   const tableLabel = hasTable
     ? formatTableDisplayLabel(tableName, tableCode, tableArea)
@@ -53,6 +67,7 @@ export default function CheckoutPage() {
   );
   const deviceLabel = formatDeviceBadge(session.device);
 
+  // Nếu giỏ hàng trống (items.length === 0) thì hiển thị thẻ trạng thái trống thay vì form đặt món
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
@@ -66,25 +81,36 @@ export default function CheckoutPage() {
     );
   }
 
+  /**
+   * Xử lý gửi đơn đặt món lên server khi khách bấm xác nhận.
+   * Nhận sự kiện form (nếu có), kiểm tra điều kiện hợp lệ, gọi API tạo đơn rồi xóa giỏ và chuyển trang.
+   */
   const handleSubmitOrder = async (event?: FormEvent) => {
+    // Ngăn trình duyệt reload trang khi submit form
     event?.preventDefault();
+    // Nếu đang gửi đơn hoặc giỏ còn lỗi tồn kho thì bỏ qua để tránh gửi trùng/sai
     if (submitting || hasStockIssues) return;
 
+    // Bước 1: Chuẩn hóa tên và số điện thoại khách nhập (xóa khoảng trắng đầu/cuối)
     const trimmedName = customerName.trim();
     const trimmedPhone = customerPhone.trim();
 
+    // Bước 2: Nếu là đơn mang đi (!hasTable), không nhập tên/SĐT và chưa đăng nhập thành viên thì chặn và báo lỗi
     if (!hasTable && !trimmedName && !trimmedPhone && !localStorage.getItem('customer-token')) {
       setSubmitError(
         "Đơn mang đi cần nhập tên hoặc số điện thoại để nhân viên liên hệ khi có món.",
       );
+      // Rung báo lỗi trên thiết bị di động bằng triggerHaptic (lib/device.ts)
       triggerHaptic([18, 30, 18]);
       return;
     }
 
+    // Bật trạng thái đang gửi và xóa lỗi cũ trước khi gọi API
     setSubmitting(true);
     setSubmitError(null);
 
     try {
+      // Bước 3: Gọi toOrderDraftPayload (context/cart-context.tsx) đóng gói giỏ hàng và gửi lên backend bằng submitCustomerOrder (lib/api.ts)
       const draft = toOrderDraftPayload();
       const created = await submitCustomerOrder({
         ...draft,
@@ -92,14 +118,17 @@ export default function CheckoutPage() {
         ...(trimmedPhone ? { customerPhone: trimmedPhone } : {}),
       });
 
+      // Bước 4: Rung báo thành công, gọi recordOrder (context/session-context.tsx) lưu vào lịch sử phiên, xóa mã ưu đãi tạm và gọi clearCart (context/cart-context.tsx) làm trống giỏ
       triggerHaptic([15, 40, 20]);
       recordOrder(created);
       try { localStorage.removeItem('customer-promotion'); } catch { /* Order was accepted. */ }
       clearCart();
+      // Chuyển ngay sang trang theo dõi chi tiết đơn hàng vừa tạo (replace để nút Back không quay lại form đặt)
       router.replace(
         `/orders/${encodeURIComponent(created.code)}?justPlaced=1`,
       );
     } catch (err) {
+      // Nếu gọi API thất bại: rung báo lỗi và hiển thị thông điệp từ ApiError (lib/api.ts) hoặc lỗi mạng chung
       triggerHaptic([20, 30, 20]);
       if (err instanceof ApiError) {
         setSubmitError(err.message);
@@ -109,6 +138,7 @@ export default function CheckoutPage() {
         );
       }
     } finally {
+      // Luôn tắt trạng thái đang gửi dù thành công hay thất bại
       setSubmitting(false);
     }
   };

@@ -1,4 +1,9 @@
 'use client';
+/**
+ * FILE: store-inventory.tsx
+ * VAI TRÒ: Màn hình Quản lý Tồn cửa hàng — theo dõi lượng còn bán được, tồn giữ cho đơn, lô/hạn sử dụng (FEFO), phiếu chuyển từ kho và lập đề nghị hoàn/hao hụt.
+ * LUỒNG NGHIỆP VỤ: Gọi API `store/stock`, `store/adjustments`, `store/dispatches` (tự làm mới 60 giây/lần); gửi đề nghị hoàn/hủy lô cho bộ phận kho duyệt.
+ */
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { api, fmt } from './sales-api';
 import { Drawer } from './document-ui';
@@ -15,31 +20,45 @@ type Lot = { seenInStore: boolean; id: string; code: string; expiryDate: string;
 type Stock = { lots: Lot[]; expired: string; untracked: string; status: string; sellingPrice: string; id: string; code: string; name: string; unit: { symbol: string }; warehouse: string; stock: string; available: string; held: string; reserved: string; shortage: string };
 type Adjustment = { lot: { code: string; expiryDate: string } | null; id: string; kind: string; quantity: string; status: string; reason: string; requestedAt: string; approvedAt: string | null; requestedBy: { name: string }; reviewedBy: { name: string } | null; product: { name: string; unit: { symbol: string } } };
 type Dispatch = { id: string; status: string; requestedAt: string; reason: string; requestedBy: { name: string }; reviewedBy: { name: string } | null; lines: { id: string; quantity: string; product: { name: string; unit: { symbol: string } } }[] };
+/**
+ * Component theo dõi tồn thành phẩm tại cửa hàng theo 4 góc nhìn (Lượng đang có, Phiếu chuyển từ kho, Lô & HSD, Lịch sử hoàn/hao hụt).
+ */
 export default function StoreInventory() {
+  // rows = tồn thành phẩm cửa hàng; docs = lịch sử đề nghị hoàn/hao hụt; incoming = phiếu chuyển từ kho tổng
   const [rows, setRows] = useState<Stock[]>([]), [docs, setDocs] = useState<Adjustment[]>([]), [incoming, setIncoming] = useState<Dispatch[]>([]);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  // editing = sản phẩm đang mở hộp thoại lập đề nghị hoàn/hao hụt kèm loại (RETURN/WASTE), mã lô, số lượng và lý do
   const [editing, setEditing] = useState<Stock>(), [kind, setKind] = useState('RETURN'), [lotId, setLot] = useState(''), [quantity, setQuantity] = useState(''), [reason, setReason] = useState('');
   const [search, setSearch] = useState(''), [view, setView] = useState('stock'), [filter,setFilter] = useState(''), [sort,setSort] = useState('available');
+  // Bước 1: Gọi api() từ sales-api.ts chạy song song 3 endpoint lấy tồn cửa hàng, lịch sử hoàn/hủy và phiếu chuyển từ kho
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try { const [s, d, i] = await Promise.all([api<Stock[]>('store/stock'), api<Adjustment[]>('store/adjustments'), api<Dispatch[]>('store/dispatches')]); setRows(s); setDocs(d); setIncoming(i); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không tải được tồn cửa hàng'); } finally { setLoading(false); }
   }, []);
+  // Effect tải dữ liệu lần đầu khi vào tab Tồn cửa hàng
   useEffect(() => { void load(); }, [load]);
+  // Effect tự động đồng bộ tồn kho mỗi 60 giây khi không bận và không mở form lập đề nghị
   useEffect(() => { if (busy || editing) return; const timer = window.setInterval(() => void load(), 60000); return () => clearInterval(timer); }, [load, busy, editing]);
+  // Gửi đề nghị hoàn hàng về kho (RETURN) hoặc hủy hao hụt (WASTE) theo đúng lô đã chọn qua api() từ sales-api.ts
   async function submit(e: FormEvent) {
     e.preventDefault(); if (!editing) return;
     setBusy(true); setError(''); setNotice('');
+    // [REALTIME-SYNC]: Ghi đề nghị điều chỉnh vào DB rồi gọi load() tải lại tồn cửa hàng và lịch sử đề nghị
     try { await api('store/adjustments', 'POST', { productId: editing.id, lotId, quantity, kind, reason }); setEditing(undefined); setNotice('Đã gửi quản lý kho. Lượng đề nghị tạm ngừng nhận bán, tồn chỉ giảm sau khi duyệt.'); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không gửi được'); } finally { setBusy(false); }
   }
+  // [REUSE-LIST-SEARCH]: Lọc mảng rows trên RAM theo từ khóa tên/mã, tình trạng (hết hàng/chờ hoàn/ngừng bán/còn bán) và sắp xếp theo số lượng/tên
   const shown = rows.filter(r => (r.name + r.code).toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')) && (!filter || (filter==='OUT' ? Number(r.available)<=0 : filter==='HELD' ? Number(r.held)>0 : filter==='BLOCKED' ? r.status!=='ACTIVE'||Number(r.sellingPrice)<=0 : r.status==='ACTIVE'&&Number(r.sellingPrice)>0&&Number(r.available)>0))).sort((a,b) => sort==='name' ? a.name.localeCompare(b.name,'vi') : sort==='high' ? Number(b.available)-Number(a.available) : Number(a.available)-Number(b.available));
+  // Dùng hook usePagination() từ list-pagination.tsx phân trang cho từng tab: tồn kho (pager), lịch sử hoàn/hủy (history), phiếu chuyển (receipts), lô HSD (lotsPage)
   const pager = usePagination(shown, search+filter+sort);
   const history = usePagination(docs, 'history'), receipts = usePagination(incoming, 'incoming');
+  // Tính số lượng tối đa được phép hoàn/hủy trên lô đang chọn (lô hết hạn tính theo tồn tại cửa hàng trừ lượng đã giữ hoàn; lô còn hạn tính theo available)
   const selectedLot = editing?.lots.find(l => l.id === lotId);
   const lotRoom = selectedLot ? selectedLot.expired ? Math.max(0, Number(selectedLot.store) - Number(selectedLot.storeHeld)) : Number(selectedLot.available) : 0;
   const allLots = rows.flatMap(product => product.lots.map(lot => ({ ...lot, product }))).filter(l => l.seenInStore);
   const lotsPage = usePagination(allLots, 'lots');
+  // Ánh xạ mã trạng thái phiếu sang nhãn tiếng Việt
   const state = (v: string) => ({ PENDING: 'Chờ kho duyệt', APPROVED: 'Đã ghi sổ', REJECTED: 'Từ chối' }[v] || v);
   return (
     <section aria-label="Tồn cửa hàng" className="tw:flex tw:min-w-0 tw:flex-col tw:gap-4 tw:font-sans tw:text-foreground tw:tabular-nums">
@@ -234,6 +253,7 @@ export default function StoreInventory() {
 
 const warningClass = 'tw:mt-1 tw:block tw:text-xs tw:text-warning-foreground';
 
+// Bảng dữ liệu dùng chung cho 4 tab trong màn hình Tồn cửa hàng (kèm thanh phân trang ở cuối)
 function InventoryTable({ headers, numericColumns = [], pager, empty, children }: {
   headers: string[];
   numericColumns?: number[];

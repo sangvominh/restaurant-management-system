@@ -1,3 +1,8 @@
+/**
+ * FILE: customer.service.ts
+ * VAI TRÒ: Xử lý toàn bộ nghiệp vụ đặt món trực tuyến/tại bàn (xem thực đơn kèm tồn khả dụng, áp voucher/báo giá, gửi đơn PENDING, nhân viên duyệt đổ vào Sale hoặc từ chối).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi PublicController, CustomerAccountController và RestaurantCustomerOrderController; liên kết chặt chẽ với productAvailability (FEFO) và computePromotionDiscount.
+ */
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -16,6 +21,7 @@ import type { CustomerUser } from './customer-auth.service.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+// orderInclude: cấu hình Prisma join sẵn bàn, khách hàng, nhân viên duyệt, hóa đơn Sale và từng dòng món khi đọc CustomerOrder
 const orderInclude = {
   table: { select: { id: true, name: true, area: true, status: true } },
   customer: { select: { id: true, name: true, phone: true } },
@@ -109,10 +115,12 @@ export function computeTrackingStatus(order: {
   return { trackingStatus: order.status, trackingLabel: order.status };
 }
 
+// Tính tổng tạm tính (chưa trừ giảm giá) của danh sách dòng món bằng Decimal chính xác 2 chữ số thập phân
 function calculateOrderTotal(lines: { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }[]) {
   return Prisma.Decimal.sum(0, ...lines.map(l => l.quantity.mul(l.unitPrice))).toDecimalPlaces(2);
 }
 
+// Chuẩn hóa bản ghi CustomerOrder từ DB sang định dạng JSON gọn cho Web/App khách hàng (kèm trạng thái 4 bước từ computeTrackingStatus)
 function formatOrder(order: CustomerOrderRecord) {
   const { trackingStatus, trackingLabel } = computeTrackingStatus(order);
   return {
@@ -158,14 +166,18 @@ function formatOrder(order: CustomerOrderRecord) {
 export class CustomerService {
   constructor(private readonly db: PrismaService) {}
 
+  // Lấy danh sách chương trình khuyến mãi/voucher còn hiệu lực (ẩn voucher đã dùng bởi tài khoản khách)
   async listPromotions(customer: CustomerUser | null) {
     const now = new Date();
+    // [QUERY-DB]: Truy vấn các khuyến mãi ACTIVE đang trong thời gian hiệu lực
     const promotions = await this.db.promotion.findMany({ where: { status: 'ACTIVE', startAt: { lte: now }, endAt: { gte: now } }, orderBy: { code: 'asc' } });
     const result = [];
+    // Duyệt từng chương trình: bỏ qua nếu hết lượt dùng; riêng loại VOUCHER bắt buộc khách đã đăng nhập và chưa từng dùng
     for (const promotion of promotions) {
       if (promotion.usageLimit !== null && promotion.usedCount >= promotion.usageLimit) continue;
       if (promotion.category === 'VOUCHER') {
         if (!customer) continue;
+        // [QUERY-DB]: Kiểm tra tài khoản khách đã dùng voucher này ở CustomerOrder hoặc Sale chưa hủy hay chưa
         const used = await this.db.customerOrder.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'REJECTED' }, OR: [{ saleId: null }, { sale: { status: { not: 'CANCELLED' } } }] } });
         const saleUsed = await this.db.sale.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'CANCELLED' } } });
         if (used || saleUsed) continue;
@@ -175,19 +187,25 @@ export class CustomerService {
     return result;
   }
 
+  // Tính tạm tính, kiểm tra điều kiện voucher (kể cả đơn PENDING/Sale đang mở) và trả về tổng thanh toán
   private async priceOrder(tx: Prisma.TransactionClient, input: unknown, customer: CustomerUser | null) {
+    // Bước 1: Kiểm tra giỏ hàng (1-50 món) và truy vấn giá bán hiện hành của các sản phẩm đang ACTIVE
     const b = asObject(input);
     if (!Array.isArray(b.items) || !b.items.length || b.items.length > 50) throw new BadRequestException('Giỏ hàng cần từ 1 đến 50 món');
     const items = b.items.map(raw => { const item = asObject(raw); return { productId: asUuid(item.productId), quantity: asQuantity(item.quantity) }; });
+    // [QUERY-DB]: Tải danh sách món ăn đang mở bán khớp với giỏ hàng
     const products = await tx.product.findMany({ where: { id: { in: items.map(item => item.productId) }, status: 'ACTIVE', sellingPrice: { gt: 0 } } });
     const lines = items.map(item => {
       const product = products.find(p => p.id === item.productId);
       if (!product) throw new BadRequestException('Có món đã ngừng bán');
       return { ...item, unitPrice: product.sellingPrice };
     });
+    // Bước 2: Tính tạm tính (calculateOrderTotal); nếu không nhập mã ưu đãi thì trả về giảm giá = 0
     const subtotal = calculateOrderTotal(lines);
     const code = asOptionalText(b.voucherCode, 'Mã ưu đãi', 40)?.toUpperCase();
     if (!code) return { subtotal, discountAmount: new Prisma.Decimal(0), total: subtotal, voucherCode: null, promotionId: null };
+    // Bước 3: Tra cứu mã khuyến mãi, kiểm tra điều kiện VOUCHER (1 lần/khách) và đếm số lượt đang giữ ở đơn PENDING/Sale mở
+    // [QUERY-DB]: Tìm chương trình khuyến mãi theo mã code
     const promotion = await tx.promotion.findUnique({ where: { code } });
     if (!promotion) throw new BadRequestException('Mã ưu đãi không tồn tại');
     if (promotion.category === 'VOUCHER') {
@@ -198,11 +216,13 @@ export class CustomerService {
     }
     const pending = await tx.customerOrder.count({ where: { promotionId: promotion.id, status: 'PENDING' } });
     const openSales = await tx.sale.count({ where: { promotionId: promotion.id, status: { in: ['DRAFT', 'CONFIRMED'] } } });
+    // Bước 4: Gọi computePromotionDiscount (từ promotions.service.ts) với tổng lượt dùng dự kiến để tính mức giảm chính xác
     const discountAmount = computePromotionDiscount({ ...promotion, usedCount: promotion.usedCount + pending + openSales }, lines, subtotal, { strict: true });
     if (discountAmount.lte(0)) throw new BadRequestException('Đơn này chưa đủ điều kiện áp dụng ưu đãi');
     return { subtotal, discountAmount, total: subtotal.minus(discountAmount), voucherCode: promotion.code, promotionId: promotion.id };
   }
 
+  // API báo giá giỏ hàng trước khi khách bấm xác nhận đặt món
   async quoteOrder(input: unknown, customer: CustomerUser | null) {
     return this.db.$transaction(tx => this.priceOrder(tx, input, customer));
   }
@@ -365,7 +385,7 @@ export class CustomerService {
     }
 
     return this.db.$transaction(async tx => {
-      // Serialize voucher redemption with staff order and payment operations.
+      // [QUERY-DB]: Khóa giao dịch tránh 2 đơn dùng trùng lượt voucher cùng lúc
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112028)::text`;
 
       // Bước 1: Kiểm tra bàn ăn nếu khách đặt tại bàn
@@ -510,7 +530,7 @@ export class CustomerService {
     const id = asUuid(orderId, 'Đơn khách');
 
     return this.db.$transaction(async tx => {
-      // Khóa giao dịch đồng bộ với luồng SalesService & StoreService
+      // [QUERY-DB]: Khóa giao dịch đồng bộ với luồng SalesService & StoreService để duyệt đơn và giữ tồn nguyên tử
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112028)::text`;
 
       const employee = await tx.employee.findUnique({ where: { accountId: user.id } });
@@ -553,6 +573,7 @@ export class CustomerService {
           })
         : null;
 
+      // Nhánh 1: Bàn đang có hóa đơn mở và cả 2 không gắn mã khuyến mãi -> gộp các dòng món mới vào hóa đơn bàn hiện có
       if (existingSale && !existingSale.promotionId && !order.promotionId) {
         if (existingSale.exports.some(e => ['PENDING', 'APPROVED'].includes(e.status))) {
           throw new ConflictException('Đơn tại bàn đang dùng chứng từ xuất bán cũ, không thể gộp');
@@ -594,6 +615,7 @@ export class CustomerService {
           },
         });
         saleId = existingSale.id;
+      // Nhánh 2: Đơn mang đi hoặc bàn chưa có đơn mở (hoặc có áp mã khuyến mãi) -> tạo hóa đơn Sale mới trạng thái CONFIRMED
       } else {
         const orderSubtotal = order.lines.reduce(
           (sum, line) => sum.plus(line.unitPrice.mul(line.quantity)),

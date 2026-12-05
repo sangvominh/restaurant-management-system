@@ -1,3 +1,8 @@
+/**
+ * FILE: promotions.service.ts
+ * VAI TRÒ: Xử lý toàn bộ nghiệp vụ khuyến mãi & voucher (CRUD, tính giảm giá ORDER/PRODUCT/VOUCHER, nhập Excel hàng loạt và phát hành lô voucher).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi PromotionsController, SalesService và CustomerService; thao tác trên bảng promotion trong PostgreSQL.
+ */
 import {
   BadRequestException,
   ConflictException,
@@ -7,11 +12,13 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 
+// Các hằng số danh mục hợp lệ: UUID_REGEX (kiểm tra UUID), PROMO_CATEGORIES (3 loại KM), DISCOUNT_TYPES (% hoặc tiền mặt), PROMO_STATUSES
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROMO_CATEGORIES = ['ORDER', 'PRODUCT', 'VOUCHER'] as const;
 const DISCOUNT_TYPES = ['PERCENT', 'FIXED'] as const;
 const PROMO_STATUSES = ['ACTIVE', 'INACTIVE'] as const;
 
+// promotionInclude: cấu hình Prisma join sẵn sản phẩm áp dụng, tổng số hóa đơn đã dùng (_count) và 12 hóa đơn gần nhất
 export const promotionInclude = {
   product: {
     select: {
@@ -154,6 +161,7 @@ export function computePromotionDiscount(
   const strict = options?.strict ?? false;
   const zero = new Prisma.Decimal(0);
 
+  // Bước 1: Kiểm tra trạng thái ACTIVE, khung thời gian hiệu lực, giới hạn lượt dùng (usageLimit) và đơn tối thiểu (minOrderAmount)
   if (subtotal.lte(0)) {
     return zero;
   }
@@ -203,8 +211,10 @@ export function computePromotionDiscount(
       ? new Prisma.Decimal(String(promotion.maxDiscountAmount))
       : null;
 
+  // Bước 2: Tính số tiền giảm thô (rawDiscount) theo 2 nhánh: PRODUCT (chỉ tính trên món khớp) vs ORDER/VOUCHER (tính trên toàn đơn)
   let rawDiscount = zero;
 
+  // Nhánh 1: Khuyến mãi theo sản phẩm (PRODUCT) — lọc đúng các dòng món khớp productId và áp dụng % hoặc trừ thẳng theo số lượng
   if (promotion.category === 'PRODUCT') {
     if (!promotion.productId) {
       return zero;
@@ -259,6 +269,7 @@ export function computePromotionDiscount(
     }
   }
 
+  // Bước 3: Chặn mức giảm không vượt quá tạm tính (subtotal) và làm tròn 2 chữ số thập phân
   if (rawDiscount.gt(subtotal)) {
     rawDiscount = subtotal;
   }
@@ -313,8 +324,10 @@ export class PromotionsService {
       orderBy: { code: 'asc' },
     });
 
+    // Bước 2: Nếu có truyền customerId (khách thành viên) -> truy vấn các mã VOUCHER mà khách này đã dùng trên đơn chưa hủy
     const usedVouchers = new Map<string, string>();
     if (customerId && UUID_REGEX.test(customerId.trim())) {
+      // [QUERY-DB]: Tìm các đơn bán chưa hủy của khách đã áp dụng VOUCHER (loại trừ hóa đơn hiện tại đang mở sửa)
       const usedSales = await this.db.sale.findMany({
         where: {
           customerId: customerId.trim(),
@@ -331,6 +344,7 @@ export class PromotionsService {
       }
     }
 
+    // Bước 3: Lọc trên RAM giữ lại các khuyến mãi chưa hết lượt (usedCount < usageLimit) và chưa bị khách dùng
     const available = promotions.filter(
       (promotion) =>
         (promotion.usageLimit === null || promotion.usedCount < promotion.usageLimit) &&
@@ -341,6 +355,7 @@ export class PromotionsService {
       : available;
   }
 
+  // Phân tích và kiểm tra hợp lệ toàn bộ trường đầu vào của chương trình khuyến mãi/voucher
   private parseInput(input: unknown, fallbackDates = false) {
     const body = asObject(input);
     const code = asCode(body.code);
@@ -675,12 +690,15 @@ export class PromotionsService {
       throw new BadRequestException('Thời gian kết thúc phải sau thời gian bắt đầu');
     }
 
+    // Bước 1: Tạo danh sách N mã voucher đánh số liên tiếp (VD: TET-001, TET-002, ...)
     const padWidth = Math.max(3, String(count).length);
     const codes: string[] = [];
     for (let i = 1; i <= count; i++) {
       codes.push(`${prefix}-${String(i).padStart(padWidth, '0')}`);
     }
 
+    // Bước 2: Mở transaction kiểm tra không có mã nào bị trùng rồi insert hàng loạt bằng createMany
+    // [QUERY-DB]: Kiểm tra trùng mã và tạo hàng loạt bản ghi voucher trong 1 transaction
     return this.db.$transaction(async (tx) => {
       const existing = await tx.promotion.findMany({
         where: { code: { in: codes } },

@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * FILE: orders/[code]/page.tsx
+ * VAI TRÒ: Trang chi tiết và theo dõi tiến trình đơn hàng theo thời gian thực dựa trên mã đơn trên URL.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng theo dõi đơn; gọi fetchOrderByCode (lib/api.ts) định kỳ 6 giây, cập nhật SessionContext và hiển thị biên nhận OrderReceipt.
+ */
+
 import Link from "next/link";
 import { OrderReceipt } from '@/components/order-receipt';
 import { useParams, useSearchParams } from "next/navigation";
@@ -21,13 +27,20 @@ const TRACKING_STEPS = [
   { key: "COMPLETED", label: "Hoàn tất" },
 ] as const;
 
+/**
+ * Chuyển đổi trạng thái đơn hàng thành chỉ số bước (0, 1, 2) cho thanh tiến trình 3 bước.
+ */
 function getStepIndex(trackingStatus: string): number {
   if (trackingStatus === "COMPLETED") return 2;
   if (trackingStatus === "CONFIRMED") return 1;
   return 0;
 }
 
+/**
+ * Component nội dung chi tiết đơn hàng: tải dữ liệu đơn, tự động polling trạng thái và hiển thị danh sách món + biên nhận.
+ */
 function OrderDetailScreen() {
+  // Đọc tham số mã đơn [code] trên đường dẫn URL và query string (?justPlaced=1 khi vừa đặt xong)
   const params = useParams<{ code: string }>();
   const searchParams = useSearchParams();
   const orderCode = decodeURIComponent(
@@ -35,29 +48,38 @@ function OrderDetailScreen() {
   ).trim();
   const justPlaced = searchParams.get("justPlaced") === "1";
 
+  // Gọi useSession (context/session-context.tsx) lấy hàm recordOrder để lưu lại trạng thái đơn mới nhất vào lịch sử
   const { recordOrder } = useSession();
 
+  // State lưu chi tiết đơn hàng, cờ đang tải, lỗi API và trạng thái đã sao chép mã đơn
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Bước 1: Hàm gọi API tải thông tin chi tiết đơn hàng (hỗ trợ chế độ silent khi polling nền để không nhấp nháy loading)
   const loadOrder = useCallback(
     async (signal?: AbortSignal, silent = false) => {
+      // Nếu mã đơn rỗng thì không gọi API
       if (!orderCode) return;
+      // Chỉ bật spinner loading khi tải lần đầu hoặc khách bấm nút "Làm mới" (không bật lúc polling nền)
       if (!silent) {
         setLoading(true);
         setError(null);
       }
       try {
+        // [REALTIME-SYNC]: Gọi fetchOrderByCode (lib/api.ts) lấy chi tiết & trạng thái mới nhất của đơn hàng từ server
         const data = await fetchOrderByCode(orderCode, signal);
         if (!signal?.aborted) {
+          // Cập nhật giao diện và lưu lại bản tóm tắt mới nhất vào lịch sử phiên qua recordOrder (context/session-context.tsx)
           setOrder(data);
           setError(null);
           recordOrder(data);
         }
       } catch (err) {
+        // Bỏ qua nếu request bị hủy do rời trang
         if (err instanceof DOMException && err.name === "AbortError") return;
+        // Chỉ hiển thị màn hình lỗi khi không phải polling nền; nếu polling nền lỗi thì giữ nguyên dữ liệu cũ
         if (!silent) {
           setError(
             err instanceof ApiError
@@ -74,6 +96,7 @@ function OrderDetailScreen() {
     [orderCode, recordOrder],
   );
 
+  // Bước 2: Gọi loadOrder ngay khi mở trang hoặc khi mã đơn trên URL thay đổi
   useEffect(() => {
     if (!orderCode) return;
     const controller = new AbortController();
@@ -84,9 +107,10 @@ function OrderDetailScreen() {
     return () => controller.abort();
   }, [orderCode, loadOrder]);
 
-  // Tự động polling mỗi 6 giây khi đơn đang chờ xác nhận hoặc đang phục vụ
+  // Bước 3: Tự động polling mỗi 6 giây khi đơn đang chờ xác nhận (PENDING) hoặc đang phục vụ (CONFIRMED)
   useEffect(() => {
     if (!order) return;
+    // Nếu đơn đã kết thúc (hoàn tất / bị từ chối / đã hủy) thì dừng polling để tiết kiệm tài nguyên
     const isTerminal =
       order.trackingStatus === "COMPLETED" ||
       order.trackingStatus === "REJECTED" ||
@@ -97,14 +121,19 @@ function OrderDetailScreen() {
       void loadOrder(undefined, true);
     }, 6000);
 
+    // Dọn dẹp bộ đếm khi trạng thái đơn thay đổi hoặc khi rời trang
     return () => window.clearInterval(timer);
   }, [order, loadOrder]);
 
+  /**
+   * Sao chép mã đơn hàng vào bộ nhớ tạm (clipboard) để khách dễ chia sẻ hoặc đối chiếu.
+   */
   const handleCopyCode = async () => {
     if (!order) return;
     try {
       await navigator.clipboard.writeText(order.code);
       setCopied(true);
+      // Rung nhẹ xác nhận đã chép bằng triggerHaptic (lib/device.ts), sau 1.8 giây đổi lại nhãn nút
       triggerHaptic(10);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -363,6 +392,9 @@ function OrderDetailScreen() {
   );
 }
 
+/**
+ * Component trang Theo dõi đơn hàng (bọc Suspense do sử dụng useSearchParams của Next.js).
+ */
 export default function OrderTrackingPage() {
   return (
     <Suspense

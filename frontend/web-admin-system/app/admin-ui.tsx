@@ -1,6 +1,12 @@
 'use client';
+/**
+ * FILE: admin-ui.tsx
+ * VAI TRÒ: Cung cấp các component giao diện dùng chung (bộ biểu tượng SVG `Icon` và ngăn kéo trượt `Drawer` hỗ trợ accessibility/focus-trap).
+ * LUỒNG NGHIỆP VỤ: Được dùng lại bởi `admin-app.tsx`, `customers-manager.tsx`, `payroll-manager.tsx`, `admin-reports.tsx` và các màn hình quản trị khác.
+ */
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
+// Bảng ánh xạ tên icon sang chuỗi SVG path
 const paths = {
   accounts:
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 8h5M19.5 5.5v5',
@@ -26,6 +32,7 @@ const paths = {
 
 export type IconName = keyof typeof paths;
 
+// Hiển thị biểu tượng SVG 18x18 theo tên định sẵn trong `paths`
 export function Icon({ name }: { name: IconName }) {
   return (
     <svg
@@ -44,6 +51,10 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
+/**
+ * Ngăn kéo trượt bên cạnh (Drawer) hiển thị form thêm/sửa hoặc chi tiết.
+ * Tự khóa cuộn nền, hỗ trợ đóng bằng phím Escape và giữ vòng lặp phím Tab (focus trap) bên trong hộp thoại.
+ */
 export function Drawer({
   title,
   children,
@@ -60,17 +71,20 @@ export function Drawer({
   const closeRef = useRef(onClose);
   const lockedRef = useRef(locked);
 
+  // Bước 1: Đồng bộ ref callback và trạng thái khóa để listener bàn phím luôn đọc giá trị mới nhất
   useEffect(() => {
     closeRef.current = onClose;
     lockedRef.current = locked;
   });
 
+  // Bước 2: Khóa cuộn trang nền, đưa focus vào drawer và gắn bộ xử lý phím Escape / Tab
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     panel.current?.focus();
 
+    // Xử lý phím Escape để đóng drawer và phím Tab/Shift+Tab để giữ focus không thoát ra ngoài
     function key(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
       if (e.key === 'Escape' && !lockedRef.current) {

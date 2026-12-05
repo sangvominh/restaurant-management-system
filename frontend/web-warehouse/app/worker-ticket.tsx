@@ -1,35 +1,55 @@
 'use client';
+/**
+ * FILE: worker-ticket.tsx
+ * VAI TRÒ: Phiếu thao tác tác nghiệp của nhân viên bếp trong lệnh chế biến: đề nghị cấp NVL theo lô FEFO, ghi nhận sản lượng & tiêu hao thực tế, hoàn phần dư và báo hao hụt.
+ * LUỒNG NGHIỆP VỤ: Được nhúng trong tab Làm việc của `execution-panel.tsx`; gửi hành động qua callback `send` và nhúng `ShortageReportForm` từ `material-shortages.tsx`.
+ */
 import { useState, type FormEvent } from 'react';
 import { ShortageReportForm } from './material-shortages';
 import type { Detail } from './execution-panel';
 const fmt = (v: string | number) => Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const day = (v: string | null) => v ? new Date(v).toLocaleDateString('vi-VN', { timeZone: 'UTC' }) : 'Không có HSD';
+/** Component phiếu làm việc 4 chức năng (Cấp NVL / Ghi sản lượng / Hoàn dư / Báo hao hụt) cho người thực hiện lệnh. */
 export default function WorkerTicket({ data, actions, busy, sender, send, reload, onBusyChange }: { data: Detail; actions: { id: string; name: string }[]; busy: boolean; sender: string; reload: () => Promise<void>; onBusyChange: (busy: boolean) => void; send: (payload: object, confirm?: boolean) => Promise<boolean> }) {
+  // action: loại phiếu đang chọn (request/run/return/waste); materialId/lotId: NVL và lô chọn khi đề nghị cấp; target: dòng đã cấp khi hoàn/báo hao hụt
   const [action, setAction] = useState(actions[0]?.id || ''), [materialId, setMaterial] = useState(''), [lotId, setLot] = useState(''), [target, setTarget] = useState('');
+  // amount/reason: số lượng & lý do; search/showBlocked: lọc lô kho; consumption: bản đồ { issueLineId: lượng thực dùng } khi ghi nhận mẻ chế biến
   const [amount, setAmount] = useState(''), [reason, setReason] = useState(''), [search, setSearch] = useState(''), [showBlocked, setBlocked] = useState(false), [consumption, setConsumption] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
+  // active: đảm bảo loại phiếu đang mở luôn nằm trong danh sách actions được phép của người dùng
   const active = actions.some(a => a.id === action) ? action : actions[0]?.id || '';
+  // lines: các dòng NVL đã được kho duyệt cấp cho lệnh; balance: số dư chưa ghi xử lý của 1 dòng; days: số ngày còn hạn của lô tương ứng
   const lines = data.order.materialIssues.filter(i => i.status === 'APPROVED').flatMap(i => i.lines);
   const balance = (id: string) => Number(data.balances.find(b => b.id === id)?.remaining || 0);
   const days = (l: typeof lines[number]) => data.lots.find(x => x.id === l.lot.id)?.daysRemaining;
+  // Bước 1: Xác định lô đủ điều kiện cấp (còn tồn, NVL đang hoạt động, chưa hết hạn) và sắp xếp ưu tiên FEFO
   const eligible = (l: Detail['lots'][number]) => Number(l.stock) > 0 && l.material.status === 'ACTIVE' && (l.daysRemaining === null || l.daysRemaining >= 0);
   const ordered = data.lots.filter(l => l.materialId === materialId).sort((a, b) => Number(eligible(b)) - Number(eligible(a)) || (a.expiryDate || '9999').localeCompare(b.expiryDate || '9999') || a.code.localeCompare(b.code));
+  // [REUSE-LIST-SEARCH]: Lọc danh sách lô cấp ngay trên RAM theo mã lô và tùy chọn hiện lô bị chặn
   const lots = ordered.filter(l => (showBlocked || eligible(l)) && l.code.toLowerCase().includes(search.toLowerCase()));
+  // selectedLot/selectedLine: lô kho hoặc dòng đã cấp đang được chọn; plan/related/pending: định mức, lượng đã cấp và đang chờ duyệt cấp của NVL đang chọn
   const selectedLot = ordered.find(l => l.id === lotId), selectedLine = lines.find(l => l.id === target);
   const plan = data.order.bom.lines.find(l => l.materialId === materialId);
   const related = lines.filter(l => l.lot.materialId === materialId);
   const pending = data.order.materialIssues.filter(i => i.status === 'PENDING').flatMap(i => i.lines).filter(l => l.lot.materialId === materialId).reduce((s, l) => s + Number(l.requestedQuantity), 0);
   const unit = active === 'request' ? plan?.material.unit.symbol : active === 'run' ? data.order.bom.product.unit.symbol : selectedLine?.lot.material.unit.symbol;
+  // availableLines: các dòng NVL đã cấp còn số dư > 0 (riêng báo hao hụt cho phép chọn cả lô hết hạn; hoàn kho và ghi sản lượng chỉ cho lô còn hạn)
   const availableLines = lines.filter(l => balance(l.id) > 0 && (active === 'waste' || days(l) === null || (days(l) !== undefined && days(l)! >= 0)));
+  // remainingOutput: sản lượng còn được phép ghi nhận thêm so với tổng yêu cầu lệnh; max: trần số lượng tối đa của ô nhập hiện tại
   const remainingOutput = Math.max(0, Number(data.order.quantity) - data.order.runs.reduce((s, r) => s + Number(r.actualQuantity), 0));
   const max = active === 'request' ? Number(selectedLot?.stock || 0) : active === 'run' ? remainingOutput : selectedLine ? balance(selectedLine.id) : 0;
   const titles: Record<string, string> = { request: 'Phiếu đề nghị cấp nguyên liệu', return: 'Phiếu đề nghị hoàn nguyên liệu', waste: 'Phiếu báo hao hụt nguyên liệu đã cấp', run: 'Phiếu ghi nhận chế biến' };
   const buttons: Record<string, string> = { request: 'Gửi quản lý kho duyệt cấp', return: 'Gửi quản lý kho nhận hoàn', waste: 'Gửi quản lý duyệt hao hụt', run: 'Gửi sản lượng chờ nghiệm thu' };
+  // validConsumption: lọc các dòng tiêu hao thực tế người dùng đã nhập > 0 khi ghi sản lượng
   const validConsumption = availableLines.filter(l => Number(consumption[l.id]) > 0).map(l => [l.id, consumption[l.id]] as const);
+  // Bước 2: Kiểm tra toàn bộ ràng buộc số lượng, lô hợp lệ và tiêu hao thực tế trước khi mở nút gửi phiếu
   const valid = Number.isFinite(Number(amount)) && Number(amount) > 0 && Number(amount) <= max && (active === 'request' ? !!selectedLot && eligible(selectedLot) : active === 'run' ? validConsumption.length > 0 && validConsumption.every(([id, q]) => availableLines.some(l => l.id === id) && Number.isFinite(Number(q)) && Number(q) <= balance(id)) : !!selectedLine && availableLines.some(l => l.id === target));
+  /** Chuyển loại phiếu thao tác và xóa sạch các trường nhập cũ để tránh gửi nhầm dữ liệu. */
   function choose(id: string) { setAction(id); setTarget(''); setLot(''); setAmount(''); setReason(''); setConsumption({}); setNotice(''); }
+  /** Gửi phiếu nghiệp vụ lên `ExecutionPanel.send` (callback từ execution-panel.tsx) và xóa form + hiện thông báo nếu gửi thành công. */
   async function submit(e: FormEvent) {
     e.preventDefault(); if (!valid) return; setNotice('');
+    // Gọi prop send (từ execution-panel.tsx) với confirm=true để hỏi xác nhận rồi POST lên API production/orders/:id/execution
     const ok = await send({ action: active, lotId, targetId: target, quantity: amount, reason, lines: validConsumption.map(([issueLineId, quantity]) => ({ issueLineId, quantity })) }, true);
     if (ok) { setAmount(''); setReason(''); setConsumption({}); setLot(''); setTarget(''); setNotice(active === 'run' ? 'Đã ghi nhận sản lượng và tiêu hao. Chờ quản lý nghiệm thu.' : 'Đã gửi phiếu đến quản lý. Theo dõi Chờ xử lý; sau khi duyệt/từ chối, mở Lịch sử để xem kết quả và phản hồi của quản lý.'); }
   }

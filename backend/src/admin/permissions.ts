@@ -1,3 +1,8 @@
+/**
+ * FILE: permissions.ts
+ * VAI TRÒ: Danh mục hằng số toàn bộ các mã quyền (RBAC permissions) mà hệ thống hỗ trợ, chia theo nhóm chức năng.
+ * LUỒNG NGHIỆP VỤ: Được dùng bởi AdminService và RoleTemplateService để kiểm tra và hiển thị danh sách quyền khi phân quyền vai trò.
+ */
 // Danh sách quyền ứng dụng hỗ trợ; không tạo dữ liệu DB khi đọc danh sách.
 export const PERMISSIONS = [
   { code: '*', name: 'Toàn quyền hệ thống', group: 'Hệ thống' },

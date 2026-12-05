@@ -1,8 +1,14 @@
+/**
+ * FILE: admin-report.service.ts
+ * VAI TRÒ: Tính toán báo cáo quản trị tổng hợp theo năm (doanh thu 12 tháng, quỹ lương 12 tháng, phân bố khách hàng theo Tỉnh/TP và cơ cấu vai trò).
+ * LUỒNG NGHIỆP VỤ: Được gọi bởi AdminReportController; dùng ReportSnapshotService để chống trùng lặp request và truy vấn DB qua PrismaService.
+ */
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ReportSnapshotService } from '../prisma/report-snapshot.service.js';
 
+// ZERO: hằng số Prisma.Decimal(0) dùng để khởi tạo và cộng dồn số tiền chính xác không bị sai số dấu phẩy động
 const ZERO = new Prisma.Decimal(0);
 
 @Injectable()
@@ -12,6 +18,7 @@ export class AdminReportService {
     private readonly snapshots: ReportSnapshotService,
   ) {}
 
+  // Chuẩn hóa tham số năm (mặc định năm hiện tại) và ủy quyền tính toán qua ReportSnapshotService
   async getSystemReport(yearParam?: string, forceRefresh = false, createdBy?: string | null) {
     const now = new Date();
     const parsedYear = Number(yearParam);
@@ -28,10 +35,14 @@ export class AdminReportService {
     });
   }
 
+  // Truy vấn song song dữ liệu cả năm từ các bảng cốt lõi và tổng hợp chỉ số KPI
   private async compute(year: number) {
+    // Bước 1: Xác định mốc đầu năm và cuối năm theo múi giờ Việt Nam (+07:00)
     const from = new Date(`${year}-01-01T00:00:00+07:00`);
     const until = new Date(`${year + 1}-01-01T00:00:00+07:00`);
 
+    // Bước 2: Truy vấn song song 8 nguồn dữ liệu (tài khoản, vai trò, nhân viên, khách hàng, bảng lương, hóa đơn, nhập kho, chế biến)
+    // [QUERY-DB]: Chạy đồng thời các truy vấn tổng hợp trên PostgreSQL bằng Promise.all
     const [
       accounts,
       roles,
@@ -72,12 +83,13 @@ export class AdminReportService {
       this.db.productionRun.count({ where: { recordedAt: { gte: from, lt: until } } }),
     ]);
 
+    // Bước 3: Đếm số tài khoản, nhân viên và khách hàng đang hoạt động (ACTIVE) so với bị khóa
     const activeAccounts = accounts.filter(a => a.status === 'ACTIVE').length;
     const lockedAccounts = accounts.filter(a => a.status !== 'ACTIVE').length;
     const activeEmployees = employees.filter(e => e.status === 'ACTIVE').length;
     const activeCustomers = customers.filter(c => c.status === 'ACTIVE').length;
 
-    // Quỹ lương theo 12 tháng
+    // Bước 4: Tổng hợp quỹ lương theo 12 tháng từ các PayrollSheet của năm được chọn (cộng dồn từng khoản bằng Decimal)
     const payrollByMonth = Array.from({ length: 12 }, (_, idx) => {
       const m = idx + 1;
       const sheet = payrollSheets.find(s => s.month === m);
@@ -86,6 +98,7 @@ export class AdminReportService {
       let salesBonus = ZERO;
       let deduction = ZERO;
       let netSalary = ZERO;
+      // Nếu tháng m đã lập bảng lương -> duyệt từng dòng nhân viên để cộng dồn các khoản lương
       if (sheet) {
         for (const line of sheet.lines) {
           baseSalary = baseSalary.plus(line.baseSalary);
@@ -109,10 +122,11 @@ export class AdminReportService {
       };
     });
 
+    // Tổng thực lĩnh cả năm và số tháng đã chốt bảng lương (FINALIZED)
     const totalPayrollNet = payrollByMonth.reduce((acc, row) => acc.plus(row.netSalary), ZERO);
     const finalizedPayrollCount = payrollSheets.filter(s => s.status === 'FINALIZED').length;
 
-    // Doanh thu theo 12 tháng trong năm
+    // Bước 5: Gom doanh thu và số đơn đã thanh toán vào 12 ô tháng (quy đổi paidAt sang múi giờ VN +07:00)
     const revenueByMonth = Array.from({ length: 12 }, (_, idx) => ({
       month: idx + 1,
       label: `T${idx + 1}`,
@@ -133,7 +147,7 @@ export class AdminReportService {
       }
     }
 
-    // Khách hàng theo Tỉnh/TP & Top khách hàng
+    // Bước 6: Tổng hợp chi tiêu từng khách hàng thành viên & gom nhóm theo Tỉnh/TP (cityMap)
     const cityMap = new Map<string, { city: string; customers: number; orders: number; spent: Prisma.Decimal }>();
     const customerRows = customers.map(c => {
       const orders = c.sales.length;
@@ -156,10 +170,12 @@ export class AdminReportService {
       };
     }).sort((a, b) => Number(b.spent) - Number(a.spent) || b.orders - a.orders);
 
+    // Chuyển Map tỉnh/thành thành mảng và sắp xếp giảm dần theo tổng chi tiêu
     const customersByCity = [...cityMap.values()]
       .map(c => ({ city: c.city, customers: c.customers, orders: c.orders, spent: c.spent.toFixed(2) }))
       .sort((a, b) => Number(b.spent) - Number(a.spent) || b.customers - a.customers);
 
+    // Bước 7: Thống kê cơ cấu vai trò (mỗi vai trò có bao nhiêu tài khoản và bao nhiêu quyền)
     const roleBreakdown = roles.map(r => ({
       id: r.id,
       name: r.name,
