@@ -53,7 +53,7 @@
   3. [x] **Doanh thu theo Sản phẩm & 4 Quý / Tháng:** Mặc định hiển thị **Top 10**, cho đổi **Top 5 / Top 10 / Tất cả**, có dòng **Tổng cộng**.
   4. [x] **Tương tác Click Sản phẩm:** Bấm vào tên 1 sản phẩm trong bảng bên trái → Bên phải hiện ngay khung biểu đồ chi tiết doanh thu từng kỳ của riêng sản phẩm đó.
   5. [x] **Tổng tiền hóa đơn theo Nhân viên** (`NV1, NV2...` + Tổng cộng) và **theo Khách hàng** (`KH1, KH2...` + Tổng cộng) theo Tháng/Quý/Năm.
-- [ ] *(Cần kiểm tra/vibe thêm)*: Biểu đồ cột nhóm **4 khoảng (4 Quý) × 10 cột (Top 10 sản phẩm)** trong `report-charts.tsx` và preset lọc `3 tháng / 6 tháng / 9 tháng`.
+- [x] *(Cần kiểm tra/vibe thêm)*: Biểu đồ cột nhóm **4 khoảng (4 Quý) × 10 cột (Top 10 sản phẩm)** trong `report-charts.tsx` và preset lọc `3 tháng / 6 tháng / 9 tháng`.
 - [x] **Kiểm tra Real-time sau khi thanh toán:** Tạo & thanh toán 1 hóa đơn mới ở POS → Qua ngay tab Thống kê → Số liệu doanh thu tăng ngay lập tức (không bị dính snapshot cũ).
 ### 2.5. Tồn kho POS, Xuất Excel, In PDF & Bàn phím
 - [x] **Cập nhật tồn kho Real-time:** Chọn món trên POS thấy ngay số lượng `Còn X`, không cho chọn vượt tồn, chọn trùng món tự cộng dồn không tạo dòng lặp; xác nhận giữ hàng, thanh toán trừ tồn cửa hàng.

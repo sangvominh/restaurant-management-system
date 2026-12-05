@@ -40,6 +40,7 @@ export interface SalesReportQuery {
   matrixYear?: string;
   matrixGranularity?: string;
   matrixQuarter?: string;
+  matrixQuarterCount?: string;
   /** Lọc phương thức thanh toán (tùy chọn: '' | 'CASH' | 'TRANSFER') */
   method?: string;
   /** Bắt buộc tính lại báo cáo mới thay vì lấy snapshot ('1' | 'true') */
@@ -529,8 +530,13 @@ export class SalesReportService {
       };
     }
 
-    // Mặc định: 4 Quý Q1, Q2, Q3, Q4 của Năm Y
-    const buckets = [1, 2, 3, 4].map((q) => {
+    const quarterCount = Number(query.matrixQuarterCount ?? 4);
+    if (!Number.isInteger(quarterCount) || quarterCount < 1 || quarterCount > 4) {
+      throw new BadRequestException('Số quý báo cáo phải từ 1 đến 4');
+    }
+    const endMonth = quarterCount * 3;
+    const buckets = Array.from({ length: quarterCount }, (_, index) => {
+      const q = index + 1;
       const mStart = (q - 1) * 3 + 1;
       const mEnd = mStart + 2;
       return makeBucket(
@@ -545,9 +551,9 @@ export class SalesReportService {
       year,
       granularity: 'quarter',
       quarter,
-      heading: `4 Quý năm ${year}`,
+      heading: quarterCount === 4 ? `4 Quý năm ${year}` : `Tháng 1–${endMonth}/${year}`,
       from: parseVnDay(ymd(year, 1, 1)),
-      until: new Date(parseVnDay(ymd(year, 12, 31)).getTime() + DAY_MS),
+      until: new Date(parseVnDay(ymd(year, endMonth, daysInMonth(year, endMonth))).getTime() + DAY_MS),
       buckets,
     };
   }
