@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { PromotionPicker } from '@/components/promotion-picker';
+import { CartAvailability } from '@/components/cart-availability';
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ProductImage } from "@/components/product-image";
@@ -100,6 +102,9 @@ export default function CartPage() {
             {syncWarning}
           </div>
         ) : null}
+
+        <CartAvailability onChooseTable={() => setTableModalOpen(true)} />
+        {!!lineCount && <PromotionPicker />}
 
         {hasStockIssues ? (
           <div
@@ -291,7 +296,7 @@ export default function CartPage() {
                   </strong>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t border-black/7 pt-2 text-muted">
-                  <span>Tổng tạm tính</span>
+                  <span>Tổng trước giảm</span>
                   <strong className="text-base font-bold tabular-nums text-foreground">
                     {formatVnd(subtotal)}
                   </strong>

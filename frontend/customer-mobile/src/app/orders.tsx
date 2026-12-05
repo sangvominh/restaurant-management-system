@@ -6,6 +6,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { fetchOrder, readOrderHistory, rememberOrder, type CustomerOrder } from '@/services/order-api';
 import { mergeOrderHistory, type OrderHistoryEntry } from '@/utils/order-history';
 import { formatVnd } from '@/utils/format';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { receiptHtml } from '@/utils/receipt';
 
 export default function OrdersScreen() {
   const theme = useTheme();
@@ -118,6 +121,17 @@ export default function OrdersScreen() {
           </View>)}
           {!!order.note && <Text style={{ color: theme.textSecondary }}>Ghi chú đơn: {order.note}</Text>}
           <Text style={[styles.heading, { color: theme.text }]}>Tổng tiền: {formatVnd(order.total)}</Text>
+          <Text>Giá trước giảm: {formatVnd(order.subtotal ?? order.total)}</Text>
+          <Text>Mã áp dụng: {order.voucherCode || 'Không áp dụng'} · Giảm {formatVnd(order.discountAmount ?? '0')}</Text>
+          <Text>Giá sau giảm: {formatVnd(order.total)}</Text>
+          {button('In hóa đơn', () => { void Print.printAsync({ html: receiptHtml(order) }).catch(() => setError('Không mở được trình in.')); })}
+          {button('Lưu / Chia sẻ PDF', () => {
+            void (async () => { try {
+              if (!await Sharing.isAvailableAsync()) { setError('Thiết bị chưa hỗ trợ chia sẻ PDF. Hãy dùng nút In hóa đơn.'); return; }
+              const { uri } = await Print.printToFileAsync({ html: receiptHtml(order) });
+              await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: '.pdf' });
+            } catch { setError('Không xuất được PDF. Vui lòng thử lại.'); } })();
+          })}
           {button('Cập nhật trạng thái', () => setRefresh(v => v + 1))}
           <Text style={{ color: theme.textMuted }}>Trạng thái tự cập nhật mỗi 8 giây khi bạn mở màn hình này, đến khi đơn kết thúc.</Text>
         </View>}

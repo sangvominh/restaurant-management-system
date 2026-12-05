@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { clearMemberToken, getMemberToken } from './member-storage';
 import { Platform } from 'react-native';
 
 const DEFAULT_BACKEND_PORT = '3000';
@@ -113,7 +114,7 @@ export async function apiRequest<T>(
   const {
     method = 'GET',
     body,
-    token,
+    token = await getMemberToken(),
     headers: customHeaders,
     signal: externalSignal,
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -163,6 +164,7 @@ export async function apiRequest<T>(
       : await response.text().catch(() => null);
 
     if (!response.ok) {
+        if (response.status === 401) await clearMemberToken().catch(() => {});
       const message = extractErrorMessage(
         payload,
         `Yêu cầu thất bại (mã lỗi ${response.status})`,

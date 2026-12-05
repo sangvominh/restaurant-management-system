@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ChevronDown, Flame, Search, X } from "./reference-icons";
 import { ProductImage } from "@/components/product-image";
@@ -14,6 +14,7 @@ import type { CategoryItem, ProductItem } from "@/lib/types";
 
 function MenuScreen() {
   const params = useSearchParams();
+  const router = useRouter();
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState<string | null>(null);
   const [tableOpen, setTableOpen] = useState(false);
@@ -22,7 +23,7 @@ function MenuScreen() {
   const [attempt, setAttempt] = useState(0);
   const { tableCode, tableName, syncWithProducts } = useCart();
   const search = query ?? params.get("q") ?? "";
-  const selected = category ?? params.get("categoryId") ?? "";
+  const selected = params.get("categoryId") ?? (params.get("categoryName") ? result?.categories.find(item => item.name === params.get("categoryName"))?.id : undefined) ?? category ?? "";
   const featured = !selected && !search.trim();
   const categories = result?.categories ?? [];
   const products = result?.products.filter(product =>
@@ -48,9 +49,10 @@ function MenuScreen() {
   function selectCategory(id: string) {
     setCategory(id);
     setQuery("");
+    router.replace(id ? `/?categoryId=${encodeURIComponent(id)}` : '/');
   }
 
-  return <><header className="app-header"><div className="header-row"><button className="mode-pill" onClick={() => setTableOpen(true)}>{tableCode ? formatTableDisplayLabel(tableName, tableCode) : 'Mang đi'} <ChevronDown size={15} /></button><div className="search-box"><Search size={19} /><input value={search} onChange={(event) => { setQuery(event.target.value); setCategory('') }} placeholder="Tìm nhanh món ăn, đồ uống..." aria-label="Tìm nhanh món ăn, đồ uống" />{search && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={16} /></button>}</div></div></header>
+  return <><header className="app-header"><div className="header-row"><button className="mode-pill" onClick={() => setTableOpen(true)}>{tableCode ? formatTableDisplayLabel(tableName, tableCode) : 'Mang đi'} <ChevronDown size={15} /></button><div className="search-box"><Search size={19} /><input value={search} onChange={(event) => { setQuery(event.target.value); setCategory(''); router.replace('/') }} placeholder="Tìm nhanh món ăn, đồ uống..." aria-label="Tìm nhanh món ăn, đồ uống" />{search && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={16} /></button>}</div></div></header>
     <div className="menu-layout"><aside className="categories" aria-label="Danh mục thực đơn">{[{id: '', name: 'Món nổi bật'}, ...categories].map((item, index) => <button key={item.id} className={selected === item.id ? 'category active' : 'category'} aria-pressed={selected === item.id} onClick={() => selectCategory(item.id)}>{index === 0 && <span className="category-icon"><Flame size={19} fill="currentColor" /></span>}<span>{cleanCategoryName(item.name)}</span></button>)}</aside>
       <section className="menu-content"><div className="menu-heading"><h1>{search ? 'Kết quả tìm kiếm' : heading}</h1><span className="menu-count">{products.length} món</span></div>
       {featured && <div className="feature-banner"><div className="banner-copy"><span>NGON TỪ BẾP LỬA</span><strong>Ăn ngon<br />vui hết nấc!</strong><p>Đậm vị nướng, đậm niềm vui.</p></div></div>}

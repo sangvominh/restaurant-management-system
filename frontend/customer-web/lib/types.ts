@@ -37,6 +37,7 @@ export interface DiningTableInfo {
 }
 
 export interface CartItem {
+  categoryId?: string;
   productId: string;
   code: string;
   name: string;
@@ -97,6 +98,9 @@ export interface CustomerOrderLine {
 }
 
 export interface CustomerOrder {
+  subtotal: string;
+  discountAmount: string;
+  voucherCode: string | null;
   id: string;
   code: string;
   orderType: "DINE_IN" | "TAKEAWAY";

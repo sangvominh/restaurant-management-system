@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { MemberAccount } from '@/components/member-account';
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
@@ -133,65 +134,8 @@ export default function AccountScreen() {
         ]}
       >
         <View style={styles.container}>
-          {/* Thẻ hồ sơ khách thành viên */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
-            <View style={styles.profileHeader}>
-              <View
-                style={[
-                  styles.avatarCircle,
-                  { backgroundColor: theme.primarySoft },
-                ]}
-              >
-                <SymbolView
-                  name={{
-                    ios: "person.crop.circle",
-                    android: "person",
-                    web: "person",
-                  }}
-                  size={24}
-                  tintColor={theme.primary}
-                />
-              </View>
+          <MemberAccount />
 
-              <View style={styles.profileInfo}>
-                <Text style={[styles.profileTitle, { color: theme.text }]}>
-                  Xin chào bạn!
-                </Text>
-                <Text
-                  style={[styles.profileDesc, { color: theme.textSecondary }]}
-                >
-                  Bạn đang trải nghiệm với tư cách khách.
-                </Text>
-              </View>
-            </View>
-
-            <Pressable
-              onPress={() => router.navigate("/")}
-              accessibilityRole="button"
-              style={[
-                styles.browseButton,
-                { backgroundColor: theme.primarySoft },
-              ]}
-            >
-              <Text style={[styles.browseText, { color: theme.accent }]}>
-                Khám phá thực đơn
-              </Text>
-              <SymbolView
-                name={{
-                  ios: "chevron.right",
-                  android: "chevron_right",
-                  web: "chevron_right",
-                }}
-                size={17}
-                tintColor={theme.accent}
-              />
-            </Pressable>
-          </View>
 
           {/* Nhóm phiên gọi món hiện tại */}
           <View style={styles.sectionBlock}>
@@ -259,8 +203,8 @@ export default function AccountScreen() {
                   android: "local_offer",
                   web: "local_offer",
                 }}
-                title="Ưu đãi & Điểm tích lũy"
-                subtitle="Đăng nhập để tích điểm sau mỗi bữa ăn"
+                title="Khuyến mãi & Voucher"
+                subtitle="Chọn ưu đãi trong giỏ hàng sau khi đăng nhập"
               />
               <AccountGroupRow
                 icon={{
@@ -269,14 +213,14 @@ export default function AccountScreen() {
                   web: "receipt_long",
                 }}
                 title="Theo dõi đơn hàng"
-                subtitle="Tra cứu mã đơn hoặc mở đơn gần nhất"
+                subtitle="Lịch sử các đơn đã đặt và trạng thái đơn"
                 onPress={() => router.push("/orders")}
               />
               <AccountGroupRow
                 icon={{ ios: "person", android: "person", web: "person" }}
                 title="Thông tin cá nhân"
-                subtitle="Quản lý thông tin của bạn"
-                actionLabel="Sắp có"
+                subtitle="Chỉnh sửa trong biểu mẫu hồ sơ phía trên"
+                actionLabel=""
               />
               <AccountGroupRow
                 icon={{
@@ -285,8 +229,8 @@ export default function AccountScreen() {
                   web: "location_on",
                 }}
                 title="Địa chỉ đã lưu"
-                subtitle="Quản lý địa chỉ nhận món"
-                actionLabel="Sắp có"
+                subtitle="Tỉnh/TP và địa chỉ trong hồ sơ phía trên"
+                actionLabel=""
                 isLast
               />
             </View>

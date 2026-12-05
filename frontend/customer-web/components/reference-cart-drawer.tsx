@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { PromotionPicker } from './promotion-picker';
+import { CartAvailability } from './cart-availability';
 import { useEffect, useState } from "react";
 import { useCart } from "@/context/cart-context";
 import { fetchProducts } from "@/lib/api";
@@ -41,6 +43,8 @@ export function ReferenceCartDrawer({ onOpenChange }: { onOpenChange: (open: boo
         </header>
         <DrawerDescription className="sr-only">Kiểm tra món ăn và hình thức nhận món.</DrawerDescription>
         <div className="cart-scroll">
+          {!!cart.lineCount && <PromotionPicker />}
+          <CartAvailability onChooseTable={() => setChoosingTable(true)} onChooseProduct={() => onOpenChange(false)} />
           {syncWarning && <p className="cart-section text-xs text-muted" role="status">
             Tồn kho sẽ được kiểm tra lại khi gửi đơn.
           </p>}
@@ -75,14 +79,14 @@ export function ReferenceCartDrawer({ onOpenChange }: { onOpenChange: (open: boo
             {!cart.lineCount && <div className="empty-cart"><BbqIcon name="bag" size={25} /><p>Giỏ hàng của bạn đang trống</p><DrawerClose>Khám phá thực đơn</DrawerClose></div>}
           </section>
           <section className="cart-section total-section">
-            <h2>Tổng cộng</h2>
+            <h2>Tổng trước giảm</h2>
             <div><span>Tạm tính</span><span>{formatVnd(cart.subtotal)}</span></div>
-            <div className="total-line"><strong>Thành tiền</strong><strong>{formatVnd(cart.subtotal)}</strong></div>
+            <div className="total-line"><strong>Giá trước giảm</strong><strong>{formatVnd(cart.subtotal)}</strong></div>
           </section>
         </div>
         {cart.lineCount > 0 && (
           <div className="cart-footer">
-            <div><span>{cart.lineCount} món · Tổng cộng</span><strong>{formatVnd(cart.subtotal)}</strong></div>
+            <div><span>{cart.lineCount} món · Tổng trước giảm</span><strong>{formatVnd(cart.subtotal)}</strong></div>
             <Link href={cart.hasStockIssues ? "/cart" : "/checkout"} onClick={() => onOpenChange(false)}>
               {cart.hasStockIssues ? "Kiểm tra giỏ" : "Đặt hàng"} <BbqIcon name="next" size={17} />
             </Link>

@@ -1,0 +1,37 @@
+import { useEffect, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { apiRequest } from '@/services/api-client';
+import { clearMemberToken, getMemberToken, saveMemberToken } from '@/services/member-storage';
+import { useTheme } from '@/hooks/use-theme';
+interface Member { name: string; phone: string; city: string; address: string }
+export function MemberAccount() {
+  const theme = useTheme();
+  const [member, setMember] = useState<Member | null>(null);
+  const [register, setRegister] = useState(false);
+  const [form, setForm] = useState({ name: '', phone: '', password: '', city: 'TP.HCM', address: '' });
+  const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
+  function populate(value: Member) { setMember(value); setForm({ name: value.name, phone: value.phone, city: value.city || 'TP.HCM', address: value.address || '', password: '' }); }
+  useEffect(() => { void getMemberToken().then(token => token ? apiRequest<Member>('/api/customer/auth/me').then(populate) : undefined).catch(error => setMessage(error.message)); }, []);
+  async function submit() {
+    if (busy) return; setBusy(true); setMessage('');
+    try {
+      if (member) { populate(await apiRequest<Member>('/api/customer/profile', { method: 'PUT', body: form })); setMessage('Đã lưu hồ sơ'); }
+      else {
+        const result = await apiRequest<{ token: string; customer: Member }>(`/api/customer/auth/${register ? 'register' : 'login'}`, { method: 'POST', body: form });
+        await saveMemberToken(result.token); populate(result.customer);
+      }
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Không xử lý được yêu cầu'); } finally { setBusy(false); }
+  }
+  return <View style={{ padding: 18, gap: 12, backgroundColor: theme.surface, borderRadius: 16 }}>
+    <Text style={{ color: theme.text, fontSize: 20, fontWeight: '700' }}>{member ? `Xin chào ${member.name}` : register ? 'Đăng ký thành viên' : 'Đăng nhập thành viên'}</Text>
+    {(['name', 'phone', 'password', 'city', 'address'] as const).filter(key => member ? key !== 'password' : register || ['phone', 'password'].includes(key)).map(key => <View key={key}>
+      <Text>{({ name: 'Họ tên', phone: 'Số điện thoại', password: 'Mật khẩu', city: 'Tỉnh / Thành phố', address: 'Địa chỉ' })[key]}</Text>
+      <TextInput accessibilityLabel={key} value={form[key]} onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))} secureTextEntry={key === 'password'} editable={!busy && !(member && key === 'phone')} autoCapitalize={key === 'password' ? 'none' : 'sentences'} maxLength={key === 'password' ? 128 : 300} style={{ color: theme.text, borderWidth: 1, borderColor: theme.border, borderRadius: 10, padding: 12 }} />
+    </View>)}
+    {(member || register) && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{['TP.HCM', 'Hà Nội', 'Đà Nẵng', 'Hải Phòng', 'Cần Thơ', 'Huế'].map(value => <Pressable key={value} onPress={() => setForm(previous => ({ ...previous, city: value }))}><Text style={{ color: theme.primary }}>{value}</Text></Pressable>)}</View>}
+    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    <Pressable disabled={busy} onPress={submit}><Text style={{ color: theme.primary, fontWeight: '700' }}>{busy ? 'Đang xử lý…' : member ? 'Lưu hồ sơ' : register ? 'Đăng ký' : 'Đăng nhập'}</Text></Pressable>
+    {!member && <Pressable onPress={() => setRegister(!register)}><Text>{register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}</Text></Pressable>}
+    {member && <Pressable onPress={async () => { try { await apiRequest('/api/customer/auth/logout', { method: 'POST' }); } catch { /* Local logout also works offline. */ } finally { await clearMemberToken(); setMember(null); setForm(previous => ({ ...previous, password: '' })); } }}><Text>Đăng xuất</Text></Pressable>}
+  </View>;
+}

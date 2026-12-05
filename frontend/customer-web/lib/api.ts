@@ -21,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestPublicApi<T>(
+export async function requestPublicApi<T>(
   path: string,
   options?: {
     method?: "GET" | "POST" | "PUT" | "DELETE";
@@ -38,6 +38,7 @@ async function requestPublicApi<T>(
       method,
       headers: {
         Accept: "application/json",
+        ...(typeof window !== 'undefined' && localStorage.getItem('customer-token') ? { Authorization: `Bearer ${localStorage.getItem('customer-token')}` } : {}),
         ...(hasBody ? { "Content-Type": "application/json" } : {}),
         ...(options?.headers ?? {}),
       },
@@ -56,6 +57,7 @@ async function requestPublicApi<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') localStorage.removeItem('customer-token');
     let errorMessage = `Không thể xử lý yêu cầu (mã lỗi ${response.status}).`;
     try {
       const payload = (await response.json()) as {
@@ -190,9 +192,14 @@ export async function submitCustomerOrder(
   payload: OrderDraftPayload,
   signal?: AbortSignal,
 ): Promise<CustomerOrder> {
+  const voucherCode = localStorage.getItem('customer-promotion') || '';
+  const key = JSON.stringify({ items: payload.items.map(item => ({ productId: item.productId, quantity: item.quantity })), voucherCode });
+  let quote;
+  try { quote = JSON.parse(localStorage.getItem('customer-quote') || 'null'); } catch { /* Invalid saved quote requires a refresh. */ }
+  if (!quote || quote.key !== key) throw new ApiError('Vui lòng chờ cập nhật giá trong giỏ hoặc chọn lại ưu đãi trước khi gửi đơn.', 409);
   return requestPublicApi<CustomerOrder>("/api/public/orders", {
     method: "POST",
-    body: payload,
+      body: { ...payload, voucherCode: voucherCode || undefined, expectedTotal: quote.total },
     signal,
   });
 }

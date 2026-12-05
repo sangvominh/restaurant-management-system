@@ -1,9 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { apiRequest } from './api-client';
+import { apiRequest, ApiError } from './api-client';
 import type { OrderDraftPayload } from '@/types/menu';
 import { decodeOrderHistory, mergeOrderHistory, type OrderHistoryEntry } from '@/utils/order-history';
 
 export interface CustomerOrder {
+  subtotal: string; discountAmount: string; voucherCode: string | null;
   id: string; code: string; trackingStatus: string; trackingLabel: string;
   createdAt: string; total: string; note: string; rejectReason: string | null;
   table: { name: string; area: string } | null;
@@ -28,7 +29,15 @@ export function rememberOrder(order: CustomerOrder): Promise<OrderHistoryEntry[]
   historyWrite = next.then(() => {}, () => {});
   return next;
 }
-export const submitOrder = (body: OrderDraftPayload & { customerName?: string; customerPhone?: string }) =>
-  apiRequest<CustomerOrder>('/api/public/orders', { method: 'POST', body });
+export const submitOrder = async (body: OrderDraftPayload & { customerName?: string; customerPhone?: string }) => {
+  const voucherCode = await AsyncStorage.getItem('customer-promotion');
+  const key = JSON.stringify({ items: body.items.map(item => ({ productId: item.productId, quantity: item.quantity })), voucherCode: voucherCode || '' });
+  let quote;
+  try { quote = JSON.parse(await AsyncStorage.getItem('customer-quote') || 'null'); } catch { /* Invalid saved quote requires refresh. */ }
+  if (!quote || quote.key !== key) throw new ApiError('Vui lòng chờ cập nhật giá hoặc chọn lại ưu đãi trước khi gửi đơn.', 409);
+  const order = await apiRequest<CustomerOrder>('/api/public/orders', { method: 'POST', body: { ...body, voucherCode: voucherCode || undefined, expectedTotal: quote.total } });
+  await AsyncStorage.removeItem('customer-promotion').catch(() => {});
+  return order;
+};
 export const fetchOrder = (code: string, signal?: AbortSignal) =>
   apiRequest<CustomerOrder>(`/api/public/orders/${encodeURIComponent(code.trim())}`, { signal });

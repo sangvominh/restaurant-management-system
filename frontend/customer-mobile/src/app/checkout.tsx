@@ -1,4 +1,6 @@
 import { router } from 'expo-router';
+import { PromotionPicker } from '@/components/promotion-picker';
+import { getMemberToken } from '@/services/member-storage';
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -31,15 +33,14 @@ export default function CheckoutScreen() {
 
   async function handleSubmit() {
     if (submitLock.current || !items.length || uncertain) return;
-    if (!selectedTable && !customerName.trim() && !customerPhone.trim()) {
-      setError('Đơn mang đi cần tên hoặc số điện thoại để nhân viên liên hệ.');
-      return;
-    }
     submitLock.current = true;
     setSubmitting(true); setError('');
     let posted = false;
     let accepted = false;
     try {
+      if (!selectedTable && !customerName.trim() && !customerPhone.trim() && !await getMemberToken()) {
+        throw new Error('Đơn mang đi cần tên hoặc số điện thoại để nhân viên liên hệ.');
+      }
       const products = await getMenuProducts();
       const priceChanged = items.some(item => {
         const product = products.find(p => p.id === item.productId);
@@ -103,6 +104,7 @@ export default function CheckoutScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}>
+        <PromotionPicker />
         <View
           style={[
             styles.card,

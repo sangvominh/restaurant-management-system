@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { productAvailability } from '../inventory/product-availability.js';
 import { vietnamDay } from '../inventory/expiry.js';
+import { computePromotionDiscount } from '../promotions/promotions.service.js';
 import type { AdminUser } from '../admin/admin-auth.service.js';
 import type { CustomerUser } from './customer-auth.service.js';
 
@@ -134,7 +135,10 @@ function formatOrder(order: CustomerOrderRecord) {
     saleCode: order.sale?.code ?? null,
     saleStatus: order.sale?.status ?? null,
     reviewedBy: order.reviewedBy?.name ?? null,
-    total: calculateOrderTotal(order.lines),
+    subtotal: calculateOrderTotal(order.lines),
+    discountAmount: order.discountAmount ?? new Prisma.Decimal(0),
+    voucherCode: order.voucherCode ?? null,
+    total: calculateOrderTotal(order.lines).minus(order.discountAmount ?? 0),
     lines: order.lines.map(line => ({
       id: line.id,
       productId: line.productId,
@@ -153,6 +157,55 @@ function formatOrder(order: CustomerOrderRecord) {
 @Injectable()
 export class CustomerService {
   constructor(private readonly db: PrismaService) {}
+
+  async listPromotions(customer: CustomerUser | null) {
+    const now = new Date();
+    const promotions = await this.db.promotion.findMany({ where: { status: 'ACTIVE', startAt: { lte: now }, endAt: { gte: now } }, orderBy: { code: 'asc' } });
+    const result = [];
+    for (const promotion of promotions) {
+      if (promotion.usageLimit !== null && promotion.usedCount >= promotion.usageLimit) continue;
+      if (promotion.category === 'VOUCHER') {
+        if (!customer) continue;
+        const used = await this.db.customerOrder.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'REJECTED' }, OR: [{ saleId: null }, { sale: { status: { not: 'CANCELLED' } } }] } });
+        const saleUsed = await this.db.sale.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'CANCELLED' } } });
+        if (used || saleUsed) continue;
+      }
+      result.push({ id: promotion.id, code: promotion.code, name: promotion.name, category: promotion.category, description: promotion.description });
+    }
+    return result;
+  }
+
+  private async priceOrder(tx: Prisma.TransactionClient, input: unknown, customer: CustomerUser | null) {
+    const b = asObject(input);
+    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 50) throw new BadRequestException('Giỏ hàng cần từ 1 đến 50 món');
+    const items = b.items.map(raw => { const item = asObject(raw); return { productId: asUuid(item.productId), quantity: asQuantity(item.quantity) }; });
+    const products = await tx.product.findMany({ where: { id: { in: items.map(item => item.productId) }, status: 'ACTIVE', sellingPrice: { gt: 0 } } });
+    const lines = items.map(item => {
+      const product = products.find(p => p.id === item.productId);
+      if (!product) throw new BadRequestException('Có món đã ngừng bán');
+      return { ...item, unitPrice: product.sellingPrice };
+    });
+    const subtotal = calculateOrderTotal(lines);
+    const code = asOptionalText(b.voucherCode, 'Mã ưu đãi', 40)?.toUpperCase();
+    if (!code) return { subtotal, discountAmount: new Prisma.Decimal(0), total: subtotal, voucherCode: null, promotionId: null };
+    const promotion = await tx.promotion.findUnique({ where: { code } });
+    if (!promotion) throw new BadRequestException('Mã ưu đãi không tồn tại');
+    if (promotion.category === 'VOUCHER') {
+      if (!customer) throw new BadRequestException('Vui lòng đăng nhập để dùng voucher');
+      const used = await tx.customerOrder.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'REJECTED' }, OR: [{ saleId: null }, { sale: { status: { not: 'CANCELLED' } } }] } });
+      const saleUsed = await tx.sale.count({ where: { customerId: customer.id, promotionId: promotion.id, status: { not: 'CANCELLED' } } });
+      if (used || saleUsed) throw new ConflictException('Voucher này đã được tài khoản sử dụng');
+    }
+    const pending = await tx.customerOrder.count({ where: { promotionId: promotion.id, status: 'PENDING' } });
+    const openSales = await tx.sale.count({ where: { promotionId: promotion.id, status: { in: ['DRAFT', 'CONFIRMED'] } } });
+    const discountAmount = computePromotionDiscount({ ...promotion, usedCount: promotion.usedCount + pending + openSales }, lines, subtotal, { strict: true });
+    if (discountAmount.lte(0)) throw new BadRequestException('Đơn này chưa đủ điều kiện áp dụng ưu đãi');
+    return { subtotal, discountAmount, total: subtotal.minus(discountAmount), voucherCode: promotion.code, promotionId: promotion.id };
+  }
+
+  async quoteOrder(input: unknown, customer: CustomerUser | null) {
+    return this.db.$transaction(tx => this.priceOrder(tx, input, customer));
+  }
 
   /** 1. Danh mục món ăn đang mở bán */
   async listCategories() {
@@ -312,6 +365,9 @@ export class CustomerService {
     }
 
     return this.db.$transaction(async tx => {
+      // Serialize voucher redemption with staff order and payment operations.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112028)::text`;
+
       // Bước 1: Kiểm tra bàn ăn nếu khách đặt tại bàn
       let tableId: string | null = null;
       if (tableIdInput || tableCodeInput) {
@@ -357,6 +413,10 @@ export class CustomerService {
         }
       }
 
+      const pricing = await this.priceOrder(tx, input, customer);
+      if (b.expectedTotal !== undefined && (typeof b.expectedTotal !== 'string' || !/^\d+(\.\d{1,2})?$/.test(b.expectedTotal) || !pricing.total.eq(b.expectedTotal))) {
+        throw new ConflictException('Giá hoặc ưu đãi vừa thay đổi. Vui lòng xem lại giá trước khi gửi đơn.');
+      }
       // Bước 4: Tạo mã đơn ngắn gọn dễ đọc để khách theo dõi trạng thái
       const dayCode = vietnamDay().replaceAll('-', '');
       const code = `KH-${dayCode}-${randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`;
@@ -365,6 +425,9 @@ export class CustomerService {
         data: {
           code,
           status: 'PENDING',
+          promotionId: pricing.promotionId,
+          voucherCode: pricing.voucherCode,
+          discountAmount: pricing.discountAmount,
           tableId,
           customerId: customer?.id ?? null,
           customerName,
@@ -490,7 +553,7 @@ export class CustomerService {
           })
         : null;
 
-      if (existingSale) {
+      if (existingSale && !existingSale.promotionId && !order.promotionId) {
         if (existingSale.exports.some(e => ['PENDING', 'APPROVED'].includes(e.status))) {
           throw new ConflictException('Đơn tại bàn đang dùng chứng từ xuất bán cũ, không thể gộp');
         }
@@ -505,7 +568,7 @@ export class CustomerService {
               saleId: existingSale.id,
               productId: line.productId,
               productName: line.product.name,
-              unitPrice: line.product.sellingPrice,
+              unitPrice: line.unitPrice,
               quantity: line.quantity,
               note: line.note,
               sentAt: now,
@@ -517,7 +580,7 @@ export class CustomerService {
         }
 
         const orderSubtotal = order.lines.reduce(
-          (sum, line) => sum.plus(line.product.sellingPrice.mul(line.quantity)),
+          (sum, line) => sum.plus(line.unitPrice.mul(line.quantity)),
           new Prisma.Decimal(0),
         );
 
@@ -533,7 +596,7 @@ export class CustomerService {
         saleId = existingSale.id;
       } else {
         const orderSubtotal = order.lines.reduce(
-          (sum, line) => sum.plus(line.product.sellingPrice.mul(line.quantity)),
+          (sum, line) => sum.plus(line.unitPrice.mul(line.quantity)),
           new Prisma.Decimal(0),
         );
         const createdSale = await tx.sale.create({
@@ -544,12 +607,15 @@ export class CustomerService {
             createdById: employee.id,
             status: 'CONFIRMED',
             subtotalAmount: orderSubtotal,
+            promotionId: order.promotionId,
+            voucherCode: order.voucherCode,
+            discountAmount: order.discountAmount,
             version: 1,
             lines: {
               create: order.lines.map(line => ({
                 productId: line.productId,
                 productName: line.product.name,
-                unitPrice: line.product.sellingPrice,
+                unitPrice: line.unitPrice,
                 quantity: line.quantity,
                 note: line.note,
                 sentAt: now,

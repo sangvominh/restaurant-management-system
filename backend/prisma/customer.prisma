@@ -15,6 +15,9 @@ model Customer {
 /// DON_KHACH_DAT — Phiếu đặt món từ Customer Web/PWA hoặc Mobile App.
 /// status: PENDING (chờ phục vụ duyệt) | APPROVED (đã đổ vào Sale) | REJECTED (từ chối)
 model CustomerOrder {
+  promotionId   String?             @db.Uuid
+  voucherCode   String?
+  discountAmount Decimal            @default(0) @db.Decimal(18, 2)
   id            String              @id @default(uuid()) @db.Uuid
   code          String              @unique
   status        String              @default("PENDING")

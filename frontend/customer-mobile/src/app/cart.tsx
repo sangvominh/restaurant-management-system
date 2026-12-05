@@ -1,8 +1,10 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { PromotionPicker } from '@/components/promotion-picker';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,8 +20,8 @@ import { CartItemCard } from '@/components/cart/cart-item-card';
 import { TableSelectorModal } from '@/components/menu/table-selector-modal';
 import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
-import { isPreviewFallbackEnabled } from '@/services/api-client';
-import { getMenuProducts } from '@/services/menu-api';
+import { ApiError } from '@/services/api-client';
+import { getMenuProducts, lookupDiningTable } from '@/services/menu-api';
 import { MAX_ORDER_NOTE_LENGTH, cleanDisplayLabel, formatVnd } from '@/utils/format';
 
 function navigateBackToMenu() {
@@ -58,31 +60,36 @@ export default function CartScreen() {
   const [tableModalVisible, setTableModalVisible] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Tự động đối chiếu lại tồn kho cửa hàng mới nhất khi khách mở Giỏ hàng
-  useEffect(() => {
-    if (lineCount === 0) {
-      return;
-    }
+  const [tableError, setTableError] = useState('');
+  const syncRef = useRef(syncWithMenuProducts);
+  useEffect(() => { syncRef.current = syncWithMenuProducts; }, [syncWithMenuProducts]);
+  const tableCode = selectedTable?.code;
+  useFocusEffect(useCallback(() => {
     const controller = new AbortController();
-    getMenuProducts(undefined, controller.signal)
-      .then(liveProducts => {
-        setIsPreviewMode(false);
-        if (liveProducts.length > 0) {
-          syncWithMenuProducts(liveProducts);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setIsPreviewMode(isPreviewFallbackEnabled());
-          setToast('Chưa kiểm tra được tồn kho mới nhất. Sẽ đối chiếu lại trước khi đặt món.');
-        }
-      });
-
-    return () => controller.abort();
-    // Chỉ chạy đối chiếu tự động 1 lần lúc mở màn hình Giỏ hàng
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+    let busy = false;
+    async function check() {
+      if (busy || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
+      busy = true;
+      const results = await Promise.allSettled([
+        getMenuProducts(undefined, controller.signal).then(products => {
+          if (!controller.signal.aborted) { setIsPreviewMode(false); syncRef.current(products); }
+        }),
+        tableCode ? lookupDiningTable(tableCode, controller.signal).then(() => {
+          if (!controller.signal.aborted) setTableError('');
+        }).catch(error => {
+          if (controller.signal.aborted) return;
+          if (error instanceof ApiError && [404, 409].includes(error.statusCode)) setTableError(error.message);
+          else throw error;
+        }) : Promise.resolve(),
+      ]);
+      if (!controller.signal.aborted && results.some(result => result.status === 'rejected')) setToast('Chưa kiểm tra được tình trạng mới nhất. Vui lòng kiểm tra kết nối.');
+      busy = false;
+    }
+    void check();
+    const timer = setInterval(() => { void check(); }, 5000);
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') void check(); });
+    return () => { controller.abort(); clearInterval(timer); listener.remove(); };
+  }, [tableCode]));
   useEffect(() => {
     if (!toast) {
       return;
@@ -162,6 +169,7 @@ export default function CartScreen() {
       </View>
 
       <ScrollView keyboardShouldPersistTaps="handled">
+        {!!lineCount && <PromotionPicker />}
         {!!toast && <Text accessibilityLiveRegion="polite" style={[styles.status, { color: theme.text }]}>{toast}</Text>}
         {confirmingClear && <View style={[styles.section, { backgroundColor: theme.primarySoft }]}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>Xoá tất cả món trong giỏ?</Text>
@@ -195,6 +203,16 @@ export default function CartScreen() {
           {hasStockIssues && <Text accessibilityLiveRegion="polite" style={[styles.status, { color: theme.dangerText }]}>
             Một số món vượt số lượng còn tại quầy.
           </Text>}
+          {selectedTable && tableError && <View accessibilityLiveRegion="polite">
+            <Text style={{ color: theme.dangerText }}>{tableError}</Text>
+            <Pressable onPress={() => setTableModalVisible(true)}><Text style={{ color: theme.primary }}>Chọn lại</Text></Pressable>
+          </View>}
+          {stockIssues.map(issue => <View key={issue.productId} accessibilityLiveRegion="polite" style={{ paddingVertical: 8 }}>
+            <Text style={{ color: theme.dangerText }}>{issue.productName}: {issue.reason === 'EXCEEDS_AVAILABLE' ? 'Không đủ số lượng đã chọn.' : 'Món vừa hết hàng hoặc ngừng bán.'}</Text>
+            <Pressable accessibilityRole="button" onPress={() => router.replace({ pathname: '/', params: { categoryId: items.find(item => item.productId === issue.productId)?.categoryId ?? '', reselect: String(Date.now()) } })}>
+              <Text style={{ color: theme.primary }}>Chọn lại</Text>
+            </Pressable>
+          </View>)}
           {items.map(item => <CartItemCard key={item.productId} item={item} stockIssue={issueByProductId.get(item.productId)}
             onOpenDetail={handleOpenDetail} onIncrement={handleIncrement} onDecrement={decrementItem}
             onChangeNote={setItemNote} onRemove={removeItem} />)}
@@ -207,13 +225,13 @@ export default function CartScreen() {
 
         {!!lineCount && <>
           <View style={[styles.section, { backgroundColor: theme.surface }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Tổng cộng</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Tổng trước giảm</Text>
             <View style={styles.totalRow}>
               <Text style={{ color: theme.textMuted }}>Tạm tính</Text>
               <Text style={{ color: theme.textMuted }}>{formatVnd(subtotal)}</Text>
             </View>
             <View style={[styles.totalRow, styles.totalLine, { borderTopColor: theme.border }]}>
-              <Text style={[styles.actionText, { color: theme.text }]}>Thành tiền</Text>
+              <Text style={[styles.actionText, { color: theme.text }]}>Giá trước giảm</Text>
               <Text style={[styles.actionText, { color: theme.text }]}>{formatVnd(subtotal)}</Text>
             </View>
           </View>
@@ -229,7 +247,7 @@ export default function CartScreen() {
 
       {!!lineCount && <View style={[styles.footer, { backgroundColor: theme.primary, paddingBottom: Math.max(25, insets.bottom) }]}>
         <View>
-          <Text style={[styles.footerCaption, { color: theme.onPrimary }]}>{lineCount} món · Tổng cộng</Text>
+          <Text style={[styles.footerCaption, { color: theme.onPrimary }]}>{lineCount} món · Tổng trước giảm</Text>
           <Text style={[styles.footerTotal, { color: theme.onPrimary }]}>{formatVnd(subtotal)}</Text>
         </View>
         <Pressable disabled={checkingStock} onPress={() => void handleProceedToCheckout()}
