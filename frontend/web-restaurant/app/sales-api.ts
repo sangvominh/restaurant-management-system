@@ -43,7 +43,7 @@ export type Sale = {
   customer: Member | null;
   promotion: Promotion | null;
   voucherCode: string | null;
-  createdBy: { id: string; name: string };
+  createdBy: { id: string; name: string; code?: string };
   lines: SaleLine[];
   exports: ExportDoc[];
   payment: { amount: string; method: string; status: string; paidAt: string } | null;

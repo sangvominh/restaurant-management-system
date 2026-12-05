@@ -203,6 +203,12 @@ export class SalesController {
     return this.service.listPaged(query);
   }
 
+  @Get('sales/employee-options')
+  employeeOptions(@Query('q') query: string | undefined, @Query('page') page: string | undefined, @Req() r: R) {
+    allow(r);
+    return this.service.listEmployeeOptions(query, page);
+  }
+
   @Get('sales/:id')
   findOne(@Param('id') id: string, @Req() r: R) {
     allow(r);

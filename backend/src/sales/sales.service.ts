@@ -23,7 +23,7 @@ import {
 // saleInclude: cấu hình Prisma join đầy đủ chi tiết hóa đơn (bàn, nhân viên, khách, khuyến mãi, từng dòng món, lô xuất, đổi món, thanh toán)
 const saleInclude = {
   table: true,
-  createdBy: { select: { id: true, name: true } },
+  createdBy: { select: { id: true, name: true, code: true } },
   customer: {
     select: {
       id: true,
@@ -106,7 +106,7 @@ const saleInclude = {
 // saleSummaryInclude: cấu hình Prisma join rút gọn (không lấy lines/runs) giúp tải nhanh danh sách lịch sử hàng trăm nghìn hóa đơn
 const saleSummaryInclude = {
   table: true,
-  createdBy: { select: { id: true, name: true } },
+  createdBy: { select: { id: true, name: true, code: true } },
   customer: {
     select: {
       id: true,
@@ -446,6 +446,31 @@ export class SalesService {
    * - Chỉ trả đúng 1 trang (mặc định 20 dòng, ~15 KB) dù DB có hàng trăm nghìn hóa đơn.
    * - Hỗ trợ đầy đủ tìm kiếm nâng cao: tên món, mã đơn, SĐT/tên KH, voucher, > < >= <= =, OR Tỉnh/TP.
    */
+  async listEmployeeOptions(query?: string, page?: string) {
+    const pageSize = 6;
+    const requestedPage = Number(page);
+    const offset = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100_000
+      ? (requestedPage - 1) * pageSize
+      : 0;
+    const keyword = String(query ?? '').trim().slice(0, 100).normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd');
+    const [result] = await this.db.$queryRaw<{
+      items: { id: string; name: string; code: string }[];
+      total: number;
+    }[]>`
+      WITH matches AS (
+        SELECT id, name, code FROM "Employee"
+        WHERE ${keyword} = ''
+          OR strpos(replace(regexp_replace(normalize(lower(name), NFD) COLLATE "C", '[\u0300-\u036f]', '', 'g'), 'đ', 'd'), ${keyword}) > 0
+          OR strpos(lower(code), ${keyword}) > 0
+      )
+      SELECT (SELECT count(*)::int FROM matches) AS total,
+             coalesce(json_agg(page_items ORDER BY name, code), '[]'::json) AS items
+      FROM (SELECT id, name, code FROM matches ORDER BY name, code OFFSET ${offset} LIMIT ${pageSize}) page_items
+    `;
+    return { ...result, pageSize };
+  }
+
   async listPaged(query?: Record<string, string | undefined>) {
     const statusParam = String(query?.status || 'COMPLETED').trim().toUpperCase();
     const page = Math.max(1, Math.trunc(Number(query?.page) || 1));
@@ -538,12 +563,11 @@ export class SalesService {
     const q = query?.q?.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd');
     if (q) {
       // [QUERY-DB]: Chuẩn hóa tên bỏ dấu ngay trong PostgreSQL để tìm kiếm tiếng Việt không dấu chính xác trước khi phân trang
-      const matches = await this.db.$queryRaw<{ field: 'table' | 'employee' | 'customer' | 'product'; value: string }[]>`
+      const matches = await this.db.$queryRaw<{ field: 'table' | 'employee' | 'customer'; value: string }[]>`
         WITH names(field, value) AS (
           SELECT 'table', name FROM "DiningTable"
           UNION ALL SELECT 'employee', name FROM "Employee"
           UNION ALL SELECT 'customer', name FROM "Customer" GROUP BY name
-          UNION ALL SELECT 'product', "productName" FROM "SaleLine" GROUP BY "productName"
         )
         SELECT field, value FROM names
         WHERE strpos(
@@ -562,7 +586,7 @@ export class SalesService {
           { createdBy: { name: { in: values('employee') } } },
           { customer: { name: { in: values('customer') } } },
           { customer: { phone: { contains: literal, mode: 'insensitive' } } },
-          { lines: { some: { productName: { in: values('product') } } } },
+          ...('mang di'.includes(q) ? [{ tableId: null }] : []),
         ],
       });
     }
@@ -590,9 +614,8 @@ export class SalesService {
             this.db.sale.findMany({ where, include: saleSummaryInclude, orderBy, skip, take: pageSize }),
             this.db.sale.count({ where }),
           ]).then(([rows, total]) => ({ rows, total })),
-      this.db.employee.findMany({
-        where: { status: 'ACTIVE' },
-        select: { id: true, name: true },
+      query?.includeEmployees === 'false' ? Promise.resolve([]) : this.db.employee.findMany({
+        select: { id: true, name: true, code: true },
         orderBy: { name: 'asc' },
       }),
       this.db.diningTable.findMany({

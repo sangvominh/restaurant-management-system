@@ -6,7 +6,9 @@
  */
 
 import { useState, type FormEvent } from 'react';
+import { Button } from '@/components/ui/button';
 import LookupPickerModal from './lookup-picker-modal';
+import VoucherBatchForm, { type IssuedBatch } from './voucher-batch-form';
 import { api, money, type Product, type Promotion, type PromotionCategory, type Sale } from './sales-api';
 import { dateVN, dayVN, shiftDay, todayVN } from './sales-dates';
 
@@ -18,15 +20,23 @@ export type ManagedPromotion = Promotion & {
 };
 
 /**
- * Component form thêm mới hoặc chỉnh sửa chi tiết một chương trình khuyến mãi / mã voucher.
+ * Component form thêm mới hoặc chỉnh sửa chi tiết một chương trình khuyến mãi / mã voucher (hỗ trợ phát hành lô voucher).
  */
-export default function PromotionForm({ promotion, category, products, onClose, onSaved }: {
+export default function PromotionForm({ promotion, category: initialCategory, products, onClose, batchPending, onBatchPendingChange, onBatchIssued, onSaved }: {
   promotion: ManagedPromotion | null;
-  category: PromotionCategory;
+  category?: PromotionCategory;
   products: Product[];
   onClose: () => void;
+  batchPending: boolean;
+  onBatchPendingChange: (pending: boolean) => void;
+  onBatchIssued: (batch: IssuedBatch) => void;
   onSaved: (id: string | null) => Promise<void>;
 }) {
+  // category = loại khuyến mãi đang chọn; voucherMode = chế độ tạo 1 mã đơn lẻ ('single') hoặc phát hành hàng loạt ('batch')
+  const [category, setCategory] = useState<PromotionCategory | ''>(initialCategory ?? '');
+  const [voucherMode, setVoucherMode] = useState<'single' | 'batch'>('single');
+  const canCreateBatch = !promotion && category === 'VOUCHER';
+  const batchMode = canCreateBatch && voucherMode === 'batch';
   // Khởi tạo giá trị form từ prop promotion (nếu sửa) hoặc mặc định 30 ngày kể từ hôm nay (dùng dayVN/todayVN/shiftDay từ sales-dates.ts)
   const [values, setValues] = useState({
     code: promotion?.code ?? '',
@@ -57,7 +67,11 @@ export default function PromotionForm({ promotion, category, products, onClose, 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    // Nếu là khuyến mãi theo sản phẩm (PRODUCT) thì bắt buộc phải chọn món áp dụng
+    // Bắt buộc chọn loại khuyến mãi; nếu là PRODUCT thì phải chọn món áp dụng
+    if (!category) {
+      setError('Chọn loại khuyến mãi.');
+      return;
+    }
     if (category === 'PRODUCT' && !values.productId) {
       setError('Chọn món áp dụng.');
       return;
@@ -99,14 +113,38 @@ export default function PromotionForm({ promotion, category, products, onClose, 
   }
 
   return (
-    <aside className="sale-peek promotions-detail" aria-label="Chi tiết khuyến mãi">
-      <header className="sale-peek-header">
+    <aside className="sale-peek promotions-detail tw:border-border tw:bg-card tw:text-card-foreground" aria-label="Chi tiết khuyến mãi">
+      <header className="sale-peek-header tw:border-border tw:bg-card">
         <h3>{promotion?.code || 'Tạo khuyến mãi'}</h3>
-        <button type="button" disabled={busy} aria-label="Đóng chi tiết khuyến mãi" onClick={onClose}>×</button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy || batchPending} aria-label="Đóng chi tiết khuyến mãi" onClick={onClose}>×</Button>
       </header>
       <div className="sale-peek-body">
-        <form onSubmit={save}>
-          <fieldset className="promotion-fields" disabled={busy}>
+        {!initialCategory && (
+          <fieldset className="promotion-fields tw:mb-3" disabled={busy || batchPending}>
+            <label className="promotion-wide">
+              Loại khuyến mãi
+              <select required value={category} onChange={event => {
+                setCategory(event.target.value as PromotionCategory | '');
+                setVoucherMode('single');
+                update('productId', '');
+                setError('');
+              }}>
+                <option value="">Chọn loại</option>
+                <option value="ORDER">Theo mức hóa đơn</option>
+                <option value="PRODUCT">Theo sản phẩm</option>
+                <option value="VOUCHER">Mã voucher</option>
+              </select>
+            </label>
+          </fieldset>
+        )}
+        {canCreateBatch && (
+          <div role="group" aria-label="Cách tạo voucher" className="tw:mb-3 tw:flex tw:flex-wrap tw:gap-2 tw:border-b tw:border-border tw:pb-3">
+            <Button type="button" size="sm" variant={batchMode ? 'outline' : 'default'} aria-pressed={!batchMode} disabled={busy || batchPending} onClick={() => setVoucherMode('single')}>Một mã</Button>
+            <Button type="button" size="sm" variant={batchMode ? 'default' : 'outline'} aria-pressed={batchMode} disabled={busy || batchPending} onClick={() => setVoucherMode('batch')}>Theo lô</Button>
+          </div>
+        )}
+        <form onSubmit={save} hidden={batchMode}>
+          <fieldset className="promotion-fields" disabled={busy || batchMode}>
             <label>Mã<input required maxLength={40} value={values.code} onChange={e => update('code', e.target.value.toUpperCase())} /></label>
             <label>Tên chương trình<input required maxLength={150} value={values.name} onChange={e => update('name', e.target.value)} /></label>
             <label>
@@ -134,18 +172,21 @@ export default function PromotionForm({ promotion, category, products, onClose, 
                 <label htmlFor="promotion-product">Món áp dụng</label>
                 <div className="lookup-field">
                   <input id="promotion-product" readOnly value={selectedProduct ? `${selectedProduct.code} · ${selectedProduct.name}` : ''} />
-                  <button type="button" onClick={() => setPicker(true)} aria-label="Chọn món">...</button>
+                  <Button type="button" variant="outline" onClick={() => setPicker(true)} aria-label="Chọn món">…</Button>
                 </div>
               </div>
             )}
             <label className="promotion-wide">Ghi chú<textarea maxLength={500} value={values.description} onChange={e => update('description', e.target.value)} /></label>
             <div className="promotion-wide lookup-field">
-              <button type="submit" className="primary">{busy ? 'Đang lưu…' : 'Lưu khuyến mãi'}</button>
-              {promotion && promotion._count.sales === 0 && <button type="button" className="danger" onClick={() => void remove()}>Xóa</button>}
+              <Button type="submit">{busy ? 'Đang lưu…' : canCreateBatch ? 'Lưu voucher' : 'Lưu khuyến mãi'}</Button>
+              {promotion && promotion._count.sales === 0 && <Button type="button" variant="destructive" onClick={() => void remove()}>Xóa</Button>}
             </div>
           </fieldset>
         </form>
-        {error && <p className="error" role="alert">{error}</p>}
+        {!batchMode && error && <p className="error" role="alert">{error}</p>}
+        {canCreateBatch && (
+          <VoucherBatchForm hidden={!batchMode} busy={batchPending} onPendingChange={onBatchPendingChange} onIssued={onBatchIssued} />
+        )}
         {promotion && (
           <section className="sale-peek-section">
             <h4>Hóa đơn gần đây ({promotion._count.sales})</h4>
