@@ -5,12 +5,11 @@ import { usePagination } from './list-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { alertClass, detailClass, fieldClass, hintClass, WorkspacePagination, WorkspaceSelect } from './sales-workspace-ui';
+import { alertClass, detailClass, fieldClass, WorkspacePagination, WorkspaceSelect } from './sales-workspace-ui';
 import SaleSidePeek, { saleStatusBadgeClass } from './sale-side-peek';
 import { api, can, money, statuses, type Sale, type User } from './sales-api';
 import { datePreset, dateVN, dayVN, todayVN } from './sales-dates';
@@ -44,6 +43,7 @@ const comparators = {
   '=': (left: number, right: number) => left === right,
 };
 type Comparator = keyof typeof comparators;
+const givenName = (name: string) => name.trim().split(/\s+/).at(-1) ?? '';
 
 /**
  * Trang Quản lý Hóa đơn dạng Main-Subform (Master–Detail):
@@ -55,6 +55,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [selectedId, setSelectedId] = useState<string>('');
   const [historySales, setHistorySales] = useState<Sale[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [serverPage, setServerPage] = useState(1);
   const [serverPageSize, setServerPageSize] = useState(20);
   const [serverTotal, setServerTotal] = useState(0);
@@ -68,7 +69,13 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [showAdvanced, setShowAdvanced] = useState(true);
   const [start, setStart] = useState(() => datePreset('week').start);
   const [end, setEnd] = useState(todayVN);
-  const [sort, setSort] = useState<'oldest' | 'newest' | 'amount_desc' | 'amount_asc'>('newest');
+  const [openStart, setOpenStart] = useState('');
+  const [openEnd, setOpenEnd] = useState('');
+  const visibleStart = tab === 'OPEN' ? openStart : start;
+  const visibleEnd = tab === 'OPEN' ? openEnd : end;
+  const setVisibleStart = tab === 'OPEN' ? setOpenStart : setStart;
+  const setVisibleEnd = tab === 'OPEN' ? setOpenEnd : setEnd;
+  const [sort, setSort] = useState<'oldest' | 'newest' | 'amount_desc' | 'amount_asc' | 'employee_name_asc'>('newest');
   const [kind, setKind] = useState<'' | 'TABLE' | 'TAKEAWAY'>('');
   const [tableFilter, setTableFilter] = useState('');
   const [employee, setEmployee] = useState('');
@@ -77,7 +84,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [operator, setOperator] = useState<Comparator>('>=');
   const [amount, setAmount] = useState('');
   const [debouncedAmount, setDebouncedAmount] = useState('');
-  const [cities, setCities] = useState<string[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
   const resultsTable = useRef<HTMLDivElement>(null);
 
@@ -93,7 +99,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   // Reset về trang 1 mỗi khi đổi bất kỳ tiêu chí lọc nào
   useEffect(() => {
     setServerPage(1);
-  }, [tab, debouncedSearch, start, end, sort, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, cities, serverPageSize]);
+  }, [tab, debouncedSearch, start, end, sort, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, serverPageSize]);
 
   // Server-side Filtering + Pagination cho dữ liệu lịch sử lớn (COMPLETED / CANCELLED)
   useEffect(() => {
@@ -116,9 +122,9 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       params.set('op', operator);
       params.set('amount', debouncedAmount.trim());
     }
-    if (cities.length) params.set('cities', cities.join(','));
 
     setLoadingHistory(true);
+    setHistoryError('');
     api<PagedSalesResponse>(`sales/paged?${params.toString()}`)
       .then((res) => {
         if (!active) return;
@@ -130,14 +136,20 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
           setServerTables(res.filterOptions.tables);
         }
       })
-      .catch(() => {})
+      .catch((error: unknown) => {
+        if (!active) return;
+        setHistorySales([]);
+        setServerTotal(0);
+        setServerTotalPages(1);
+        setHistoryError(error instanceof Error ? error.message : 'Vui lòng thử lại.');
+      })
       .finally(() => {
         if (active) setLoadingHistory(false);
       });
     return () => {
       active = false;
     };
-  }, [tab, serverPage, serverPageSize, sort, start, end, debouncedSearch, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount, cities]);
+  }, [tab, serverPage, serverPageSize, sort, start, end, debouncedSearch, kind, tableFilter, employee, paymentMethod, operator, debouncedAmount]);
 
   const sales = tab === 'OPEN' ? openSales : historySales;
 
@@ -156,13 +168,8 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const validDateRange = !start || !end || start <= end;
+  const validDateRange = !visibleStart || !visibleEnd || visibleStart <= visibleEnd;
   const amountValue = amount === '' ? null : Number(amount);
-  const cityOptions = useMemo(() => {
-    const present = sales.flatMap(sale => sale.customer?.city ? [sale.customer.city] : []);
-    return [...new Set(['TP.HCM', 'Hà Nội', ...present])].sort((a, b) => a.localeCompare(b, 'vi'));
-  }, [sales]);
-
   // Danh sách nhân viên & bàn lấy động từ dữ liệu hóa đơn
   const employeeOptions = useMemo(() => {
     if (tab !== 'OPEN' && serverEmployees.length > 0) return serverEmployees;
@@ -194,6 +201,9 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         if (!['DRAFT', 'CONFIRMED'].includes(s.status)) {
           return false;
         }
+        if (!validDateRange) return false;
+        const createdDay = dayVN(s.createdAt);
+        if ((openStart && createdDay < openStart) || (openEnd && createdDay > openEnd)) return false;
         if (status && s.status !== status) return false;
         if (kind === 'TABLE' && !s.tableId) return false;
         if (kind === 'TAKEAWAY' && s.tableId) return false;
@@ -202,9 +212,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
         if (paymentMethod && s.payment?.method !== paymentMethod) return false;
 
         if (amountValue !== null && !comparators[operator](Number(s.total), amountValue)) return false;
-
-        // Các tỉnh/TP cùng trường hợp theo OR, các điều kiện khác giao theo AND.
-        if (cities.length && !cities.includes(s.customer?.city || '')) return false;
 
         if (query) {
           const haystack = normalizeVi(
@@ -217,6 +224,15 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       .sort((a, b) => {
         if (sort === 'amount_desc') return Number(b.total) - Number(a.total);
         if (sort === 'amount_asc') return Number(a.total) - Number(b.total);
+        if (sort === 'employee_name_asc') {
+          const aName = a.createdBy.name.trim();
+          const bName = b.createdBy.name.trim();
+          return Number(!aName) - Number(!bName)
+            || givenName(aName).localeCompare(givenName(bName), 'vi')
+            || aName.localeCompare(bName, 'vi')
+            || b.createdAt.localeCompare(a.createdAt)
+            || b.id.localeCompare(a.id);
+        }
         if (sort === 'oldest') return eventTime(a).localeCompare(eventTime(b));
         return eventTime(b).localeCompare(eventTime(a));
       });
@@ -225,8 +241,8 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     sales,
     tab,
     search,
-    start,
-    end,
+    openStart,
+    openEnd,
     validDateRange,
     status,
     kind,
@@ -235,7 +251,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     paymentMethod,
     amountValue,
     operator,
-    cities,
     sort,
   ]);
 
@@ -254,9 +269,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       paymentMethod,
       amount,
       operator,
-      cities,
     ]),
   );
+
+  const visibleRows = tab === 'OPEN' ? pager.rows : loadingHistory ? [] : historySales;
 
   // Hóa đơn đang mở ở Subform bên phải (tự đồng bộ khi `sales` reload)
   const selectedSale = useMemo(
@@ -327,14 +343,6 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
       clear: () => setAmount(''),
     });
   }
-  if (cities.length) {
-    activeChips.push({
-      key: 'cities',
-      label: `Phép Hợp (OR): ${cities.join(' ∪ ')}`,
-      clear: () => setCities([]),
-    });
-  }
-
   function switchTab(value: 'OPEN' | 'COMPLETED' | 'CANCELLED') {
     setTab(value);
     setStatus('');
@@ -344,13 +352,13 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
 
   function applyQuickDate(preset: string) {
     if (preset === 'all') {
-      setStart('');
-      setEnd('');
+      setVisibleStart('');
+      setVisibleEnd('');
       return;
     }
     const range = datePreset(preset);
-    setStart(range.start);
-    setEnd(range.end);
+    setVisibleStart(range.start);
+    setVisibleEnd(range.end);
   }
 
   function resetAllFilters() {
@@ -361,8 +369,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     setStatus('');
     setPaymentMethod('');
     setAmount('');
-    setCities([]);
-    if (tab !== 'OPEN') {
+    if (tab === 'OPEN') {
+      setOpenStart('');
+      setOpenEnd('');
+    } else {
       setStart(todayVN());
       setEnd(todayVN());
     }
@@ -370,10 +380,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
 
   function selectRelative(offset: number) {
     const index = shown.findIndex(row => row.id === selectedId);
-    const next = Math.max(0, Math.min(shown.length - 1, index === -1 ? pager.start : index + offset));
+    const next = Math.max(0, Math.min(shown.length - 1, index === -1 ? (tab === 'OPEN' ? pager.start : 0) : index + offset));
     if (shown[next]) {
       setSelectedId(shown[next].id);
-      pager.setPage(Math.floor(next / pager.size) + 1);
+      if (tab === 'OPEN') pager.setPage(Math.floor(next / pager.size) + 1);
     }
   }
 
@@ -405,7 +415,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
               ref={searchInput}
               type="search"
               aria-label="Tìm kiếm hóa đơn"
-              placeholder="Tìm mã đơn, bàn, món, khách hoặc nhân viên… (Ctrl+K)"
+              placeholder="Tìm mã đơn, bàn, món, khách hoặc nhân viên… (hỗ trợ không dấu)"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="tw:h-8 tw:min-w-48 tw:flex-1 tw:text-sm"
@@ -429,6 +439,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 ['oldest', tab === 'OPEN' ? 'Mở lâu nhất' : 'Cũ nhất'],
                 ['amount_desc', 'Giá cao → thấp'],
                 ['amount_asc', 'Giá thấp → cao'],
+                ['employee_name_asc', 'Tên nhân viên lập A → Z'],
               ]}
             />
             <Button type="button" size="sm" onClick={exportSales}>Xuất Excel</Button>
@@ -465,17 +476,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
               </div>
             </div>
 
-            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:text-xs">
-              <div role="group" aria-label="Tỉnh/TP · Phép Hợp (OR)" className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5">
-                <span className="tw:text-muted-foreground">Tỉnh/TP (OR):</span>
-                {cityOptions.map(city => (
-                  <label key={city} className="tw:m-0 tw:flex tw:cursor-pointer tw:items-center tw:gap-1.5 tw:rounded-md tw:border tw:border-solid tw:border-border tw:px-2 tw:py-1 tw:text-xs tw:font-normal">
-                    <Checkbox checked={cities.includes(city)}
-                      onCheckedChange={checked => setCities(previous => checked ? [...previous, city] : previous.filter(value => value !== city))} />
-                    {city}
-                  </label>
-                ))}
-              </div>
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:text-xs">
               <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-muted-foreground tw:tabular-nums">
                 <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('500000'); }}>≥ 500k</Button>
                 <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('1000000'); }}>≥ 1tr</Button>
@@ -486,27 +487,21 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
 
               <Separator />
               <CardContent className="tw:flex tw:flex-wrap tw:items-end tw:gap-2 tw:p-4">
-                {tab !== 'OPEN' ? (
-                  <>
-                    <label className={fieldClass}>
-                      Từ ngày
-                      <Input type="date" value={start} onChange={e => setStart(e.target.value)} />
-                    </label>
-                    <label className={fieldClass}>
-                      Đến ngày
-                      <Input type="date" value={end} onChange={e => setEnd(e.target.value)} />
-                    </label>
-                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('today')}>Hôm nay</Button>
-                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('week')}>7 ngày</Button>
-                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('month')}>Tháng này</Button>
-                    <Button type="button" variant="ghost" onClick={() => applyQuickDate('all')}>Tất cả ngày</Button>
-                  </>
-                ) : (
-                  <p className={hintClass}>Đơn đang mở bao gồm cả các đơn từ ca trước, không giới hạn ngày.</p>
-                )}
+                <label className={fieldClass}>
+                  Từ ngày
+                  <Input type="date" value={visibleStart} onChange={e => setVisibleStart(e.target.value)} />
+                </label>
+                <label className={fieldClass}>
+                  Đến ngày
+                  <Input type="date" value={visibleEnd} onChange={e => setVisibleEnd(e.target.value)} />
+                </label>
+                <Button type="button" variant="ghost" onClick={() => applyQuickDate('today')}>Hôm nay</Button>
+                <Button type="button" variant="ghost" onClick={() => applyQuickDate('week')}>7 ngày</Button>
+                <Button type="button" variant="ghost" onClick={() => applyQuickDate('month')}>Tháng này</Button>
+                <Button type="button" variant="ghost" onClick={() => applyQuickDate('all')}>Tất cả ngày</Button>
               </CardContent>
             </Card>
-            {!validDateRange && tab !== 'OPEN' && (
+            {!validDateRange && (
               <p className={alertClass}>Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>
             )}
 
@@ -530,6 +525,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 tabIndex={0}
                 aria-label="Danh sách hóa đơn. Dùng phím mũi tên để chọn, Enter để mở."
                 onKeyDown={event => {
+                  if (!visibleRows.length) return;
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
                     selectRelative(event.key === 'ArrowDown' ? 1 : -1);
@@ -556,7 +552,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {pager.rows.map((s) => {
+                    {visibleRows.map((s) => {
                       const isSelected = s.id === selectedId;
                       const discountNum = Number(s.discountAmount || 0);
                       return (
@@ -627,7 +623,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                   Đang tải hóa đơn…
                 </p>
               )}
-              {(!loadingHistory || tab === 'OPEN') && !shown.length && (
+              {tab !== 'OPEN' && historyError && (
+                <p className={alertClass} role="alert">Không tải được danh sách hóa đơn. {historyError}</p>
+              )}
+              {(tab === 'OPEN' || (!loadingHistory && !historyError)) && !shown.length && (
                 <p className="tw:m-0 tw:px-4 tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">
                   Không có hóa đơn phù hợp điều kiện lọc.
                 </p>
@@ -638,7 +637,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
               ) : (
                 <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:px-4 tw:py-3 tw:text-xs tw:text-muted-foreground tw:tabular-nums">
                   <span>
-                    Hiển thị <strong>{historySales.length}</strong> / <strong>{serverTotal.toLocaleString('vi-VN')}</strong> hóa đơn · Trang <strong>{serverPage}</strong> / <strong>{serverTotalPages}</strong>
+                    Hiển thị <strong>{visibleRows.length}</strong> / <strong>{serverTotal.toLocaleString('vi-VN')}</strong> hóa đơn · Trang <strong>{serverPage}</strong> / <strong>{serverTotalPages}</strong>
                   </span>
                   <div className="tw:flex tw:items-center tw:gap-2">
                     <select

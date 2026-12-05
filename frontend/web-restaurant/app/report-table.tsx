@@ -9,16 +9,14 @@ export type ReportTableData = {
   total: ReportRow;
 };
 
-export default function ReportTable({
-  table,
-  selectedRowIndex,
-  onRowClick,
-}: {
+type ReportTableProps = {
   table: ReportTableData;
+  fit?: boolean;
   selectedRowIndex?: number | null;
   onRowClick?: (rowIndex: number, label: string) => void;
-}) {
-  // Bật chế độ hiển thị gọn cho bảng 4 Quý (6 cột) để hiển thị vừa khít 1 màn hình KHÔNG cuộn ngang
+};
+
+export default function ReportTable({ table, fit = false, selectedRowIndex, onRowClick }: ReportTableProps) {
   const compact = table.headers.length >= 5;
 
   function cells(row: ReportRow) {
@@ -28,7 +26,8 @@ export default function ReportTable({
         className={cn(
           'tw:text-right tw:tabular-nums',
           compact ? 'tw:px-1.5 tw:py-2' : 'tw:px-4',
-          index === row.length - 2 && 'tw:font-semibold',
+          fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]',
+          table.headers[index + 1] === 'Tổng cộng' && 'tw:font-semibold',
         )}
         title={table.headers[index + 1].includes('(%)') ? value.toLocaleString('vi-VN') + '%' : formatMatrixCellMoney(value, false)}
       >
@@ -38,13 +37,16 @@ export default function ReportTable({
   }
 
   return (
-    <Table className={cn('tw:w-full tw:border-collapse tw:tabular-nums', compact && 'tw:text-xs')}>
+    <Table className={cn('tw:w-full tw:border-collapse tw:tabular-nums', compact && 'tw:text-xs', fit && 'tw:table-fixed')}>
       <TableHeader className="tw:bg-background">
         <TableRow>
             {table.headers.map((header, index) => (
               <TableHead scope="col" key={header} className={cn(
                 index === 0 ? (compact ? 'tw:max-w-44 tw:px-3' : 'tw:min-w-32 tw:px-6') : 'tw:text-right',
                 index > 0 && (compact ? 'tw:px-1.5 tw:text-xs' : 'tw:px-4'),
+                fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]',
+                fit && index === 0 && (table.headers.length <= 6 ? 'tw:w-1/3' : 'tw:w-1/5'),
+                fit && table.headers.length > 8 && index === table.headers.length - 1 && 'tw:w-[9%]',
               )}>
                 {header}
               </TableHead>
@@ -64,7 +66,7 @@ export default function ReportTable({
               data-state={isSelected ? 'selected' : undefined}
               onClick={onRowClick ? () => onRowClick(index, row[0]) : undefined}
             >
-              <TableHead scope="row" className={cn('tw:h-auto tw:truncate tw:py-2', compact ? 'tw:max-w-44 tw:px-3 tw:text-xs' : 'tw:max-w-72 tw:px-6 tw:text-sm')} title={row[0]}>
+              <TableHead scope="row" className={cn('tw:h-auto tw:py-2', !fit && 'tw:truncate', compact ? 'tw:max-w-44 tw:px-3 tw:text-xs' : 'tw:max-w-72 tw:px-6 tw:text-sm', fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]')} title={row[0]}>
                 {row[0]}
               </TableHead>
               {cells(row)}
@@ -81,7 +83,7 @@ export default function ReportTable({
       </TableBody>
       <TableFooter className="tw:bg-background tw:font-semibold">
         <TableRow>
-          <TableHead scope="row" className={cn('tw:font-semibold', compact ? 'tw:px-3' : 'tw:px-6')}>{table.total[0]}</TableHead>
+          <TableHead scope="row" className={cn('tw:font-semibold', compact ? 'tw:px-3' : 'tw:px-6', fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]')}>{table.total[0]}</TableHead>
           {cells(table.total)}
         </TableRow>
       </TableFooter>

@@ -33,6 +33,7 @@ export interface DirectorReportFilter {
   matrixYear: number;
   matrixGranularity: MatrixGranularity;
   matrixQuarter: number; // 1..4 (dùng khi matrixGranularity === 'quarterMonths')
+  matrixQuarterCount: number; // Số quý tính từ đầu năm
 
   /** Bộ lọc phương thức thanh toán chung */
   method: '' | 'CASH' | 'TRANSFER';
@@ -174,6 +175,7 @@ export function createDefaultDirectorFilter(): DirectorReportFilter {
     matrixYear: year,
     matrixGranularity: 'quarter',
     matrixQuarter: quarter,
+    matrixQuarterCount: 4,
     method: '',
   };
 }
@@ -199,6 +201,9 @@ export function buildDirectorReportQuery(filter: DirectorReportFilter): string {
   params.set('matrixYear', String(filter.matrixYear));
   params.set('matrixGranularity', filter.matrixGranularity);
   params.set('matrixQuarter', String(filter.matrixQuarter));
+  if (filter.matrixGranularity === 'quarter' && filter.matrixQuarterCount !== 4) {
+    params.set('matrixQuarterCount', String(filter.matrixQuarterCount));
+  }
 
   if (filter.method) {
     params.set('method', filter.method);

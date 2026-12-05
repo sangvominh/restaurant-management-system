@@ -40,9 +40,14 @@ export class PromotionsController {
   }
 
   @Get('available')
-  available(@Query('customerId') customerId: string | undefined, @Req() req: AuthedRequest) {
+  available(
+    @Query('customerId') customerId: string | undefined,
+    @Query('includeUsage') includeUsage: string | undefined,
+    @Query('saleId') saleId: string | undefined,
+    @Req() req: AuthedRequest,
+  ) {
     ensureAllowed(req, VIEW_RIGHTS);
-    return this.service.listAvailable(customerId);
+    return this.service.listAvailable(customerId, includeUsage === '1', saleId);
   }
 
   @Post()

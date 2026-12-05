@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Clock, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react';
 import { api, money } from './sales-api';
+import { normalizeVi } from './lookup-picker-modal';
 import { CustomersContributionChart, EmployeesBarChart, OverviewProfitChart, ProductsRankedChart } from './report-charts';
 import {
   buildDirectorReportQuery,
@@ -27,12 +28,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+const reportGrid = 'tw:grid tw:grid-cols-1 tw:items-start tw:gap-4';
+const defaultReportColumns = 'tw:xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]';
+
 const titles: Record<DirectorReportTab, string> = {
   overview: 'Thu – Chi – Lợi nhuận',
   products: 'Doanh thu sản phẩm',
   employees: 'Doanh thu nhân viên',
   customers: 'Doanh thu khách thành viên',
 };
+
+const quarterPresets = [
+  [1, '3 tháng'], [2, '6 tháng'], [3, '9 tháng'], [4, 'Cả năm'],
+] as const;
 
 function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, top: TopSliceOption, search: string) {
   const { overview, matrix } = data;
@@ -48,15 +56,17 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     return { table, chart: <OverviewProfitChart rows={overview.rows} />, period: overview.heading };
   }
 
-  const q = search.trim().toLocaleLowerCase('vi');
-  const matchText = (text: string) => !q || text.toLocaleLowerCase('vi').includes(q);
+  const keyword = normalizeVi(search.trim());
+  const matchText = (text: string) => normalizeVi(text).includes(keyword);
+  const quarterlyProducts = tab === 'products' && matrix.granularity === 'quarter';
+  const { columns } = matrix;
   const productRows = matrix.productsMatrix.rows
     .filter(r => matchText(`${r.name} ${r.code} ${r.category}`))
     .slice(0, top === 'top5' ? 5 : top === 'top10' ? 10 : undefined);
   const employeeRows = matrix.employeesMatrix.rows.filter(r => matchText(`${r.name} ${r.code}`));
   const customerRows = matrix.customersMatrix.rows.filter(row => !row.isGuest && matchText(`${row.name} ${row.phone} ${row.city}`));
   const rows = tab === 'products' ? productRows : tab === 'employees' ? employeeRows : customerRows;
-  const { columns } = matrix;
+
   const { columnTotals, grandTotal } = sumMatrixRows(rows, columns);
   const table: ReportTableData = {
     headers: [tab === 'products' ? 'Sản phẩm' : tab === 'employees' ? 'Nhân viên' : 'Khách hàng', ...columns.map(column => column.label), 'Tổng cộng'],
@@ -68,11 +78,12 @@ function reportView(data: DirectorSalesReportResponse, tab: DirectorReportTab, t
     total: ['Tổng cộng', ...columns.map(column => columnTotals[column.key]), grandTotal],
   };
   const chart = tab === 'products'
-    ? <ProductsRankedChart rows={productRows} columns={columns} grandTotal={grandTotal} />
+    ? <ProductsRankedChart rows={productRows} columns={columns} grandTotal={grandTotal} quarterly={quarterlyProducts} />
     : tab === 'employees'
       ? <EmployeesBarChart rows={employeeRows} columns={columns} grandTotal={grandTotal} />
-      : <CustomersContributionChart rows={customerRows} byCity={matrix.customersMatrix.byCity} grandTotal={grandTotal} />;
-  return { table, chart, period: matrix.heading };
+      : <CustomersContributionChart rows={customerRows} grandTotal={grandTotal} />;
+  const period = matrix.heading;
+  return { table, chart, period };
 }
 
 export default function SalesReport() {
@@ -88,10 +99,36 @@ export default function SalesReport() {
   const [refreshError, setRefreshError] = useState('');
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const query = buildDirectorReportQuery(filter);
+  const query = buildDirectorReportQuery(tab === 'products' ? filter : { ...filter, matrixQuarterCount: 4 });
   const data = result?.query === query ? result.data : undefined;
   const error = failure?.query === query ? failure.message : '';
-  const view = data && reportView(data, tab, top, search);
+  const view = useMemo(() => data && reportView(data, tab, top, search), [data, tab, top, search]);
+  const tableProbe = useRef<HTMLDivElement>(null);
+  const [expandTable, setExpandTable] = useState(false);
+
+  useLayoutEffect(() => {
+    const container = tableProbe.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    if (!container) return;
+    const table = container.querySelector('table');
+    if (!table) return;
+
+    const cells = Array.from(table.querySelectorAll<HTMLElement>('th, td'));
+    const measure = () => {
+      if (!container.clientWidth) return;
+      setExpandTable(container.scrollWidth > container.clientWidth ||
+        cells.some(cell => cell.scrollWidth > cell.clientWidth));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    observer.observe(table);
+    document.fonts.addEventListener('loadingdone', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', measure);
+    };
+  }, [view]);
+
   const years = getYearOptions();
   const snapshot = data?._snapshot;
 
@@ -137,7 +174,12 @@ export default function SalesReport() {
   }
 
   function patch<K extends keyof DirectorReportFilter>(key: K, value: DirectorReportFilter[K]) {
-    setFilter(previous => ({ ...previous, [key]: value }));
+    setFilter(previous => ({
+      ...previous,
+      matrixQuarterCount: key === 'matrixGranularity' ? 4 : previous.matrixQuarterCount,
+      [key]: value,
+    }));
+    setSelectedRowIndex(null);
     setPrintError('');
   }
 
@@ -234,16 +276,33 @@ export default function SalesReport() {
                 options={[1, 2, 3, 4].map(quarter => [quarter, quarter])} />
             )}
             {tab === 'products' && (
-              <ReportSelect label="Xếp hạng" value={top} onChange={value => setTop(value as TopSliceOption)}
+              <ReportSelect label="Xếp hạng" value={top} onChange={value => { setTop(value as TopSliceOption); setSelectedRowIndex(null); }}
                 options={[[ 'top5', 'Top 5' ], [ 'top10', 'Top 10' ], [ 'all', 'Tất cả' ]]} />
+            )}
+            {tab === 'products' && filter.matrixGranularity === 'quarter' && (
+              <div className="tw:flex tw:w-64 tw:max-w-full tw:flex-col tw:gap-2 tw:text-label-sm tw:text-muted-foreground">
+                <span>Từ đầu năm</span>
+                <div role="group" aria-label="Lọc nhanh từ đầu năm" className="tw:grid tw:grid-cols-4 tw:gap-1">
+                  {quarterPresets.map(([quarters, label]) => {
+                    const active = filter.matrixQuarterCount === quarters;
+                    return <Button key={quarters} type="button" className="tw:px-1 tw:whitespace-normal" variant={active ? 'default' : 'outline'}
+                      aria-pressed={active} onClick={() => patch('matrixQuarterCount', quarters)}>{label}</Button>;
+                  })}
+                </div>
+              </div>
             )}
             <ReportSelect label="Thanh toán" value={filter.method || 'all'}
               onChange={value => patch('method', value === 'all' ? '' : value as DirectorReportFilter['method'])}
               options={[[ 'all', 'Tất cả' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} />
             {tab !== 'overview' && (
               <label className={`${fieldClass} tw:min-w-48`}>
-                Tìm nhanh
-                <Input type="search" placeholder="Tên, mã, SĐT, tỉnh/TP…" value={search} onChange={e => setSearch(e.target.value)} />
+                {tab === 'products' ? 'Tìm sản phẩm' : tab === 'employees' ? 'Tìm nhân viên' : 'Tìm khách thành viên'}
+                <Input type="search"
+                  placeholder={tab === 'products' ? 'Tên, mã hoặc nhóm món…'
+                    : tab === 'employees' ? 'Tên hoặc mã nhân viên…' : 'Tên, SĐT hoặc tỉnh/TP…'}
+                  value={search}
+                  onChange={e => { setSearch(e.target.value); setSelectedRowIndex(null); }}
+                />
               </label>
             )}
           </div>
@@ -274,8 +333,13 @@ export default function SalesReport() {
             <Card role="status"><CardContent className="tw:text-sm tw:text-muted-foreground">Đang tải báo cáo…</CardContent></Card>
           )}
           {view && <>
-            {/* Bố cục chuẩn: Bên TRÁI là Bảng số liệu — Bên PHẢI là Biểu đồ trực quan */}
-            <div className="tw:grid tw:grid-cols-1 tw:items-start tw:gap-4 tw:xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+            {/* Đo theo bố cục gốc để bảng có thể thu về khi đủ chỗ. */}
+            <div className={`${reportGrid} tw:relative ${expandTable ? 'tw:xl:grid-cols-[minmax(0,1fr)_minmax(270px,25%)]' : defaultReportColumns}`}>
+              <div aria-hidden="true" ref={tableProbe} className={`${reportGrid} ${defaultReportColumns} tw:pointer-events-none tw:invisible tw:absolute tw:inset-x-0 tw:top-0 tw:h-0 tw:overflow-hidden`}>
+                <Card className="tw:min-w-0 tw:overflow-hidden tw:py-0">
+                  <ReportTable table={view.table} />
+                </Card>
+              </div>
               <Card className="tw:min-w-0 tw:gap-4 tw:overflow-hidden tw:pb-0">
                 <CardHeader className="tw:flex tw:flex-row tw:items-center tw:justify-between tw:gap-2">
                   <CardTitle className="tw:tabular-nums">{view.period}</CardTitle>
@@ -288,11 +352,12 @@ export default function SalesReport() {
                 <Separator />
                 <ReportTable
                   table={view.table}
+                  fit={expandTable}
                   selectedRowIndex={tab === 'products' ? selectedRowIndex : null}
                   onRowClick={tab === 'products' ? (idx) => setSelectedRowIndex((prev) => (prev === idx ? null : idx)) : undefined}
                 />
               </Card>
-              <div className="tw:min-w-0 tw:space-y-4">
+              <div className={`tw:min-w-0 tw:space-y-4 ${expandTable ? 'tw:[--report-chart-columns:minmax(0,1fr)]' : ''}`}>
                 {tab === 'products' && selectedRowIndex !== null && view.table.rows[selectedRowIndex] && (
                   <Card className="tw:min-w-0 tw:border-primary/40">
                     <CardHeader className="tw:flex tw:flex-row tw:items-center tw:justify-between tw:gap-2 tw:pb-2">

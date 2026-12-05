@@ -25,7 +25,6 @@ import {
 import {
   cleanLabel,
   formatShortMoney,
-  type CityContributionRow,
   type CustomerMatrixRow,
   type EmployeeMatrixRow,
   type MatrixColumnDef,
@@ -45,10 +44,11 @@ const chartColors = {
   canvas: 'var(--shadcn-card)',
 };
 const PALETTE = [chartColors.primary, chartColors.ink, chartColors.body, '#707070', chartColors.muted, '#b8b8b8'];
+const PRODUCT_BAR_COLORS = ['#2563eb', '#c2410c', '#15803d', '#7c3aed', '#be185d', '#047d8e', '#a16207', '#4338ca', '#b91c1c', '#526270'];
 const axisTick = { fill: chartColors.body, fontSize: 11 } as const;
 const axisLine = { stroke: chartColors.hairline } as const;
 const legendStyle = { fontSize: 12, color: chartColors.body, paddingTop: 8 } as const;
-const chartGridClass = 'tw:grid tw:min-w-0 tw:grid-cols-1 tw:gap-4 tw:xl:grid-cols-2';
+const chartGridClass = 'tw:grid tw:min-w-0 tw:grid-cols-1 tw:gap-4 tw:xl:grid-cols-[var(--report-chart-columns,repeat(2,minmax(0,1fr)))]';
 
 type ChartTooltipProps = Pick<TooltipContentProps<number, string>, 'active' | 'label' | 'payload'>;
 
@@ -186,30 +186,37 @@ export function OverviewProfitChart({ rows }: { rows: OverviewBucketRow[] }) {
 
 /* ============================================================================
  * TAB 2: SẢN PHẨM
- * 2 góc nhìn: (1) Biểu đồ Pareto 80/20 (Cột DT + Đường % tích lũy), (2) Donut Danh mục món
+ * So sánh doanh thu theo quý hoặc xem Pareto ở các kỳ khác, kèm tỷ trọng danh mục.
  * ============================================================================ */
 export function ProductsRankedChart({
   rows,
   columns,
   grandTotal,
+  quarterly,
 }: {
   rows: ProductMatrixRow[];
   columns: MatrixColumnDef[];
   grandTotal: number;
+  quarterly: boolean;
 }) {
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu sản phẩm trong kỳ này.</EmptyChart>;
   }
   let running = 0;
-  const paretoData = rows.slice(0, 10).map(r => {
+  const paretoData = rows.map(r => {
     const val = Number(r.total);
     running += val;
     return {
-      name: cleanLabel(r.name).slice(0, 14),
+      name: cleanLabel(r.name),
       total: val,
       cumPct: grandTotal > 0 ? Math.min(100, Math.round((running / grandTotal) * 1000) / 10) : 0,
     };
   });
+
+  const quarterData = quarterly ? columns.map((column, index) => ({
+    quarter: `Quý ${index + 1}`,
+    ...Object.fromEntries(rows.map(row => [row.id, Number(row.periods[column.key] ?? 0)])),
+  })) : [];
 
   const catMap = new Map<string, number>();
   for (const r of rows) {
@@ -218,19 +225,32 @@ export function ProductsRankedChart({
   }
   const catData = [...catMap.entries()]
     .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 6);
+    .sort((a, b) => b.value - a.value);
 
   return (
-    <div className={chartGridClass}>
-      <ChartCard
+    <div className={quarterly ? "tw:grid tw:min-w-0 tw:grid-cols-1 tw:gap-4" : chartGridClass}>
+      {quarterly ? (
+        <ChartCard title="Doanh thu từng món theo quý" description={`${rows.length} sản phẩm · ${columns.length} quý`} height={320}>
+          <BarChart data={quarterData} margin={{ top: 8, right: 8, left: 0, bottom: 8 }} barGap={1} barCategoryGap="16%">
+            <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} vertical={false} />
+            <XAxis dataKey="quarter" tick={axisTick} axisLine={axisLine} tickLine={false} />
+            <YAxis width={46} tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={false} tickLine={false} />
+            <Tooltip content={ChartTooltip} shared={false} />
+            {rows.length <= 10 && <Legend iconType="square" iconSize={8} wrapperStyle={legendStyle} />}
+            {rows.map((row, index) => (
+              <Bar key={row.id} dataKey={row.id} name={cleanLabel(row.name)}
+                fill={PRODUCT_BAR_COLORS[index % PRODUCT_BAR_COLORS.length]} maxBarSize={22} />
+            ))}
+          </BarChart>
+        </ChartCard>
+      ) : <ChartCard
         title="Phân tích Pareto 80/20 Sản phẩm"
         description={<>Cột doanh thu kết hợp đường % tích lũy ({columns.length} mốc kỳ)</>}
         height={270}
       >
         <ComposedChart data={paretoData} margin={{ top: 10, right: 12, left: 0, bottom: 10 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} vertical={false} />
-          <XAxis dataKey="name" tick={axisTick} axisLine={axisLine} tickLine={false} />
+          <XAxis dataKey="name" tickFormatter={name => String(name).slice(0, 14)} tick={axisTick} axisLine={axisLine} tickLine={false} />
           <YAxis yAxisId="left" tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={false} tickLine={false} />
           <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tickFormatter={v => `${v}%`} tick={axisTick} axisLine={false} tickLine={false} />
           <ReferenceLine yAxisId="right" y={80} stroke={chartColors.muted} strokeDasharray="4 4" />
@@ -239,7 +259,7 @@ export function ProductsRankedChart({
           <Bar yAxisId="left" dataKey="total" name="Doanh thu" fill={chartColors.primary} radius={[5, 5, 0, 0]} maxBarSize={24} />
           <Line yAxisId="right" type="monotone" dataKey="cumPct" name="% Tích lũy" stroke={chartColors.ink} strokeWidth={2.2} dot={{ r: 3.5, fill: chartColors.canvas, strokeWidth: 2 }} />
         </ComposedChart>
-      </ChartCard>
+      </ChartCard>}
 
       <ChartCard
         title="Tỷ trọng theo Danh mục Món"
@@ -273,7 +293,7 @@ export function EmployeesBarChart({
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu theo nhân viên trong kỳ này.</EmptyChart>;
   }
-  const chartData = rows.slice(0, 10).map(r => {
+  const chartData = rows.map(r => {
     const total = Number(r.total);
     return {
       name: cleanLabel(r.name),
@@ -326,22 +346,22 @@ export function EmployeesBarChart({
  * ============================================================================ */
 export function CustomersContributionChart({
   rows,
-  byCity,
   grandTotal,
 }: {
   rows: CustomerMatrixRow[];
-  byCity: CityContributionRow[];
   grandTotal: number;
 }) {
   if (!rows.length) {
     return <EmptyChart>Chưa có doanh thu khách thành viên trong kỳ này.</EmptyChart>;
   }
-  const pieData = byCity.slice(0, 6).map(c => ({
-    name: c.city || 'Chưa cập nhật',
-    value: Number(c.revenue),
-  }));
-  const vipData = rows.slice(0, 7).map(r => ({
-    name: r.name.slice(0, 16),
+  const cityRevenue = new Map<string, number>();
+  for (const row of rows) {
+    const city = row.city || 'Chưa cập nhật';
+    cityRevenue.set(city, (cityRevenue.get(city) ?? 0) + Number(row.total));
+  }
+  const pieData = [...cityRevenue].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+  const customerData = rows.map(r => ({
+    name: r.name,
     total: Number(r.total),
   }));
 
@@ -362,14 +382,14 @@ export function CustomersContributionChart({
       </ChartCard>
 
       <ChartCard
-        title="Top Khách hàng Chi tiêu cao nhất"
-        description="Xếp hạng khách thành viên dẫn đầu trong kỳ"
-        height={Math.max(200, vipData.length * 34)}
+        title="Chi tiêu theo khách thành viên"
+        description="Doanh thu của các khách đang hiển thị trong bảng"
+        height={Math.max(200, customerData.length * 34)}
       >
-        <BarChart data={vipData} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 4 }}>
+        <BarChart data={customerData} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} horizontal={false} />
           <XAxis type="number" tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={axisLine} tickLine={false} />
-          <YAxis type="category" dataKey="name" width={115} tick={axisTick} axisLine={false} tickLine={false} />
+          <YAxis type="category" dataKey="name" tickFormatter={name => String(name).slice(0, 16)} width={115} tick={axisTick} axisLine={false} tickLine={false} />
           <Tooltip content={ChartTooltip} cursor={{ fill: chartColors.hairline, fillOpacity: 0.5, stroke: chartColors.hairline }} />
           <Bar dataKey="total" name="Chi tiêu" fill={chartColors.primary} radius={[0, 5, 5, 0]} maxBarSize={18} />
         </BarChart>

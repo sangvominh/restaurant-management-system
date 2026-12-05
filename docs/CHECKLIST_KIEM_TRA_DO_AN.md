@@ -21,46 +21,45 @@
 ## 🍽️ PHẦN 2: GIAO DIỆN NHÀ HÀNG (`frontend/web-restaurant` — Port 3002)
 
 ### 2.1. Quản lý Hóa đơn (Main-Sub Form)
-- [ ] **Bố cục Main-Sub Form:** Trái ~2/3 (bảng danh sách hóa đơn) – Phải ~1/3 (chi tiết hóa đơn), khung cứng không che thông tin bảng trái.
-- [ ] **Bỏ nút "Chi tiết":** Click bất kỳ vào 1 dòng hóa đơn bên trái là hiện ngay chi tiết bên phải.
-- [ ] **Thứ tự cột bảng trái:** `Mã đơn / mở lúc` → **`Tổng tiền`** → **`Voucher / Giảm giá`** → `Trạng thái` → `Bàn / loại` → `Người lập` → `Thanh toán`.
-- [ ] **Bố cục bên trong Sub-form phải:**
-  - [ ] **Danh sách Sản phẩm (Món, SL, Đơn giá, Thành tiền)** nằm ở **TRÊN**.
-  - [ ] **Thông tin Khách hàng, Nhân viên lập, Loại phục vụ, Thời gian thanh toán** nằm ở **DƯỚI**.
-- [ ] **Minh bạch 3 mức giá trên Hóa đơn & Bill in:** Hiện rõ (1) Tiền hàng trước giảm, (2) Mã Voucher/CTKM áp dụng & số tiền giảm, (3) Tổng tiền sau giảm.
-- [ ] *(Cần kiểm tra/vibe thêm nếu muốn)*: Khi mới mở tab Hóa đơn tự động chọn dòng đầu tiên để khung phải luôn hiện cố định `2fr : 1fr`, không bị nhảy layout.
+- [x] **Bố cục Main-Sub Form:** Trái ~2/3 (bảng danh sách hóa đơn) – Phải ~1/3 (chi tiết hóa đơn), khung cứng không che thông tin bảng trái.
+- [x] **Bỏ nút "Chi tiết":** Click bất kỳ vào 1 dòng hóa đơn bên trái là hiện ngay chi tiết bên phải.
+- [x] **Thứ tự cột bảng trái:** `Mã đơn / mở lúc` → **`Tổng tiền`** → **`Voucher / Giảm giá`** → `Trạng thái` → `Bàn / loại` → `Người lập` → `Thanh toán`.
+- [x] **Bố cục bên trong Sub-form phải:**
+  - [x] **Danh sách Sản phẩm (Món, SL, Đơn giá, Thành tiền)** nằm ở **TRÊN**.
+  - [x] **Thông tin Khách hàng, Nhân viên lập, Loại phục vụ, Thời gian thanh toán** nằm ở **DƯỚI**.
+- [x] **Minh bạch 3 mức giá trên Hóa đơn & Bill in:** Hiện rõ (1) Tiền hàng trước giảm, (2) Mã Voucher/CTKM áp dụng & số tiền giảm, (3) Tổng tiền sau giảm.
+- [không làm thêm vì không hợp lí] *(Cần kiểm tra/vibe thêm nếu muốn)*: Khi mới mở tab Hóa đơn tự động chọn dòng đầu tiên để khung phải luôn hiện cố định `2fr : 1fr`, không bị nhảy layout.
 
 ### 2.2. Tìm kiếm nâng cao & Nút `...` trên Hóa đơn & POS
-- [ ] **Giao diện lọc nâng cao:** Gọn gàng, không bị đè chữ, không che bảng dữ liệu.
-- [ ] **Toán tử so sánh:** Lọc Tổng tiền theo `>`, `<`, `>=`, `<=`, `=` (VD: `>= 500.000 ₫`) chạy đúng tức thì trên RAM.
-- [ ] **Câu hỏi bẫy TP.HCM & Hà Nội:** Lọc Tỉnh/TP dùng **Phép HỢP (`OR`)** (`TP.HCM ∪ Hà Nội`), kết hợp với các điều kiện khác theo **Phép GIAO (`AND`)**.
-- [ ] **Khoảng thời gian:** Lọc `Từ ngày` → `Đến ngày` + tìm chuỗi gần đúng `%keyword%` không dấu.
-- [ ] **Nút 3 chấm (`...`):** Chọn nhanh Khách hàng thành viên, Khuyến mãi/Voucher trên POS và Món ăn trên Khuyến mãi, tự động điền (auto-fill) vào form.
-- [ ] *(Cần kiểm tra/vibe thêm)*: Bổ sung toán tử phủ định **`NOT`** và sắp xếp **`Tên A → Z`** trên bộ lọc Hóa đơn.
+- [x] **Giao diện lọc nâng cao:** Gọn gàng, không bị đè chữ, không che bảng dữ liệu.
+- [x] **Toán tử so sánh:** Lọc Tổng tiền theo `>`, `<`, `>=`, `<=`, `=` (VD: `>= 500.000 ₫`) chạy đúng tức thì trên RAM.
+- [bỏ luôn lọc tình/thành] **Câu hỏi bẫy TP.HCM & Hà Nội:** Lọc Tỉnh/TP dùng **Phép HỢP (`OR`)** (`TP.HCM ∪ Hà Nội`), kết hợp với các điều kiện khác theo **Phép GIAO (`AND`)**.
+- [x] **Khoảng thời gian:** Lọc `Từ ngày` → `Đến ngày` + tìm chuỗi gần đúng `%keyword%` không dấu.
+- [x] **Nút 3 chấm (`...`):** Chọn nhanh Khách hàng thành viên, Khuyến mãi/Voucher trên POS và Món ăn trên Khuyến mãi, tự động điền (auto-fill) vào form.
+- [bổ sung lọc tên nhân viên A->Z] *(Cần kiểm tra/vibe thêm)*: Bổ sung toán tử phủ định **`NOT`** và sắp xếp **`Tên A → Z`** trên bộ lọc Hóa đơn.
 
 ### 2.3. Chương trình Khuyến mãi & Voucher (3 Tab riêng biệt)
-- [ ] **Đủ 3 Tab riêng biệt:** (1) Theo mức hóa đơn, (2) Theo sản phẩm, (3) Mã voucher; có đủ Ngày bắt đầu, Ngày kết thúc, Trạng thái, Điều kiện áp dụng.
-- [ ] **Voucher dùng 1 lần cho từng tài khoản khách hàng:** Test thực tế gắn 1 SĐT khách hàng dùng mã Voucher `X` thanh toán xong → Tạo đơn mới cho đúng SĐT đó áp lại mã `X` → Hệ thống chặn báo *"Khách hàng này đã sử dụng mã voucher này rồi"* và ẩn mã đó khỏi danh sách khả dụng.
-- [ ] **Phát hành 100 mã Voucher hàng loạt:** Backend đã có sẵn `POST /api/restaurant/promotions/batch-generate` (sinh tối đa 200 mã `PREFIX-001..100`). *(Cần kiểm tra/vibe thêm nút mở popup gọi API này ngay trên UI Tab Voucher nếu chưa có nút)*.
-- [ ] **Đọc & Ghi Excel Khuyến mãi:** Tải file mẫu `.xlsx`, nhập hàng loạt từ Excel và xuất danh sách ra Excel hoạt động mượt.
+- [x] **Đủ 3 Tab riêng biệt:** (1) Theo mức hóa đơn, (2) Theo sản phẩm, (3) Mã voucher; có đủ Ngày bắt đầu, Ngày kết thúc, Trạng thái, Điều kiện áp dụng.
+- [X] **Voucher dùng 1 lần cho từng tài khoản khách hàng:** Test thực tế gắn 1 SĐT khách hàng dùng mã Voucher `X` thanh toán xong → Tạo đơn mới cho đúng SĐT đó áp lại mã `X` → Hệ thống chặn báo *"Khách hàng này đã sử dụng mã voucher này rồi"* và ẩn mã đó khỏi danh sách khả dụng.
+- [X] **Phát hành 100 mã Voucher hàng loạt:** Backend đã có sẵn `POST /api/restaurant/promotions/batch-generate` (sinh tối đa 200 mã `PREFIX-001..100`). *(Cần kiểm tra/vibe thêm nút mở popup gọi API này ngay trên UI Tab Voucher nếu chưa có nút)*.
+- [x] **Đọc & Ghi Excel Khuyến mãi:** Tải file mẫu `.xlsx`, nhập hàng loạt từ Excel và xuất danh sách ra Excel hoạt động mượt.
 
 ### 2.4. Thống kê & Biểu đồ (5 Báo cáo bắt buộc — Phần cô soi kỹ nhất)
-- [ ] **Bố cục chuẩn:** Mở ra thấy ngay 4 thẻ KPI tổng quan ở trên; phía dưới chia đôi **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ**.
-- [ ] **KHÔNG cuộn ngang khi xem 4 Quý:** Bảng 6 cột (`Đối tượng | Q1 | Q2 | Q3 | Q4 | Tổng cộng`) hiển thị vừa khít khung bên trái trên màn hình desktop, không xuất hiện thanh cuộn ngang.
+- [x] **Bố cục chuẩn:** Mở ra thấy ngay 4 thẻ KPI tổng quan ở trên; phía dưới chia đôi **Bên TRÁI là Bảng số liệu – Bên PHẢI là Biểu đồ**.
+- [x] **KHÔNG cuộn ngang khi xem 4 Quý:** Bảng 6 cột (`Đối tượng | Q1 | Q2 | Q3 | Q4 | Tổng cộng`) hiển thị vừa khít khung bên trái trên màn hình desktop, không xuất hiện thanh cuộn ngang.
 - [ ] **Đủ 5 loại báo cáo:**
-  1. [ ] **Tổng tiền hóa đơn từ Ngày A → Ngày B** (chọn `Khoảng ngày` và kiểm tra tổng tiền + số đơn).
-  2. [ ] **Tổng Thu – Tổng Chi – Lợi nhuận** theo ngày/tháng/quý/năm và **so sánh 3 năm gần đây** (Chi = Nhập NVL + Nhập TP + Lương chốt đúng kỳ tháng/năm).
-  3. [ ] **Doanh thu theo Sản phẩm & 4 Quý / Tháng:** Mặc định hiển thị **Top 10**, cho đổi **Top 5 / Top 10 / Tất cả**, có dòng **Tổng cộng**.
-  4. [ ] **Tương tác Click Sản phẩm:** Bấm vào tên 1 sản phẩm trong bảng bên trái → Bên phải hiện ngay khung biểu đồ chi tiết doanh thu từng kỳ của riêng sản phẩm đó.
-  5. [ ] **Tổng tiền hóa đơn theo Nhân viên** (`NV1, NV2...` + Tổng cộng) và **theo Khách hàng** (`KH1, KH2...` + Tổng cộng) theo Tháng/Quý/Năm.
-- [ ] *(Cần kiểm tra/vibe thêm)*: Biểu đồ cột nhóm **4 khoảng (4 Quý) × 10 cột (Top 10 sản phẩm)** trong `report-charts.tsx` và preset lọc `3 tháng / 6 tháng / 9 tháng`.
-- [ ] **Kiểm tra Real-time sau khi thanh toán:** Tạo & thanh toán 1 hóa đơn mới ở POS → Qua ngay tab Thống kê → Số liệu doanh thu tăng ngay lập tức (không bị dính snapshot cũ).
-
+  1. [x] **Tổng tiền hóa đơn từ Ngày A → Ngày B** (chọn `Khoảng ngày` và kiểm tra tổng tiền + số đơn).
+  2. [x] **Tổng Thu – Tổng Chi – Lợi nhuận** theo ngày/tháng/quý/năm và **so sánh 3 năm gần đây** (Chi = Nhập NVL + Nhập TP + Lương chốt đúng kỳ tháng/năm).
+  3. [x] **Doanh thu theo Sản phẩm & 4 Quý / Tháng:** Mặc định hiển thị **Top 10**, cho đổi **Top 5 / Top 10 / Tất cả**, có dòng **Tổng cộng**.
+  4. [x] **Tương tác Click Sản phẩm:** Bấm vào tên 1 sản phẩm trong bảng bên trái → Bên phải hiện ngay khung biểu đồ chi tiết doanh thu từng kỳ của riêng sản phẩm đó.
+  5. [x] **Tổng tiền hóa đơn theo Nhân viên** (`NV1, NV2...` + Tổng cộng) và **theo Khách hàng** (`KH1, KH2...` + Tổng cộng) theo Tháng/Quý/Năm.
+- [x] *(Cần kiểm tra/vibe thêm)*: Biểu đồ cột nhóm **4 khoảng (4 Quý) × 10 cột (Top 10 sản phẩm)** trong `report-charts.tsx` và preset lọc `3 tháng / 6 tháng / 9 tháng`.
+- [x] **Kiểm tra Real-time sau khi thanh toán:** Tạo & thanh toán 1 hóa đơn mới ở POS → Qua ngay tab Thống kê → Số liệu doanh thu tăng ngay lập tức (không bị dính snapshot cũ).
 ### 2.5. Tồn kho POS, Xuất Excel, In PDF & Bàn phím
-- [ ] **Cập nhật tồn kho Real-time:** Chọn món trên POS thấy ngay số lượng `Còn X`, không cho chọn vượt tồn, chọn trùng món tự cộng dồn không tạo dòng lặp; xác nhận giữ hàng, thanh toán trừ tồn cửa hàng.
-- [ ] **Xuất Excel:** Xuất được danh sách Hóa đơn, Bảng Thống kê, Danh sách Khuyến mãi ra `.xlsx`.
-- [ ] **In PDF:** In Hóa đơn thanh toán (Bill 80mm) và In Báo cáo Giám đốc (A4) đẹp, đủ chữ ký.
-- [ ] **Hỗ trợ bàn phím:** `Ctrl + K` / `/` focus ô tìm kiếm, `ArrowUp/Down` chọn dòng Hóa đơn/Khuyến mãi, `Enter` mở/chọn, `Esc` đóng.
+- [x] **Cập nhật tồn kho Real-time:** Chọn món trên POS thấy ngay số lượng `Còn X`, không cho chọn vượt tồn, chọn trùng món tự cộng dồn không tạo dòng lặp; xác nhận giữ hàng, thanh toán trừ tồn cửa hàng.
+- [x] **Xuất Excel:** Xuất được danh sách Hóa đơn, Bảng Thống kê, Danh sách Khuyến mãi ra `.xlsx`.
+- [x] **In PDF:** In Hóa đơn thanh toán (Bill 80mm) và In Báo cáo Giám đốc (A4) đẹp, đủ chữ ký.
+- [x] **Hỗ trợ bàn phím:** `Ctrl + K` / `/` focus ô tìm kiếm, `ArrowUp/Down` chọn dòng Hóa đơn/Khuyến mãi, `Enter` mở/chọn, `Esc` đóng.
 
 ---
 

@@ -62,8 +62,37 @@ export function useSaleLookups(editable: boolean, sale: Sale | null) {
   return { members: allMembers, promotions: allPromotions, lookupError, setMembers };
 }
 
+type MemberPromotions = { promotions: Promotion[]; usedVoucherCodes: string[] };
+
+export function useMemberPromotions(customerId?: string, saleId?: string) {
+  const query = customerId ? new URLSearchParams({
+    customerId,
+    includeUsage: '1',
+    ...(saleId ? { saleId } : {}),
+  }).toString() : '';
+  const [result, setResult] = useState<{ query: string; data?: MemberPromotions; error?: string }>();
+
+  useEffect(() => {
+    if (!query) return;
+    let active = true;
+    api<MemberPromotions>(`promotions/available?${query}`).then(
+      data => { if (active) setResult({ query, data }); },
+      () => { if (active) setResult({ query, error: 'Không kiểm tra được voucher của khách. Mã sẽ được kiểm tra khi lưu hóa đơn.' }); },
+    );
+    return () => { active = false; };
+  }, [query]);
+
+  const current = query && result?.query === query ? result : undefined;
+  return {
+    data: current?.data,
+    error: current?.error,
+    pending: Boolean(query && !current),
+  };
+}
+
 export default function SaleMemberFields({
   phone, code, setPhone, setCode, members, promotions, addMember, disabled, lookupError,
+  voucherError, voucherLookupError, voucherLookupPending,
 }: {
   phone: string;
   code: string;
@@ -74,6 +103,9 @@ export default function SaleMemberFields({
   addMember: (member: Member) => void;
   disabled: boolean;
   lookupError: string;
+  voucherError: string;
+  voucherLookupError?: string;
+  voucherLookupPending: boolean;
 }) {
   const [picker, setPicker] = useState<'member' | 'promotion' | null>(null);
   const [create, setCreate] = useState(false);
@@ -138,10 +170,17 @@ export default function SaleMemberFields({
       {error && <small role="alert">{error}</small>}
       </div><div><label htmlFor="sale-voucher">Khuyến mãi / mã voucher</label>
       <div className="lookup-field">
-        <input id="sale-voucher" disabled={disabled} value={code} onChange={event => setCode(event.target.value.toUpperCase())} />
-        <button type="button" disabled={disabled} aria-label="Tra cứu khuyến mãi" onClick={() => setPicker('promotion')}>...</button>
+        <input id="sale-voucher" disabled={disabled} value={code} aria-invalid={Boolean(voucherError)}
+          aria-describedby={voucherError ? 'sale-voucher-error' : undefined}
+          onChange={event => setCode(event.target.value.toUpperCase())} />
+        <button type="button" disabled={disabled || voucherLookupPending || Boolean(voucherLookupError)}
+          aria-label="Tra cứu khuyến mãi" onClick={() => setPicker('promotion')}>...</button>
       </div>
-      {promotion && <small>{promotion.name} · Đơn tối thiểu {money(promotion.minOrderAmount)}</small>}
+      {voucherLookupPending && <small role="status">Đang kiểm tra voucher của khách…</small>}
+      {voucherLookupError && <small role="alert">{voucherLookupError}</small>}
+      {voucherError
+        ? <small id="sale-voucher-error" role="alert">{voucherError}</small>
+        : promotion && <small>{promotion.name} · Đơn tối thiểu {money(promotion.minOrderAmount)}</small>}
 
       </div>
       {picker === 'member' && (
