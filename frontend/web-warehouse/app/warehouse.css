@@ -126,3 +126,7 @@ body {
 .warehouse-reports .report-tabs button.selected {
   color: #1d1d1f !important;
 }
+
+.receipt-advanced-filters select { width: auto; max-width: 100%; padding: 0 28px 0 10px; line-height: normal; }
+.receipt-advanced-filters input { padding: 0 10px; }
+.receipt-advanced-filters label { white-space: nowrap; }
