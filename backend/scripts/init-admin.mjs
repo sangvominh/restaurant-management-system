@@ -23,12 +23,23 @@ async function main() {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(8112026)::text`;
       const existing = await tx.account.findUnique({
         where: { username },
-        include: { role: { include: { permissions: { include: { permission: true } } } } },
+        include: {
+          employee: true,
+          role: { include: { permissions: { include: { permission: true } } } },
+        },
       });
       if (existing) {
         if (!existing.role.permissions.some(p => p.permission.code === '*'))
           throw new Error('Tên đăng nhập đã thuộc tài khoản thường. Không tự nâng quyền; hãy chọn tên Admin khác trong .env.');
-        return 'Admin đã tồn tại. Giữ nguyên mật khẩu, vai trò và trạng thái tài khoản.';
+        if (!existing.employee) {
+          await tx.employee.upsert({
+            where: { code: 'ADMIN' },
+            update: { accountId: existing.id, status: 'ACTIVE' },
+            create: { code: 'ADMIN', name: 'Quản trị viên', status: 'ACTIVE', accountId: existing.id },
+          });
+          return 'Admin đã tồn tại. Đã tự động tạo & liên kết hồ sơ nhân viên Quản trị viên (ADMIN).';
+        }
+        return 'Admin đã tồn tại và đã có hồ sơ nhân viên. Giữ nguyên cấu hình hiện tại.';
       }
 
       const roleName = 'System Admin';
@@ -56,8 +67,15 @@ async function main() {
       // Cùng định dạng với mật khẩu được tạo từ màn hình Tài khoản.
       const salt = randomBytes(16).toString('hex');
       const passwordHash = `scrypt$${salt}$${scryptSync(password, salt, 64).toString('hex')}`;
-      await tx.account.create({ data: { username, passwordHash, roleId: role.id, status: 'ACTIVE' } });
-      return 'Đã tạo tài khoản System Admin từ cấu hình .env.';
+      const account = await tx.account.create({
+        data: { username, passwordHash, roleId: role.id, status: 'ACTIVE' },
+      });
+      await tx.employee.upsert({
+        where: { code: 'ADMIN' },
+        update: { accountId: account.id, status: 'ACTIVE' },
+        create: { code: 'ADMIN', name: 'Quản trị viên', status: 'ACTIVE', accountId: account.id },
+      });
+      return 'Đã tạo tài khoản System Admin và liên kết hồ sơ nhân viên Quản trị viên (ADMIN).';
     }, { timeout: 15000 });
     console.log(result);
   } finally {

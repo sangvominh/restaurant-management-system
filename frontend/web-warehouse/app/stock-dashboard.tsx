@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: stock-dashboard.tsx
  * VAI TRÒ: Bảng điều khiển tồn kho trực quan (dùng chung cho Nguyên liệu và Thành phẩm): xem cảnh báo hết hạn/thiếu hàng, thiết lập tồn tối thiểu, quản lý lô FEFO, hủy lô và xuất Excel.
@@ -29,7 +30,7 @@ function LotManager({ row, print, user, saved, locked, onBusyChange }: { row: Ro
   const [discard, setDiscard] = useState<Lot>(), [quantity, setQuantity] = useState(''), [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   /** Gửi yêu cầu hủy/ghi giảm tồn một lô nguyên liệu (POST inventory/lots/:id/discard) rồi tải lại số liệu tồn kho. */
   async function submitDiscard(e: FormEvent) {
-    e.preventDefault(); if (!discard || !window.confirm('Xác nhận hủy và ghi giảm tồn lô?')) return;
+    e.preventDefault(); if (!discard || !(await confirmDialog('Xác nhận hủy và ghi giảm tồn lô?'))) return;
     setBusy(true); onBusyChange(true); setError('');
     // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) ghi sổ hủy lô xuống DB rồi gọi saved() tải lại tồn kho mới nhất
     try { await api(`inventory/lots/${discard.id}/discard`, 'POST', { quantity, reason }); setDiscard(undefined); setEmpty(true); await saved(); } catch (e) { setError(e instanceof Error ? e.message : 'Không thể hủy'); } finally { setBusy(false); onBusyChange(false); }

@@ -1,11 +1,11 @@
 /**
  * FILE: table-selector-modal.tsx
- * VAI TRÒ: Hộp thoại Modal cho phép khách trên mobile chọn hình thức "Đặt mang đi", nhập mã bàn thủ công hoặc chọn nhanh bàn gợi ý.
- * LUỒNG NGHIỆP VỤ: Thuộc luồng chọn bàn (mở từ (tabs)/index.tsx và app/cart.tsx); gọi lookupDiningTable (services/menu-api.ts) để xác thực mã bàn.
+ * VAI TRÒ: Hộp thoại gọn gàng cho khách trên mobile chọn "Đặt mang đi", quét mã QR tại bàn hoặc nhập mã bàn.
  */
 
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,51 +18,41 @@ import {
   View,
 } from 'react-native';
 
-import { AirbnbColors, MaxContentWidth, Overlay, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MaxContentWidth, Overlay, Radius, Shadows, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api-client';
 import { lookupDiningTable } from '@/services/menu-api';
 import type { DiningTableInfo } from '@/types/menu';
 
-const PRESET_TABLES: DiningTableInfo[] = [
-  {
-    id: '00000000-0000-4000-8000-000000000001',
-    code: 'BBQ-A01',
-    name: 'BBQ-A01',
-    area: 'Trong nhà',
-    status: 'ACTIVE',
-  },
-  {
-    id: '00000000-0000-4000-8000-000000000002',
-    code: 'BBQ-A02',
-    name: 'BBQ-A02',
-    area: 'Trong nhà',
-    status: 'ACTIVE',
-  },
-  {
-    id: '00000000-0000-4000-8000-000000000003',
-    code: 'BBQ-B01',
-    name: 'BBQ-B01',
-    area: 'Sân vườn',
-    status: 'ACTIVE',
-  },
-];
+function extractTableCodeFromQr(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const url = new URL(trimmed);
+    const qTable = url.searchParams.get('table');
+    if (qTable?.trim()) return qTable.trim();
+    const match = url.pathname.match(/\/t\/([^/?#]+)/i);
+    if (match?.[1]) return decodeURIComponent(match[1]).trim();
+  } catch {
+    const match = trimmed.match(/\/t\/([^/?#]+)/i);
+    if (match?.[1]) return decodeURIComponent(match[1]).trim();
+  }
+  return trimmed;
+}
 
 export interface TableSelectorModalProps {
   visible: boolean;
   selectedTable: DiningTableInfo | null;
-  isPreviewMode: boolean;
+  isPreviewMode?: boolean;
+  initialOpenScanner?: boolean;
   onSelectTable: (table: DiningTableInfo | null) => void;
   onClose: () => void;
 }
 
-/**
- * Component Modal chọn bàn / mang đi: xác thực mã bàn với backend (hoặc fallback bàn mẫu khi chạy preview mode) rồi trả kết quả qua onSelectTable.
- */
 export function TableSelectorModal({
   visible,
   selectedTable,
-  isPreviewMode,
+  initialOpenScanner = false,
   onSelectTable,
   onClose,
 }: TableSelectorModalProps) {
@@ -70,55 +60,76 @@ export function TableSelectorModal({
   const [code, setCode] = useState<string>(selectedTable?.code ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [showManualInput, setShowManualInput] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
+  const scanLockRef = useRef(false);
 
-  /**
-   * Kiểm tra và xác nhận mã bàn người dùng nhập hoặc bấm chọn nhanh.
-   */
+  useEffect(() => {
+    if (!visible) {
+      setScannerOpen(false);
+      setShowManualInput(false);
+      setErrorMessage(null);
+      return;
+    }
+    setCode(selectedTable?.code ?? '');
+    if (initialOpenScanner) {
+      void handleOpenScanner();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialOpenScanner]);
+
+  async function handleOpenScanner() {
+    setErrorMessage(null);
+    if (Platform.OS === 'web') {
+      setErrorMessage('Trên trình duyệt máy tính, hãy nhập mã bàn hoặc mở trực tiếp link QR.');
+      return;
+    }
+    if (!permission?.granted) {
+      const result = await requestPermission();
+      if (!result.granted) {
+        setErrorMessage('Vui lòng cấp quyền Camera để quét mã QR tại bàn.');
+        return;
+      }
+    }
+    scanLockRef.current = false;
+    setScannerOpen(true);
+  }
+
+  function handleBarcodeScanned(data: string) {
+    if (scanLockRef.current) return;
+    const extracted = extractTableCodeFromQr(data);
+    if (!extracted) return;
+    scanLockRef.current = true;
+    setScannerOpen(false);
+    setCode(extracted);
+    void handleConfirmCode(extracted);
+  }
+
   async function handleConfirmCode(rawCode?: string) {
-    // Bước 1: Kiểm tra mã bàn không rỗng
     const target = (rawCode ?? code).trim();
     if (!target) {
-      setErrorMessage('Vui lòng nhập mã bàn (ví dụ: BBQ-A01)');
+      setErrorMessage('Vui lòng nhập mã bàn.');
       return;
     }
 
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      // Bước 2: Gọi API xác thực bàn đang hoạt động trên server
       const verified = await lookupDiningTable(target);
       onSelectTable(verified);
       onClose();
     } catch (error) {
-      if (isPreviewMode) {
-        const matchedPreset = PRESET_TABLES.find(
-          t => t.code.toLowerCase() === target.toLowerCase(),
-        );
-        const fallbackTable: DiningTableInfo = matchedPreset ?? {
-          id: `preview-${target.toUpperCase()}`,
-          code: target.toUpperCase(),
-          name: target.toUpperCase(),
-          area: 'Khu phục vụ',
-          status: 'ACTIVE',
-        };
-        onSelectTable(fallbackTable);
-        onClose();
-        return;
-      }
-
       if (error instanceof ApiError) {
         setErrorMessage(error.message);
       } else {
-        setErrorMessage('Không kiểm tra được mã bàn. Vui lòng thử lại.');
+        setErrorMessage('Không tìm thấy bàn này. Vui lòng kiểm tra lại mã bàn.');
       }
     } finally {
       setSubmitting(false);
     }
   }
 
-  /**
-   * Chuyển sang chế độ "Đặt mang đi" (xóa bàn đang chọn và đóng modal).
-   */
   function handleSelectTakeaway() {
     setErrorMessage(null);
     onSelectTable(null);
@@ -126,40 +137,29 @@ export function TableSelectorModal({
   }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.backdrop}>
+        style={styles.backdrop}
+      >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
         <View
           style={[
             styles.sheet,
             Shadows.raised,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-            },
-          ]}>
-          <View style={styles.sheetHeader}>
-            <View style={styles.headerTextCol}>
-              <Text style={[styles.sheetTitle, { color: theme.text }]}>
-                Hình thức dùng bữa
-              </Text>
-              <Text style={[styles.sheetSubtitle, { color: theme.textSecondary }]}>
-                Nhập mã bàn tại quán hoặc chọn đặt mang đi
-              </Text>
-            </View>
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+        >
+          <View style={styles.header}>
+            <Text style={[styles.title, { color: theme.text }]}>Hình thức dùng bữa</Text>
             <Pressable
               onPress={onClose}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Đóng"
-              style={[styles.closeButton, { backgroundColor: theme.backgroundElement }]}>
+              style={[styles.closeButton, { backgroundColor: theme.backgroundElement }]}
+            >
               <SymbolView
                 name={{ ios: 'xmark', android: 'close', web: 'close' }}
                 size={14}
@@ -168,139 +168,151 @@ export function TableSelectorModal({
             </Pressable>
           </View>
 
-          {/* Tùy chọn Mua mang đi */}
+          {/* Ưu tiên 1: Nút Quét mã QR tại bàn nổi bật nhất */}
+          <Pressable
+            onPress={() => (scannerOpen ? setScannerOpen(false) : void handleOpenScanner())}
+            style={({ pressed }) => [
+              styles.primaryQrButton,
+              {
+                backgroundColor: theme.primary,
+                opacity: pressed ? 0.88 : 1,
+              },
+            ]}
+          >
+            <View style={styles.primaryQrIcon}>
+              <SymbolView
+                name={{
+                  ios: 'qrcode.viewfinder',
+                  android: 'qr_code_scanner',
+                  web: 'qr_code_scanner',
+                }}
+                size={22}
+                tintColor="#fff"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.primaryQrTitle}>
+                {scannerOpen ? 'Đóng camera quét mã' : 'Quét mã QR tại bàn'}
+              </Text>
+              <Text style={styles.primaryQrSubtitle}>
+                Nhanh nhất · Hướng camera vào mã QR trên bàn
+              </Text>
+            </View>
+            <SymbolView
+              name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+              size={15}
+              tintColor="rgba(255,255,255,0.85)"
+            />
+          </Pressable>
+
+          {scannerOpen && (
+            <View style={[styles.cameraBox, { borderColor: theme.border }]}>
+              <CameraView
+                style={{ flex: 1 }}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={({ data }) => handleBarcodeScanned(data)}
+              />
+            </View>
+          )}
+
+          {/* Ưu tiên 2: Đặt mang đi */}
           <Pressable
             onPress={handleSelectTakeaway}
             style={[
-              styles.takeawayOption,
+              styles.optionCard,
               {
                 backgroundColor: !selectedTable ? theme.primarySoft : theme.background,
                 borderColor: !selectedTable ? theme.primary : theme.border,
               },
-            ]}>
+            ]}
+          >
             <View
               style={[
-                styles.optionIconWrap,
-                {
-                  backgroundColor: !selectedTable
-                    ? theme.surface
-                    : theme.backgroundElement,
-                },
-              ]}>
+                styles.optionIcon,
+                { backgroundColor: !selectedTable ? theme.surface : theme.backgroundElement },
+              ]}
+            >
               <SymbolView
                 name={{ ios: 'bag', android: 'takeout_dining', web: 'takeout_dining' }}
                 size={18}
                 tintColor={!selectedTable ? theme.primary : theme.textSecondary}
               />
             </View>
-            <View style={styles.optionTextWrap}>
-              <Text style={[styles.optionTitle, { color: theme.text }]}>
-                Đặt mang đi
-              </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.optionTitle, { color: theme.text }]}>Đặt mang đi</Text>
               <Text style={[styles.optionDesc, { color: theme.textSecondary }]}>
-                Nhận món đóng gói trực tiếp tại quầy
+                Nhận món tại quầy
               </Text>
             </View>
-            {!selectedTable ? (
+            {!selectedTable && (
               <SymbolView
                 name={{ ios: 'checkmark', android: 'check', web: 'check' }}
                 size={16}
                 tintColor={theme.primary}
               />
-            ) : null}
+            )}
           </Pressable>
 
-          {/* Nhập mã bàn */}
-          <View style={styles.inputSection}>
-            <Text style={[styles.label, { color: theme.text }]}>
-              Ngồi dùng tại bàn
-            </Text>
-            <View style={styles.inputRow}>
-              <TextInput
-                value={code}
-                onChangeText={value => {
-                  setCode(value);
-                  if (errorMessage) {
-                    setErrorMessage(null);
-                  }
-                }}
-                placeholder="Nhập mã bàn (VD: BBQ-A01)"
-                placeholderTextColor={theme.textMuted}
-                autoCapitalize="characters"
-                returnKeyType="done"
-                onSubmitEditing={() => void handleConfirmCode()}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: theme.background,
-                    borderColor: errorMessage ? theme.dangerText : theme.border,
-                    color: theme.text,
-                  },
-                ]}
-              />
-              <Pressable
-                onPress={() => void handleConfirmCode()}
-                disabled={submitting}
-                style={({ pressed }) => [
-                  styles.confirmBtn,
-                  {
-                    backgroundColor: theme.primary,
-                    opacity: submitting ? 0.6 : pressed ? 0.85 : 1,
-                  },
-                ]}>
-                {submitting ? (
-                  <ActivityIndicator size="small" color={theme.onPrimary} />
-                ) : (
-                  <Text style={styles.confirmBtnText}>Chọn bàn</Text>
-                )}
-              </Pressable>
-            </View>
-
-            {errorMessage ? (
-              <Text style={[styles.errorText, { color: theme.dangerText }]}>
-                {errorMessage}
+          {/* Ưu tiên 3 (ẩn gọn): Nhập mã bàn thủ công */}
+          <View style={styles.section}>
+            <Pressable
+              onPress={() => setShowManualInput(prev => !prev)}
+              hitSlop={6}
+              style={styles.manualToggleRow}
+            >
+              <Text style={[styles.manualToggleText, { color: theme.textSecondary }]}>
+                {showManualInput ? 'Ẩn nhập mã thủ công ▴' : 'Hoặc nhập mã bàn thủ công ▾'}
               </Text>
-            ) : null}
+            </Pressable>
 
-            <View style={styles.quickPickRow}>
-              {PRESET_TABLES.map(preset => {
-                const isSelected = selectedTable?.code === preset.code;
-                return (
-                  <Pressable
-                    key={preset.code}
-                    onPress={() => {
-                      setCode(preset.code);
-                      void handleConfirmCode(preset.code);
-                    }}
-                    style={[
-                      styles.presetChip,
-                      {
-                        backgroundColor: isSelected
-                          ? theme.primarySoft
-                          : theme.background,
-                        borderColor: isSelected ? theme.primary : theme.border,
-                      },
-                    ]}>
-                    <SymbolView
-                      name={{
-                        ios: 'fork.knife',
-                        android: 'table_restaurant',
-                        web: 'table_restaurant',
-                      }}
-                      size={13}
-                      tintColor={isSelected ? theme.primary : theme.textSecondary}
-                    />
-                    <Text
-                      style={[
-                        styles.presetChipText,
-                        { color: isSelected ? theme.primary : theme.textSecondary },
-                      ]}>
-                      {preset.code}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {showManualInput && (
+              <View style={styles.inputRow}>
+                <TextInput
+                  value={code}
+                  onChangeText={(value) => {
+                    setCode(value);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  placeholder="Nhập mã bàn (VD: A01)..."
+                  placeholderTextColor={theme.textMuted}
+                  autoCapitalize="characters"
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleConfirmCode()}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: errorMessage ? theme.dangerText : theme.border,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+                <Pressable
+                  onPress={() => void handleConfirmCode()}
+                  disabled={submitting}
+                  style={({ pressed }) => [
+                    styles.confirmBtn,
+                    {
+                      backgroundColor: theme.backgroundElement,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      opacity: submitting ? 0.6 : pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color={theme.text} />
+                  ) : (
+                    <Text style={[styles.confirmBtnText, { color: theme.text }]}>Xác nhận</Text>
+                  )}
+                </Pressable>
+              </View>
+            )}
+
+            {errorMessage && (
+              <Text style={[styles.errorText, { color: theme.dangerText }]}>{errorMessage}</Text>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -321,106 +333,138 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth - 24,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    padding: Spacing.base,
-    gap: Spacing.base,
+    padding: 18,
+    gap: 16,
   },
-  sheetHeader: {
+  header: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.md,
   },
-  headerTextCol: {
-    flex: 1,
-  },
-  sheetTitle: {
-    ...Typography.titleMd,
-  },
-  sheetSubtitle: {
-    ...Typography.captionSm,
-    marginTop: Spacing.xxs,
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
   },
   closeButton: {
     width: 30,
     height: 30,
-    borderRadius: Radius.full,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  takeawayOption: {
+  optionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: Spacing.md,
+    gap: 12,
+    padding: 14,
     borderRadius: Radius.lg,
-    borderWidth: 1,
-    gap: Spacing.md,
+    borderWidth: 1.5,
   },
-  optionIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.sm,
+  optionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  optionTextWrap: {
-    flex: 1,
-    gap: Spacing.xxs,
-  },
   optionTitle: {
-    ...Typography.caption,
+    fontSize: 15,
+    fontWeight: '700',
   },
   optionDesc: {
-    ...Typography.captionSm,
+    fontSize: 12,
+    marginTop: 2,
   },
-  inputSection: {
+  section: {
+    gap: 10,
+  },
+  primaryQrButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 14,
+    borderRadius: Radius.lg,
   },
-  label: {
-    ...Typography.caption,
+  primaryQrIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryQrTitle: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  primaryQrSubtitle: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  manualToggleRow: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  manualToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  scanButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cameraBox: {
+    height: 210,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    backgroundColor: '#000',
   },
   inputRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    gap: 8,
   },
   input: {
-    ...Typography.caption,
     flex: 1,
-    height: 44,
-    borderRadius: Radius.md,
     borderWidth: 1,
-    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
   },
   confirmBtn: {
-    height: 44,
-    paddingHorizontal: Spacing.base,
     borderRadius: Radius.md,
-    alignItems: 'center',
+    paddingHorizontal: 16,
     justifyContent: 'center',
-    minWidth: 96,
+    alignItems: 'center',
   },
   confirmBtnText: {
-    ...Typography.buttonSm,
-    color: AirbnbColors.onPrimary,
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
   errorText: {
-    ...Typography.microLabel,
-  },
-  quickPickRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginTop: Spacing.xxs,
-  },
-  presetChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-  },
-  presetChipText: {
-    ...Typography.microLabel,
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

@@ -27,6 +27,7 @@ export interface DishThumbnailProps {
   categoryName?: string;
   imageUrl?: string | null;
   inStock?: boolean;
+  showSoldOutBadge?: boolean;
   size?: number;
   variant?: 'square' | 'cardTop' | 'hero';
   style?: StyleProp<ViewStyle>;
@@ -37,6 +38,7 @@ export function DishThumbnail({
   categoryName,
   imageUrl,
   inStock = true,
+  showSoldOutBadge,
   size = 88,
   variant = 'square',
   style,
@@ -73,7 +75,8 @@ export function DishThumbnail({
           source={imageSource}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          transition={200}
+          cachePolicy="memory-disk"
+          transition={120}
           onError={() => {
             if (primaryUrl) {
               setFailedPrimaryUrl(primaryUrl);
@@ -98,7 +101,7 @@ export function DishThumbnail({
 
       {variant === 'square' ? <View style={styles.innerBorder} pointerEvents="none" /> : null}
 
-      {!inStock ? (
+      {!inStock && (showSoldOutBadge ?? variant !== 'square') ? (
         <View style={styles.soldOutOverlay}>
           <View style={styles.soldOutPill}>
             <Text style={styles.soldOutText}>Tạm hết</Text>

@@ -5,11 +5,12 @@
  */
 
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,7 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FloatingCartBar } from '@/components/cart/floating-cart-bar';
 import { MenuSkeleton } from '@/components/menu/menu-skeleton';
@@ -30,7 +31,14 @@ import { useCart } from '@/context/cart-context';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, isPreviewFallbackEnabled } from '@/services/api-client';
-import { getMenuCategories, getMenuProducts, lookupDiningTable } from '@/services/menu-api';
+import {
+  getCachedMenuSnapshot,
+  getMenuCategories,
+  getMenuProducts,
+  isMenuCacheFresh,
+  loadPersistedMenuSnapshot,
+  lookupDiningTable,
+} from '@/services/menu-api';
 import type { MenuCategory, MenuProduct } from '@/types/menu';
 import { cleanDisplayLabel, parseDecimal } from '@/utils/format';
 import { matchesVietnameseSearch } from '@/utils/search';
@@ -58,6 +66,7 @@ const SORT_LABELS: Record<SortOption, string> = {
 export default function HomeScreen() {
   // Gọi useTheme (hooks/use-theme.ts) lấy bảng màu giao diện sáng/tối và đọc tham số URL (?table=, ?categoryId=, ?reselect=)
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ table?: string; categoryId?: string; reselect?: string }>();
   // Gọi useCart (context/cart-context.tsx) lấy bàn đang chọn và các hàm thao tác giỏ hàng / đồng bộ tồn kho
   const {
@@ -70,10 +79,11 @@ export default function HomeScreen() {
     syncWithMenuProducts,
   } = useCart();
 
+  const cachedSnapshot = useMemo(() => getCachedMenuSnapshot(), []);
   // State lưu toàn bộ danh sách món ăn, danh mục, cờ đang tải lần đầu, chế độ dữ liệu mẫu offline và thông báo lỗi
-  const [allProducts, setAllProducts] = useState<MenuProduct[]>([]);
-  const [categories, setCategories] = useState<MenuCategory[]>([]);
-  const [initialLoading, setInitialLoading] = useState<boolean>(true);
+  const [allProducts, setAllProducts] = useState<MenuProduct[]>(cachedSnapshot?.products ?? []);
+  const [categories, setCategories] = useState<MenuCategory[]>(cachedSnapshot?.categories ?? []);
+  const [initialLoading, setInitialLoading] = useState<boolean>(!cachedSnapshot);
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -95,21 +105,36 @@ export default function HomeScreen() {
   const [onlyInStock, setOnlyInStock] = useState<boolean>(false);
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [tableModalVisible, setTableModalVisible] = useState<boolean>(false);
+  const [openScannerOnShow, setOpenScannerOnShow] = useState<boolean>(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   // Ref ghi nhớ mã bàn QR đã xử lý để không gọi lại lookupDiningTable nhiều lần cho cùng 1 mã
   const handledTableParamRef = useRef<string | null>(null);
 
-  // Bước 1: Tải danh mục & toàn bộ thực đơn ban đầu từ Backend (hoặc fallback sang thực đơn mẫu)
+  // Bước 1: Hiển thị ngay thực đơn đã cache (nếu có) rồi đồng bộ dữ liệu realtime từ Backend ở nền (SWR)
   useEffect(() => {
     const controller = new AbortController();
-    // [REALTIME-SYNC]: Gọi song song getMenuCategories và getMenuProducts (services/menu-api.ts) lấy thực đơn mới nhất
+    let hasLiveResponse = false;
+
+    // Nạp nhanh snapshot lưu trên máy khi vừa mở app (tránh màn hình skeleton chớp nháy)
+    if (!cachedSnapshot) {
+      void loadPersistedMenuSnapshot().then(persisted => {
+        if (!controller.signal.aborted && !hasLiveResponse && persisted && persisted.products.length > 0) {
+          setCategories(persisted.categories);
+          setAllProducts(persisted.products);
+          setInitialLoading(false);
+        }
+      });
+    }
+
+    // [REALTIME-SYNC]: Gọi song song getMenuCategories và getMenuProducts (services/menu-api.ts) lấy thực đơn & tồn kho mới nhất
     Promise.all([
       getMenuCategories(controller.signal),
       getMenuProducts(undefined, controller.signal),
     ])
       .then(([liveCategories, liveProducts]) => {
+        hasLiveResponse = true;
         // Thành công: lưu dữ liệu thật vào state, tắt preview mode và gọi syncWithMenuProducts (context/cart-context.tsx) cập nhật tồn kho giỏ
         setCategories(liveCategories);
         setAllProducts(liveProducts);
@@ -117,6 +142,13 @@ export default function HomeScreen() {
         setLoadError(null);
         if (liveProducts.length > 0) {
           syncWithMenuProducts(liveProducts);
+          // Prefetch ảnh món ăn ở nền để cuộn & chuyển danh mục mượt tức thì
+          const imageUrls = liveProducts
+            .map(p => p.imageUrl)
+            .filter((u): u is string => Boolean(u));
+          if (imageUrls.length > 0) {
+            void Image.prefetch(imageUrls).catch(() => {});
+          }
         }
       })
       .catch(error => {
@@ -146,12 +178,15 @@ export default function HomeScreen() {
     return () => controller.abort();
   }, [syncWithMenuProducts]);
 
-  // Đồng bộ tồn kho từ API Backend mỗi khi người dùng lọc/tìm kiếm (debounce 300ms) ở chế độ online
+  // Đồng bộ tồn kho từ API Backend khi lọc/tìm kiếm — bỏ qua gọi trùng nếu thực đơn vừa được đồng bộ trong 30 giây gần nhất
   useEffect(() => {
     if (initialLoading || isPreviewMode) {
       return;
     }
     if (!selectedCategoryId && !debouncedQuery.trim()) {
+      return;
+    }
+    if (!debouncedQuery.trim() && isMenuCacheFresh(30_000)) {
       return;
     }
 
@@ -178,6 +213,15 @@ export default function HomeScreen() {
 
     return () => controller.abort();
   }, [debouncedQuery, initialLoading, isPreviewMode, selectedCategoryId]);
+
+  // Tự động hỏi chọn bàn khi khách chuyển sang tab Thực đơn mà chưa có bàn (không hỏi lại nếu đã có bàn)
+  useFocusEffect(
+    useCallback(() => {
+      if (!selectedTable && !params.table) {
+        setTableModalVisible(true);
+      }
+    }, [selectedTable, params.table]),
+  );
 
   // Tự động nhận diện mã bàn nếu mở từ QR / Deep Link (?table=BBQ-A01)
   useEffect(() => {
@@ -219,6 +263,17 @@ export default function HomeScreen() {
     const timer = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Ảnh đại diện cho từng danh mục (lấy từ món đầu tiên có ảnh trong danh mục đó)
+  const categoryThumbMap = useMemo(() => {
+    const map = new Map<string, MenuProduct>();
+    for (const p of allProducts) {
+      if (!map.has(p.category.id) || (!map.get(p.category.id)?.imageUrl && p.imageUrl)) {
+        map.set(p.category.id, p);
+      }
+    }
+    return map;
+  }, [allProducts]);
 
   /**
    * Kéo để làm mới (pull-to-refresh): tải lại danh mục và danh sách món ăn mới nhất từ server.
@@ -355,8 +410,10 @@ export default function HomeScreen() {
       : 'Món nổi bật';
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.screen, { backgroundColor: theme.background }]}>
-      <View style={styles.tabContent}>
+    <SafeAreaView
+      edges={Platform.OS === 'ios' ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']}
+      style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={[styles.tabContent, Platform.OS === 'ios' && styles.tabContentIos]}>
         {toast ? (
           <View
             style={[
@@ -376,15 +433,34 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => setTableModalVisible(true)}
               accessibilityRole="button"
-              accessibilityLabel="Chọn bàn hoặc mua mang đi"
+              accessibilityLabel={
+                selectedTable
+                  ? `Đang ngồi Bàn ${cleanDisplayLabel(selectedTable.name)}, chạm để đổi bàn`
+                  : 'Chọn bàn đang ngồi'
+              }
               style={({ pressed }) => [
                 styles.tablePill,
-                { backgroundColor: theme.primary, opacity: pressed ? 0.8 : 1 },
+                selectedTable
+                  ? { backgroundColor: theme.primary }
+                  : {
+                      backgroundColor: theme.primarySoft,
+                      borderWidth: 1,
+                      borderColor: theme.primary,
+                    },
+                pressed && { opacity: 0.85 },
               ]}>
-              <Text style={[styles.tablePillText, { color: theme.onPrimary }]}>
-                {selectedTable ? `Tại bàn · ${cleanDisplayLabel(selectedTable.code)} ⌄` : 'Mang đi ⌄'}
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tablePillText,
+                  { color: selectedTable ? theme.onPrimary : theme.primary },
+                ]}>
+                {selectedTable
+                  ? `Bàn ${cleanDisplayLabel(selectedTable.name)} ▾`
+                  : 'Chọn bàn ▾'}
               </Text>
             </Pressable>
+
             <View
               style={[
                 styles.searchBox,
@@ -461,15 +537,18 @@ export default function HomeScreen() {
               style={[
                 styles.categoryChip,
                 selectedCategoryId === ''
-                  ? { backgroundColor: theme.surface, borderLeftColor: theme.primary }
+                  ? [styles.categoryChipActive, { backgroundColor: theme.surface, borderLeftColor: theme.primary }]
                   : { borderLeftColor: 'transparent' },
               ]}>
-              <View style={[styles.categoryIcon, { backgroundColor: theme.primarySoft }]}>
-                <SymbolView name={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }} size={19} tintColor={theme.primary} />
-              </View>
+              {selectedCategoryId === '' ? (
+                <View style={[styles.categoryIcon, { backgroundColor: theme.primarySoft }]}>
+                  <SymbolView name={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }} size={18} tintColor={theme.primary} />
+                </View>
+              ) : null}
               <Text
                 style={[
                   styles.categoryChipText,
+                  selectedCategoryId === '' && styles.categoryChipTextActive,
                   {
                     color:
                       selectedCategoryId === '' ? theme.ink : theme.muted,
@@ -481,6 +560,7 @@ export default function HomeScreen() {
 
             {categories.map(cat => {
               const active = selectedCategoryId === cat.id;
+              const repProduct = categoryThumbMap.get(cat.id);
               return (
                 <Pressable
                   key={cat.id}
@@ -490,12 +570,29 @@ export default function HomeScreen() {
                   style={[
                     styles.categoryChip,
                     active
-                      ? { backgroundColor: theme.surface, borderLeftColor: theme.primary }
+                      ? [styles.categoryChipActive, { backgroundColor: theme.surface, borderLeftColor: theme.primary }]
                       : { borderLeftColor: 'transparent' },
                   ]}>
+                  {active ? (
+                    repProduct?.imageUrl ? (
+                      <View style={[styles.categoryThumbWrap, { backgroundColor: theme.primarySoft }]}>
+                        <Image
+                          source={{ uri: repProduct.imageUrl }}
+                          style={styles.categoryThumbImg}
+                          contentFit="cover"
+                          transition={180}
+                        />
+                      </View>
+                    ) : (
+                      <View style={[styles.categoryIcon, { backgroundColor: theme.primarySoft }]}>
+                        <SymbolView name={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }} size={16} tintColor={theme.primary} />
+                      </View>
+                    )
+                  ) : null}
                   <Text
                     style={[
                       styles.categoryChipText,
+                      active && styles.categoryChipTextActive,
                       { color: active ? theme.ink : theme.muted },
                     ]}>
                     {cleanCategoryLabel(cat.name)}
@@ -520,15 +617,6 @@ export default function HomeScreen() {
             }
             ListHeaderComponent={
               <View style={styles.headerContainer}>
-                {/* Tiêu đề danh sách thực đơn kèm lọc nhanh gọn */}
-                {!initialLoading ? (
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                      {sectionHeadingText}
-                    </Text>
-                    <Text style={[styles.menuCount, { color: theme.textMuted }]}>{filteredProducts.length} món</Text>
-                  </View>
-                ) : null}
                 {!initialLoading && !selectedCategoryId && !searchQuery.trim() && (
                   <View style={styles.featureBanner}>
                     <Image source={require('../../../assets/images/bbq/bbq-feast.jpg')} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -539,69 +627,6 @@ export default function HomeScreen() {
                     </View>
                   </View>
                 )}
-                {!initialLoading ? (
-                  <View style={styles.sectionHeaderRow}>
-                    <Text style={[styles.listTitle, { color: theme.text }]}>
-                      {!selectedCategoryId && !searchQuery.trim() ? 'Món ngon nhà mình' : 'Chọn món bạn thích'}
-                    </Text>
-
-                    <View style={styles.inlineFilters}>
-                      <Pressable
-                        onPress={() => setOnlyInStock(prev => !prev)}
-                        hitSlop={6}
-                        style={[
-                          styles.inlineToggle,
-                          {
-                            backgroundColor: onlyInStock
-                              ? theme.primarySoft
-                              : 'transparent',
-                            borderColor: onlyInStock ? theme.primary : theme.border,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.inlineToggleText,
-                            { color: onlyInStock ? theme.primary : theme.textSecondary },
-                          ]}>
-                          Còn hàng
-                        </Text>
-                      </Pressable>
-
-                      {sortOption !== 'default' ? (
-                        <Pressable
-                          onPress={cycleSortOption}
-                          hitSlop={6}
-                          style={[
-                            styles.inlineToggle,
-                            {
-                              backgroundColor: theme.primarySoft,
-                              borderColor: theme.primary,
-                            },
-                          ]}>
-                          <Text style={[styles.inlineToggleText, { color: theme.primary }]}>
-                            {SORT_LABELS[sortOption]}
-                          </Text>
-                        </Pressable>
-                      ) : (
-                        <Pressable
-                          onPress={cycleSortOption}
-                          hitSlop={6}
-                          style={[
-                            styles.inlineToggle,
-                            { borderColor: theme.border },
-                          ]}>
-                          <Text
-                            style={[
-                              styles.inlineToggleText,
-                              { color: theme.textSecondary },
-                            ]}>
-                            Giá ↕
-                          </Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  </View>
-                ) : null}
 
                 {initialLoading ? <MenuSkeleton /> : null}
               </View>
@@ -689,8 +714,20 @@ export default function HomeScreen() {
               <ProductCard
                 product={item}
                 quantityInCart={getItemQuantity(item.id)}
-                onPress={handleOpenProduct}
+                onPress={product => {
+                  if (!selectedTable) {
+                    setTableModalVisible(true);
+                    setToast('Vui lòng chọn bàn đang ngồi trước khi chọn món');
+                    return;
+                  }
+                  handleOpenProduct(product);
+                }}
                 onIncrement={product => {
+                  if (!selectedTable) {
+                    setTableModalVisible(true);
+                    setToast('Vui lòng chọn bàn đang ngồi trước khi chọn món');
+                    return;
+                  }
                   if (getItemQuantity(product.id) > 0) handleIncrement(product);
                   else handleOpenProduct(product);
                 }}
@@ -700,12 +737,13 @@ export default function HomeScreen() {
           />
         </View>
 
-        <FloatingCartBar onPress={handleOpenCart} />
+        {Platform.OS !== 'ios' ? <FloatingCartBar onPress={handleOpenCart} /> : null}
 
         <TableSelectorModal
           visible={tableModalVisible}
           selectedTable={selectedTable}
           isPreviewMode={isPreviewMode}
+          initialOpenScanner={openScannerOnShow}
           onSelectTable={table => {
             setSelectedTable(table);
             setToast(
@@ -729,6 +767,9 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: TabBar.space,
   },
+  tabContentIos: {
+    paddingBottom: 0,
+  },
   toastPill: {
     position: 'absolute',
     left: Spacing.lg,
@@ -744,36 +785,38 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   header: {
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   tablePill: {
-    minHeight: ControlSize.touch,
+    minHeight: 36,
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
     borderRadius: Radius.full,
   },
   tablePillText: {
-    ...Typography.caption,
+    fontSize: 12,
+    fontWeight: '700',
   },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: ControlSize.touch,
+    minHeight: 36,
     borderRadius: Radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: Spacing.sm,
     gap: Spacing.xs,
   },
   searchInput: {
-    ...Typography.bodySm,
+    fontSize: 13,
     flex: 1,
     paddingVertical: 0,
   },
@@ -808,47 +851,70 @@ const styles = StyleSheet.create({
   },
   categoryScroll: {
     flexGrow: 0,
-    width: 88,
+    width: 78,
     borderRightWidth: StyleSheet.hairlineWidth,
   },
   categoryChip: {
-    minHeight: 52,
+    minHeight: 46,
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     justifyContent: 'center',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
     borderLeftWidth: 3,
   },
+  categoryChipActive: {
+    paddingVertical: 10,
+  },
   categoryChipText: {
-    fontSize: 12,
+    fontSize: 11,
+    lineHeight: 14,
     textAlign: 'center',
-    fontWeight: '600',
+    fontWeight: '500',
+  },
+  categoryChipTextActive: {
+    fontWeight: '700',
+  },
+  categoryThumbWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    padding: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  categoryThumbImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
   },
   headerContainer: {
-    paddingTop: Spacing.xs,
+    paddingTop: 2,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.base,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xs,
-    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+    paddingBottom: 4,
+    gap: Spacing.xs,
   },
   sectionTitle: {
-    ...Typography.titleMd,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
   },
   menuCount: { fontSize: 10 },
-  listTitle: { fontSize: 13, fontWeight: '800' },
-  categoryIcon: { width: 35, height: 35, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  featureBanner: { height: 112, borderRadius: 13, overflow: 'hidden', marginHorizontal: 15, marginTop: 6 },
-  bannerCopy: { alignSelf: 'flex-start', justifyContent: 'center', height: '100%', paddingHorizontal: 12, backgroundColor: 'rgba(17,17,17,0.76)' },
+  listTitle: { fontSize: 12.5, fontWeight: '700' },
+  categoryIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  featureBanner: { height: 96, borderRadius: 12, overflow: 'hidden', marginHorizontal: Spacing.md, marginTop: 4 },
+  bannerCopy: { alignSelf: 'flex-start', justifyContent: 'center', height: '100%', paddingHorizontal: 11, backgroundColor: 'rgba(17,17,17,0.74)' },
   bannerKicker: { fontSize: 8, letterSpacing: 1, fontWeight: '800', color: '#fff' },
-  bannerTitle: { fontSize: 20, lineHeight: 22, fontWeight: '800', color: '#fff', marginTop: 5 },
-  bannerSubtitle: { fontSize: 9, color: '#fff', marginTop: 5 },
+  bannerTitle: { fontSize: 17, lineHeight: 20, fontWeight: '800', color: '#fff', marginTop: 4 },
+  bannerSubtitle: { fontSize: 9, color: '#fff', marginTop: 4 },
   inlineFilters: {
     flexDirection: 'row',
     alignItems: 'center',

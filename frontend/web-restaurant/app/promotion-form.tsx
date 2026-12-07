@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: promotion-form.tsx
  * VAI TRÒ: Ngăn chi tiết (Subform) tạo mới, chỉnh sửa, xóa một chương trình khuyến mãi và xem các hóa đơn gần đây đã áp dụng mã.
@@ -11,6 +12,7 @@ import LookupPickerModal from './lookup-picker-modal';
 import VoucherBatchForm, { type IssuedBatch } from './voucher-batch-form';
 import { api, money, type Product, type Promotion, type PromotionCategory, type Sale } from './sales-api';
 import { dateVN, dayVN, shiftDay, todayVN } from './sales-dates';
+import DateInputVN from './date-input-vn';
 
 export type ManagedPromotion = Promotion & {
   description: string;
@@ -97,7 +99,7 @@ export default function PromotionForm({ promotion, category: initialCategory, pr
 
   // Xóa vĩnh viễn khuyến mãi (chỉ hiển thị khi chương trình chưa từng được áp vào hóa đơn nào)
   async function remove() {
-    if (!promotion || busy || !window.confirm(`Xóa khuyến mãi ${promotion.code}?`)) return;
+    if (!promotion || busy || !(await confirmDialog(`Xóa khuyến mãi ${promotion.code}?`))) return;
     setBusy(true);
     setError('');
     try {
@@ -157,8 +159,8 @@ export default function PromotionForm({ promotion, category: initialCategory, pr
             <label>Giá trị giảm<input required type="number" min="0.01" step="0.01" max={values.discountType === 'PERCENT' ? 100 : undefined} value={values.discountValue} onChange={e => update('discountValue', e.target.value)} /></label>
             <label>Đơn tối thiểu (₫)<input type="number" min="0" step="0.01" value={values.minOrderAmount} onChange={e => update('minOrderAmount', e.target.value)} /></label>
             <label>Giảm tối đa (₫)<input type="number" min="0.01" step="0.01" value={values.maxDiscountAmount} onChange={e => update('maxDiscountAmount', e.target.value)} /></label>
-            <label>Bắt đầu<input required type="date" value={values.startAt} onChange={e => update('startAt', e.target.value)} /></label>
-            <label>Kết thúc<input required type="date" min={values.startAt} value={values.endAt} onChange={e => update('endAt', e.target.value)} /></label>
+            <label>Bắt đầu<DateInputVN required aria-label="Bắt đầu" value={values.startAt} onChange={v => update('startAt', v)} /></label>
+            <label>Kết thúc<DateInputVN required aria-label="Kết thúc" min={values.startAt} value={values.endAt} onChange={v => update('endAt', v)} /></label>
             <label>Giới hạn lượt dùng<input type="number" min="1" step="1" value={values.usageLimit} onChange={e => update('usageLimit', e.target.value)} /></label>
             <label>
               Trạng thái

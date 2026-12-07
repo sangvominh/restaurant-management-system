@@ -140,6 +140,16 @@ button:is([data-slot="select-trigger"], [data-slot="tabs-trigger"]):focus-visibl
   outline-color: var(--shadcn-ring);
 }
 
+table[data-slot="table"] {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+tr[data-slot="table-row"],
+tfoot[data-slot="table-footer"] {
+  border: 0 solid var(--shadcn-border);
+}
+
 :is(th[data-slot="table-head"], td[data-slot="table-cell"]) {
   background: transparent;
   border: 0;

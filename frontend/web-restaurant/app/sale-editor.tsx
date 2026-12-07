@@ -6,12 +6,15 @@
  *   gọi các API `sales`, `sales/:id`, `sales/:id/change-line`, `sales/:id/cancel`, `sales/:id/pay` và tự động đồng bộ tồn kho mỗi 15 giây.
  */
 import { useEffect, useRef, useState } from 'react';
-import { api, money, fmt, can, type User, type Product, type Sale, type DiningTable } from './sales-api';
+import { QrCode } from 'lucide-react';
+import { api, money, fmt, can, resolveAssetUrl, type User, type Product, type Sale, type DiningTable } from './sales-api';
 import ConfirmedItems from './confirmed-items';
 import OrderMenu from './order-menu';
 import BillReceipt from './bill-receipt';
 import SaleMemberFields, { cleanCode, cleanPhone, discountPreview, useMemberPromotions, useSaleLookups } from './sale-member-fields';
 import { Drawer } from './document-ui';
+import { confirmDialog } from './confirm-dialog';
+import { TableQrModal } from './table-qr-modal';
 import './order-entry.css';
 
 // Các hàm tiện ích chuẩn hóa giỏ hàng nháp, chữ ký so sánh thay đổi và kiểm tra số lượng hợp lệ
@@ -145,7 +148,7 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   }, [current?.id]);
 
   // Đóng hộp thoại (có hỏi xác nhận nếu dirty = true tức đang có thay đổi nháp chưa lưu)
-  function dismiss() { if (!dirty || window.confirm('Bỏ các thay đổi chưa lưu trong phần đang chọn và đóng đơn?')) close(); }
+  async function dismiss() { if (!dirty || await confirmDialog('Bỏ các thay đổi chưa lưu trong phần đang chọn và đóng đơn?')) close(); }
   // Cập nhật số lượng hoặc ghi chú của một dòng món nháp theo khóa key
   function change(key: string, patch: Partial<Line>) { setNotice(''); setError(''); setDraft(linesRef.current.map(l => l.key === key ? { ...l, ...patch } : l)); }
   // Xóa một dòng món khỏi phần đang chọn theo khóa key
@@ -173,7 +176,7 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   // Tải lại thủ công dữ liệu tồn kho và bản mới nhất của đơn hiện tại (xóa cờ xung đột remoteChange)
   async function reloadOrder() {
     // Nếu đang có thay đổi nháp chưa lưu (dirty), hỏi xác nhận trước khi nạp đè bản mới từ server
-    if (busyRef.current || currentRef.current && dirty && !window.confirm('Nạp bản mới sẽ bỏ thay đổi chưa lưu trong phần đang chọn. Tiếp tục?')) return;
+    if (busyRef.current || currentRef.current && dirty && !(await confirmDialog('Nạp bản mới sẽ bỏ thay đổi chưa lưu trong phần đang chọn. Tiếp tục?'))) return;
     if (!begin()) return;
     try {
       // Gọi api() từ sales-api.ts lấy tồn kho mới và chi tiết đơn hiện tại
@@ -234,15 +237,18 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
   // Xác nhận thu tiền (Tiền mặt / Chuyển khoản), trừ tồn lô FEFO và đóng đơn hàng
   async function pay() {
     // Hỏi xác nhận thu đủ số tiền (định dạng bằng money() từ sales-api.ts) trước khi chốt đơn
-    if (!current || !payable || remoteChange || busyRef.current || !window.confirm('Xác nhận các món trên hóa đơn đúng thực tế và đã thu đủ ' + money(current.total) + '?')) return;
+    if (!current || !payable || remoteChange || busyRef.current || !(await confirmDialog({ title: 'Xác nhận thanh toán', message: 'Xác nhận các món trên hóa đơn đúng thực tế và đã thu đủ ' + money(current.total) + '?', confirmLabel: 'Xác nhận thu tiền', danger: false }))) return;
     if (!begin()) return;
     // Gọi api() từ sales-api.ts tới endpoint pay, chuyển sang xem hóa đơn đã thanh toán và đồng bộ lại tồn
     try { const paid = await api<Sale>('sales/' + current.id + '/pay', 'POST', { method, version: current.version }); accept(paid, true); setView('bill'); setNotice('Đã thu tiền và đóng đơn.'); await refreshAfterWrite(); }
     catch (e) { setError(message(e)); } finally { finish(); }
   }
 
+  const [showQr, setShowQr] = useState(false);
+  const activeTable = current?.table ?? tables.find((t) => t.id === tableId) ?? null;
+
   return <Drawer title={'Đơn bán · ' + title} onClose={dismiss} locked={busy}>
-    <div className="pos-mode">{editable && <button disabled={busy} className={view === 'order' ? 'active' : ''} aria-pressed={view === 'order'} onClick={() => setView('order')}>Chọn món</button>}<button disabled={busy} className={view === 'bill' ? 'active' : ''} aria-pressed={view === 'bill'} onClick={() => setView('bill')}>Tính tiền</button><button disabled={busy} className="order-refresh" onClick={() => void reloadOrder()}>Tải lại</button>{editable && current && !legacy && <button className="danger pos-cancel" disabled={busy || remoteChange} onClick={() => setView('cancel')}>Hủy đơn</button>}</div>
+    <div className="pos-mode">{editable && <button disabled={busy} className={view === 'order' ? 'active' : ''} aria-pressed={view === 'order'} onClick={() => setView('order')}>Chọn món</button>}<button disabled={busy} className={view === 'bill' ? 'active' : ''} aria-pressed={view === 'bill'} onClick={() => setView('bill')}>Tính tiền</button>{activeTable && <button type="button" className="order-refresh tw:inline-flex tw:items-center tw:gap-1.5" onClick={() => setShowQr(true)} title={'Xem / in mã QR bàn ' + activeTable.name}><QrCode className="tw:size-3.5" aria-hidden="true" />Mã QR</button>}<button disabled={busy} className={activeTable ? '' : 'order-refresh'} onClick={() => void reloadOrder()}>Tải lại</button>{editable && current && !legacy && <button className="danger pos-cancel" disabled={busy || remoteChange} onClick={() => setView('cancel')}>Hủy đơn</button>}</div>
     {remoteChange && <div className="remote-notice" role="alert">Đơn đã được sửa ở nơi khác. Các món đang chọn chưa bị xóa. <button disabled={busy} onClick={() => void reloadOrder()}>Nạp bản mới</button></div>}
     {notice && <p className="sales-notice" role="status">{notice}</p>}{error && <p className="error order-global-error" role="alert">{error}</p>}{refreshError && <p className="order-refresh-error" role="status">{refreshError}</p>}
     {view === 'cancel' ? <div className="pos-bill"><form onSubmit={e => { e.preventDefault(); void cancelOrder(cancelReason); }}><fieldset disabled={busy || remoteChange}><h3>Hủy đơn · {title}</h3><p>Chỉ hủy khi khách không dùng các món của đơn này. Lượng đã giữ được giải phóng; không ghi doanh thu.</p>{dirty && <p className="hint">Các món đang chọn chưa lưu cũng sẽ bị bỏ khi hủy đơn.</p>}<label>Lý do hủy<textarea required maxLength={500} rows={3} value={cancelReason} onChange={e => setCancelReason(e.target.value)} /></label><div className="dialog-actions"><button type="button" onClick={() => setView('order')}>Quay lại</button><button className="danger" disabled={!cancelReason.trim()}>Xác nhận hủy đơn</button></div></fieldset></form></div>
@@ -335,8 +341,8 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
     </div> : <div className="pos-workspace">
       <OrderMenu products={stockProducts} selected={selected} disabled={locked} full={lines.length >= 100} add={add} />
       <section className="pos-ticket" aria-label="Món của đơn">
-        <div className="pos-ticket-context">
-          {!current && !initialTableId ? (
+        {(!current && !initialTableId) ? (
+          <div className="pos-ticket-context">
             <label>
               Đơn cho
               <select disabled={locked} value={tableId} onChange={e => setTableId(e.target.value)}>
@@ -344,13 +350,13 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
                 {tables.filter(t => t.status === 'ACTIVE').map(t => <option key={t.id} value={t.id}>{t.area ? t.area + ' · ' : ''}{t.name}</option>)}
               </select>
             </label>
-          ) : (
-            <div className="pos-ticket-title-row">
-              <strong>{title}</strong>
-              {current && <small>{current.code}</small>}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : current ? (
+          <div className="pos-ticket-context pos-ticket-code-only">
+            <span>Mã đơn</span>
+            <strong className="tw:font-mono">{current.code}</strong>
+          </div>
+        ) : null}
 
         <div className="pos-member-collapsible">
           <button
@@ -384,17 +390,18 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
           )}
         </div>
 
-        <div className="pos-ticket-lines"><section className="choosing-order"><div className="order-section-label"><h3>{confirmed.length ? 'Đang chọn thêm' : 'Đang chọn'}</h3><span>{lines.length} dòng món</span></div>
-          {!lines.length && <p className="order-section-help">{confirmed.length ? 'Chọn món từ thực đơn bên trái để gọi thêm.' : 'Bấm món từ thực đơn bên trái để thêm vào đơn.'}</p>}
+        <div className="pos-ticket-lines">{(lines.length > 0 || !confirmed.length) && <section className="choosing-order"><div className="order-section-label"><h3>{confirmed.length ? 'Món gọi thêm' : 'Đang chọn'}</h3><span>{lines.length} món</span></div>
+          {!lines.length && <p className="order-section-help">Bấm món từ thực đơn bên trái để thêm vào đơn.</p>}
           {lines.map((l, i) => {
             const p = product(l.productId), name = p?.name || current?.lines.find(x => x.id === l.id)?.productName || 'Món đã ngừng bán';
             const q = positive(l.quantity) ? Number(l.quantity) : 0, left = Math.max(0, round(roomFor(l) - q));
-            return <article className={'pos-ticket-item' + (problems[i] ? ' has-problem' : '')} key={l.key}><div className="pos-item-heading"><div><strong>{name}</strong><small>{money(price(l))} / {p?.unit.symbol || current?.lines.find(x => x.id === l.id)?.product.unit.symbol}</small></div><button type="button" disabled={locked} className="pos-remove" aria-label={'Bỏ ' + name + ' đang chọn'} onClick={() => remove(l.key)}>×</button></div>
+            const thumb = resolveAssetUrl(p?.imageUrl);
+            return <article className={'pos-ticket-item' + (problems[i] ? ' has-problem' : '')} key={l.key}><div className="pos-item-heading"><div className="pos-item-meta">{thumb ? <img className="pos-item-thumb" src={thumb} alt="" /> : <span className="pos-item-thumb pos-item-thumb-fallback" aria-hidden="true">{name.trim().slice(0, 1).toUpperCase()}</span>}<div className="pos-item-title"><strong>{name}</strong><small>{money(price(l))} / {p?.unit.symbol || current?.lines.find(x => x.id === l.id)?.product.unit.symbol}</small></div></div><button type="button" disabled={locked} className="pos-remove" aria-label={'Bỏ ' + name + ' đang chọn'} onClick={() => remove(l.key)}>×</button></div>
               <div className="pos-item-quantity"><button type="button" disabled={locked || !q} aria-label={'Giảm ' + name} onClick={() => q <= 1 ? remove(l.key) : change(l.key, { quantity: String(round(q - 1)) })}>−</button><input aria-label={'Số lượng ' + name} aria-invalid={!!problems[i]} disabled={locked} type="number" min="0.001" max={roomFor(l)} step="0.001" value={l.quantity} onChange={e => change(l.key, { quantity: e.target.value })} /><button type="button" disabled={locked || !q || left <= 0} aria-label={'Tăng ' + name} onClick={() => change(l.key, { quantity: String(round(q + Math.min(1, left))) })}>+</button><strong>{money(q * Number(price(l)))}</strong></div>
               {problems[i] && <p className="order-line-error" role="status">{problems[i]}</p>}<details className="pos-line-note"><summary>{l.note ? 'Ghi chú: ' + l.note : '+ Ghi chú món'}</summary><input disabled={locked} aria-label={'Ghi chú ' + name} maxLength={500} placeholder="Ví dụ: ít cay…" value={l.note} onChange={e => change(l.key, { note: e.target.value })} /></details>
             </article>;
           })}
-        </section>{current && <ConfirmedItems sale={current} products={stockProducts} user={user} busy={locked} change={changeLine} />}</div>
+        </section>}{current && <ConfirmedItems sale={current} products={stockProducts} user={user} busy={locked} change={changeLine} />}</div>
         <div className="pos-ticket-footer">
           <div className="order-subtotal"><span>Tiền hàng</span><strong>{money(subtotal)}</strong></div>
           {code && <div className="order-subtotal"><span>Giảm dự kiến · {code}</span><strong>−{money(estimatedDiscount)}</strong></div>}
@@ -416,6 +423,14 @@ export default function SaleEditor({ sale, products, close, saved, tables, initi
         </div>
       </section>
     </div>}
+    {showQr && activeTable && (
+      <TableQrModal
+        tables={[activeTable]}
+        initialTableId={activeTable.id}
+        singleTableOnly
+        onClose={() => setShowQr(false)}
+      />
+    )}
   </Drawer>;
 }
 

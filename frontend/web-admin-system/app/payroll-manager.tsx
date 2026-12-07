@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: payroll-manager.tsx
  * VAI TRÒ: Màn hình quản lý Bảng lương hàng tháng theo bố cục Main–Subform (danh sách kỳ lương bên trái, bảng chi tiết dòng lương nhân viên bên phải), hỗ trợ tự tính lương + thưởng 2% doanh số, sửa nháp, chốt lương, xóa nháp, xuất Excel và in PDF.
@@ -250,9 +251,9 @@ export default function PayrollManager({
     // Chặn nếu không phải bản nháp; hỏi xác nhận vì chốt xong sẽ khóa chỉnh sửa
     if (!activeSheet || activeSheet.status !== 'DRAFT') return;
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Chốt chính thức bảng lương ${activeSheet.code}? Sau khi chốt sẽ khóa chỉnh sửa và ghi nhận vào Tổng chi hệ thống.`,
-      )
+      ))
     ) {
       return;
     }
@@ -283,7 +284,7 @@ export default function PayrollManager({
   async function handleDeleteDraft() {
     // Chỉ cho phép xóa bản nháp (DRAFT) sau khi người dùng xác nhận
     if (!activeSheet || activeSheet.status !== 'DRAFT') return;
-    if (!window.confirm(`Xóa bảng lương nháp ${activeSheet.code}?`)) return;
+    if (!(await confirmDialog(`Xóa bảng lương nháp ${activeSheet.code}?`))) return;
 
     setBusy(true);
     setError('');

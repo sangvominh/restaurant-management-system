@@ -1681,3 +1681,770 @@ body {
     flex-wrap: wrap;
   }
 }
+
+
+/* ============================================================================
+ * FLOOR TOOLBAR & SERVICE HUB — Flat, airy, no nested boxes/padding overload
+ * ============================================================================ */
+.panel.service-hub {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.floor-toolbar.floor-toolbar-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--shadcn-border, #e5e5e5);
+}
+
+.floor-areas {
+  display: flex;
+  flex-wrap: wrap;
+  overflow: visible;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.floor-areas button {
+  min-height: 32px;
+  padding: 4px 2px;
+  border-radius: 0 !important;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent !important;
+  color: var(--shadcn-muted-foreground, #666);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: none !important;
+}
+
+.floor-areas button:hover {
+  color: var(--shadcn-foreground, #171717);
+}
+
+.floor-areas button.active {
+  color: var(--shadcn-foreground, #171717);
+  border-bottom-color: var(--shadcn-foreground, #171717);
+  font-weight: 600;
+}
+
+.floor-areas .area-badge {
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--shadcn-muted-foreground, #888);
+  font-weight: 400;
+}
+
+.floor-areas .area-badge.busy,
+.floor-areas .area-badge.takeaway {
+  color: var(--shadcn-link, #2563eb);
+  font-weight: 600;
+}
+
+.floor-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.floor-inline-search {
+  height: 36px;
+  min-height: 36px;
+  width: 210px;
+  padding: 0 12px;
+  border-radius: 6px !important;
+  border: 1px solid var(--shadcn-input, #e5e5e5) !important;
+  background: var(--shadcn-card, #ffffff) !important;
+  color: var(--shadcn-foreground, #171717);
+  font-size: 13px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.floor-inline-search:focus {
+  outline: none;
+  border-color: var(--shadcn-ring, #171717) !important;
+  box-shadow: 0 0 0 2px rgba(23, 23, 23, 0.08);
+}
+
+.service-takeaway-cta {
+  height: 36px;
+  min-height: 36px;
+  margin-left: 0;
+  padding: 0 14px !important;
+  border-radius: 6px !important;
+  background: var(--shadcn-primary, #171717) !important;
+  border: 1px solid var(--shadcn-primary, #171717) !important;
+  color: var(--shadcn-primary-foreground, #ffffff) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+}
+
+.service-takeaway-cta:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+
+/* ============================================================================
+ * BUILDING OVERVIEW MAP & SMOOTH GPU ZOOM TRANSITIONS (60fps, zero lag)
+ * ============================================================================ */
+@keyframes floorZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes buildingZoomOut {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.floor-zoom-stage {
+  animation: floorZoomIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.building-map {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: buildingZoomOut 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.building-floor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.building-floor-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--shadcn-muted-foreground, #666);
+}
+
+.building-floor-header::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--shadcn-border, #e5e5e5);
+}
+
+.building-zones-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.building-zone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--shadcn-border, #e5e5e5);
+  background: var(--shadcn-card, #ffffff);
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 180ms ease,
+              box-shadow 180ms ease;
+}
+
+.building-zone-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--shadcn-foreground, #171717);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+
+.building-zone-card:active {
+  transform: scale(0.985);
+}
+
+.building-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.building-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--shadcn-foreground, #171717);
+}
+
+.building-zone-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.building-zone-stat {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--shadcn-muted-foreground, #666);
+}
+
+.building-zone-stat.busy {
+  color: var(--shadcn-link, #2563eb);
+  font-weight: 600;
+}
+
+.building-zone-mini-grid {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 7px;
+  background: var(--shadcn-muted, #f6f6f6);
+  min-height: 112px;
+}
+
+.mini-table {
+  border: 1px solid var(--shadcn-border, #dcdcdc);
+  border-radius: 5px;
+  background: var(--shadcn-card, #ffffff);
+  color: var(--shadcn-foreground, #171717);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 4px;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+}
+
+.mini-table:hover:not(:disabled) {
+  transform: scale(1.06);
+  border-color: var(--shadcn-foreground, #171717);
+}
+
+.mini-table.occupied {
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.mini-table.inactive {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.mini-table.matched {
+  outline: 2px solid #f59e0b;
+  outline-offset: 1px;
+  background: #fef3c7;
+}
+
+.building-zone-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--shadcn-muted-foreground, #888);
+}
+
+.building-zone-zoom-hint {
+  color: var(--shadcn-foreground, #171717);
+  font-weight: 500;
+  opacity: 0.7;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.building-zone-card:hover .building-zone-zoom-hint {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+
+/* ============================================================================
+ * 3D ISOMETRIC BUILDING CUTAWAY — Stacked architectural floor slabs (60fps GPU)
+ * ============================================================================ */
+.cutaway-scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 24px;
+  align-items: start;
+  padding: 8px 0 24px;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+  will-change: transform, opacity;
+}
+
+.cutaway-scene.is-flying {
+  transform: scale(1.12);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .cutaway-scene {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cutaway-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 520px;
+  padding: 28px 16px 40px;
+  perspective: 1400px;
+  overflow: visible;
+}
+
+.cutaway-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  max-width: 720px;
+}
+
+.cutaway-level {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.cutaway-level.is-hovered {
+  transform: translateY(-6px);
+}
+
+@media (max-width: 680px) {
+  .cutaway-level {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cutaway-level-tag {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cutaway-level-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--shadcn-foreground, #171717);
+  color: var(--shadcn-primary-foreground, #ffffff);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.cutaway-level-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cutaway-level-meta strong {
+  font-size: 13px;
+  color: var(--shadcn-foreground, #171717);
+}
+
+.cutaway-level-meta small {
+  font-size: 11.5px;
+  color: var(--shadcn-muted-foreground, #666);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mặt sàn lát cắt nghiêng 3D */
+.cutaway-slab-wrap {
+  perspective: 1100px;
+}
+
+.cutaway-slab {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--shadcn-card, #ffffff);
+  border: 1px solid #d4d4d8;
+  /* Hiệu ứng lát cắt kiến trúc 3D với độ dày mặt sàn */
+  transform: rotateX(34deg) rotateZ(-4deg);
+  transform-origin: center center;
+  box-shadow:
+    0 6px 0 0 #e4e4e7,
+    0 7px 0 0 #d4d4d8,
+    0 18px 28px -10px rgba(0, 0, 0, 0.14);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 240ms ease,
+              border-color 200ms ease;
+  will-change: transform;
+}
+
+.cutaway-level.is-hovered .cutaway-slab {
+  transform: rotateX(26deg) rotateZ(-2deg) translateY(-4px);
+  border-color: #a1a1aa;
+  box-shadow:
+    0 8px 0 0 #e4e4e7,
+    0 9px 0 0 #c4c4cc,
+    0 26px 36px -10px rgba(0, 0, 0, 0.18);
+}
+
+.cutaway-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1.5px solid color-mix(in srgb, var(--zone-color, #42688b) 28%, transparent);
+  background: color-mix(in srgb, var(--zone-color, #42688b) 6%, #ffffff);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 160ms ease,
+              background 160ms ease;
+}
+
+.cutaway-zone:hover,
+.cutaway-zone.is-active {
+  transform: translateY(-2px);
+  border-color: var(--zone-color, #42688b);
+  background: color-mix(in srgb, var(--zone-color, #42688b) 12%, #ffffff);
+}
+
+.cutaway-zone.has-match {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.cutaway-zone-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--shadcn-foreground, #171717);
+}
+
+.cutaway-zone-label small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--shadcn-muted-foreground, #666);
+  font-variant-numeric: tabular-nums;
+}
+
+.cutaway-zone-dots {
+  display: grid;
+  gap: 4px;
+  min-height: 54px;
+  padding: 4px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.cutaway-dot {
+  display: inline-block;
+  width: 100%;
+  height: 100%;
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 3px;
+  background: #e4e4e7;
+  border: 1px solid #d4d4d8;
+}
+
+.cutaway-dot.occupied {
+  background: #2563eb;
+  border-color: #1d4ed8;
+}
+
+.cutaway-dot.inactive {
+  background: transparent;
+  border: 1px dashed #a1a1aa;
+}
+
+.cutaway-dot.matched {
+  background: #f59e0b;
+  border-color: #d97706;
+}
+
+/* Cột phải: Điều hướng nhanh theo tầng */
+.cutaway-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-left: 16px;
+  border-left: 1px solid var(--shadcn-border, #e5e5e5);
+}
+
+.cutaway-sidebar-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cutaway-sidebar-head strong {
+  font-size: 14px;
+  color: var(--shadcn-foreground, #171717);
+}
+
+.cutaway-sidebar-head small {
+  font-size: 12px;
+  color: var(--shadcn-muted-foreground, #666);
+}
+
+.cutaway-sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cutaway-sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cutaway-sidebar-floor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--shadcn-muted-foreground, #888);
+  margin-bottom: 2px;
+}
+
+.cutaway-sidebar-floor span {
+  font-weight: 700;
+  color: var(--shadcn-foreground, #171717);
+}
+
+.cutaway-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--shadcn-foreground, #171717);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
+}
+
+.cutaway-nav-item:hover,
+.cutaway-nav-item.is-hovered {
+  background: var(--shadcn-muted, #f4f4f5);
+}
+
+.cutaway-nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.cutaway-nav-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cutaway-nav-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--shadcn-muted-foreground, #888);
+}
+
+.cutaway-nav-count.busy {
+  color: var(--shadcn-link, #2563eb);
+  font-weight: 600;
+}
+
+.cutaway-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--shadcn-border, #e5e5e5);
+  font-size: 11.5px;
+  color: var(--shadcn-muted-foreground, #666);
+}
+
+.cutaway-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cutaway-legend i.cutaway-dot {
+  width: 10px;
+  height: 10px;
+}
+
+
+/* ============================================================================
+ * 3D DIORAMA CUTAWAY IMAGE + INTERACTIVE PINS + TARGETED FLY-IN ZOOM (60fps)
+ * ============================================================================ */
+.cutaway-diorama-frame {
+  position: relative;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f0f0f0;
+  border: 1px solid var(--shadcn-border, #e5e5e5);
+}
+
+.cutaway-diorama-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  will-change: transform, opacity;
+}
+
+.cutaway-diorama-wrap.is-flying {
+  transform: scale(1.85);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cutaway-diorama-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+
+.diorama-pin {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px !important;
+  min-height: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  background: rgba(20, 20, 22, 0.82) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+              background 160ms ease,
+              border-color 160ms ease,
+              box-shadow 160ms ease;
+  will-change: transform;
+}
+
+.diorama-pin:hover,
+.diorama-pin.is-hovered {
+  transform: translate(-50%, -50%) scale(1.07) !important;
+  background: rgba(15, 15, 18, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.7) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  z-index: 6;
+}
+
+.diorama-pin:active {
+  transform: translate(-50%, -50%) scale(0.98) !important;
+}
+
+.diorama-pin.has-match {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.diorama-pin-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pin-color, #60a5fa);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.diorama-pin.is-busy .diorama-pin-dot {
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45);
+}
+
+.diorama-pin-label {
+  letter-spacing: -0.01em;
+}
+
+.diorama-pin-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.diorama-pin.is-busy .diorama-pin-count {
+  background: #2563eb;
+  color: #ffffff;
+}

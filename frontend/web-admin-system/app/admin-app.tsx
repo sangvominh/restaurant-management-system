@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: admin-app.tsx
  * VAI TRÒ: Khung ứng dụng chính của cổng Quản trị hệ thống (thanh điều hướng phân quyền theo vai trò, quản lý Tài khoản, Vai trò, Người sử dụng và nhúng các phân hệ Bảng lương, Khách thành viên, Báo cáo).
@@ -294,9 +295,9 @@ function CoreAdmin({
     // Lấy tên hiển thị đại diện và hỏi xác nhận trước khi xóa
     const label = row.username || row.name || row.code || '';
     if (
-      !window.confirm(
+      !(await confirmDialog(
         `Xóa “${label}”?${section === 'accounts' ? ' Thông tin người sử dụng và giao dịch được giữ lại.' : ''}`,
-      )
+      ))
     ) {
       return;
     }
@@ -1212,16 +1213,15 @@ function CoreSubform({
                   <div className="tw:grid tw:grid-cols-1 tw:gap-3 tw:sm:grid-cols-2">
                     <div className="tw:flex tw:flex-col tw:gap-1.5">
                       <label htmlFor="sub-emp-code" className="tw:text-xs tw:font-semibold tw:text-[#3f3f3f]">
-                        Mã nhân viên <span className="tw:text-[#c13515]">*</span>
+                        Mã nhân viên
                       </label>
                       <Input
                         id="sub-emp-code"
-                        required
-                        maxLength={50}
-                        placeholder="VD: NV001"
+                        readOnly
+                        disabled
+                        placeholder="Tự động sinh (VD: NV001)"
                         value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                        className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-white tw:px-3 tw:font-mono tw:text-sm tw:text-[#171717]"
+                        className="tw:h-9 tw:rounded-md tw:border-[#dddddd] tw:bg-[#f5f5f5] tw:px-3 tw:font-mono tw:text-sm tw:text-[#525252]"
                       />
                     </div>
 

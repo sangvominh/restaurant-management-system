@@ -4,7 +4,8 @@ import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import './shadcn.css';
 import './warehouse.css';
+import { ConfirmHost } from './confirm-dialog';
 export const metadata: Metadata = { title: 'bbqHouse · Kho & Chế biến' };
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="vi" className={`${GeistSans.variable} ${GeistMono.variable}`}><body>{children}</body></html>;
+  return <html lang="vi" className={`${GeistSans.variable} ${GeistMono.variable}`}><body>{children}<ConfirmHost /></body></html>;
 }

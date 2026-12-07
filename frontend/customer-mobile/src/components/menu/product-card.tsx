@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ControlSize, Spacing, Typography } from '@/constants/theme';
+import { ControlSize, Radius, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { MenuProduct } from '@/types/menu';
 import { formatVnd, isWeightOrVolumeUnit } from '@/utils/format';
@@ -26,24 +26,36 @@ export function ProductCard({
 }: ProductCardProps) {
   const theme = useTheme();
   const showUnitInStepper = isWeightOrVolumeUnit(product.unit.symbol);
+  const isSoldOut = !product.inStock;
 
   return (
-    <View style={[styles.row, quantityInCart > 0 && styles.rowWithQuantity]}>
+    <View
+      style={[
+        styles.row,
+        quantityInCart > 0 && styles.rowWithQuantity,
+        isSoldOut && [styles.rowSealed, { backgroundColor: theme.backgroundElement }],
+      ]}>
       <Pressable
         onPress={() => onPress(product)}
         accessibilityRole="button"
-        accessibilityLabel={`Xem chi tiết món ${product.name}`}
-        style={({ pressed }) => [styles.dish, pressed && { opacity: 0.75 }]}>
+        accessibilityLabel={
+          isSoldOut ? `${product.name} — Tạm hết` : `Xem chi tiết món ${product.name}`
+        }
+        style={({ pressed }) => [
+          styles.dish,
+          pressed && { backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: Radius.md },
+        ]}>
         <DishThumbnail
           name={product.name}
           code={product.code}
           categoryName={product.category.name}
           imageUrl={product.imageUrl}
           inStock={product.inStock}
-          size={72}
+          showSoldOutBadge={false}
+          size={62}
         />
         <View style={styles.meta}>
-          <Text numberOfLines={2} style={[Typography.caption, { color: theme.ink }]}>
+          <Text numberOfLines={2} style={[styles.name, { color: theme.ink }]}>
             {product.name}
           </Text>
           <Text style={[styles.price, { color: theme.ink }]}>
@@ -52,27 +64,35 @@ export function ProductCard({
               {' / '}{product.unit.symbol}
             </Text>
           </Text>
-          <StockBadge
-            available={product.available}
-            unitSymbol={product.unit.symbol}
-            inStock={product.inStock}
-            compact
-          />
+          {!isSoldOut ? (
+            <StockBadge
+              available={product.available}
+              unitSymbol={product.unit.symbol}
+              inStock={product.inStock}
+              compact
+            />
+          ) : null}
         </View>
       </Pressable>
 
-      <View style={[styles.quantity, quantityInCart > 0 && styles.expandedQuantity]}>
-        <QuantityStepper
-          quantity={quantityInCart}
-          available={product.available}
-          unitSymbol={product.unit.symbol}
-          inStock={product.inStock}
-          size="compact"
-          showUnit={showUnitInStepper}
-          onIncrement={() => onIncrement(product)}
-          onDecrement={() => onDecrement(product)}
-        />
-      </View>
+      {isSoldOut ? (
+        <View style={[styles.sealedBadge, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+          <Text style={[styles.sealedBadgeText, { color: theme.textMuted }]}>Tạm hết</Text>
+        </View>
+      ) : (
+        <View style={[styles.quantity, quantityInCart > 0 && styles.expandedQuantity]}>
+          <QuantityStepper
+            quantity={quantityInCart}
+            available={product.available}
+            unitSymbol={product.unit.symbol}
+            inStock={product.inStock}
+            size="compact"
+            showUnit={showUnitInStepper}
+            onIncrement={() => onIncrement(product)}
+            onDecrement={() => onDecrement(product)}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -81,27 +101,46 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 88,
-    paddingVertical: Spacing.sm,
+    minHeight: 76,
+    paddingVertical: 8,
     paddingLeft: Spacing.sm,
-    paddingRight: Spacing.xs,
+    paddingRight: 6,
     gap: Spacing.xs,
   },
   rowWithQuantity: {
     flexDirection: 'column',
     alignItems: 'stretch',
   },
+  rowSealed: {
+    opacity: 0.46,
+  },
+  sealedBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignSelf: 'center',
+  },
+  sealedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
   dish: {
     flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: 10,
   },
   meta: {
     flex: 1,
-    gap: Spacing.xs,
+    gap: 3,
     alignItems: 'flex-start',
+  },
+  name: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
   },
   quantity: {
     minWidth: ControlSize.touch,

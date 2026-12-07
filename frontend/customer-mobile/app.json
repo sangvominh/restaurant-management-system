@@ -34,7 +34,13 @@
         }
       ],
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép bbqHouse dùng camera để quét mã QR cố định tại bàn."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

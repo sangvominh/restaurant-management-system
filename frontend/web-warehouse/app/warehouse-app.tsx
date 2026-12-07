@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: warehouse-app.tsx
  * VAI TRÒ: Khung ứng dụng chính của cổng Kho & Chế biến: thanh điều hướng theo quyền, chuyển đổi giữa các phân hệ nghiệp vụ và màn hình quản lý Danh mục (đơn vị, phân loại, NVL, NCC, thành phẩm).
@@ -57,7 +58,7 @@ export default function WarehouseApp({ user, logout, busy }: { user: User; logou
   const pager = usePagination(rows, `${section}:${search}:${filter}`);
   /** Xóa một bản ghi danh mục sau khi người dùng xác nhận và tải lại danh sách mới. */
   async function remove(row: CatalogItem) {
-    if (!window.confirm(`Xóa ${row.name}? Bản ghi đã được sử dụng trong nghiệp vụ sẽ không xóa được.`)) return;
+    if (!(await confirmDialog(`Xóa ${row.name}? Bản ghi đã được sử dụng trong nghiệp vụ sẽ không xóa được.`))) return;
     setDeleting(row.id); setError('');
     try {
       // Gọi api (từ catalog-api.ts) gửi DELETE xóa bản ghi danh mục theo loại section và id

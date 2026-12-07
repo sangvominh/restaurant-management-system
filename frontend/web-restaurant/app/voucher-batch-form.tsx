@@ -9,6 +9,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { api } from './sales-api';
 import { shiftDay, todayVN } from './sales-dates';
+import DateInputVN from './date-input-vn';
 import './sales-pickers.css';
 
 export type IssuedBatch = { created: number; prefix: string };
@@ -118,11 +119,11 @@ export default function VoucherBatchForm({ hidden, busy, onPendingChange, onIssu
         </label>
         <label>
           Bắt đầu
-          <input required type="date" value={values.startAt} onChange={e => update('startAt', e.target.value)} />
+          <DateInputVN required aria-label="Bắt đầu" value={values.startAt} onChange={v => update('startAt', v)} />
         </label>
         <label>
           Kết thúc
-          <input required type="date" min={values.startAt} value={values.endAt} onChange={e => update('endAt', e.target.value)} />
+          <DateInputVN required aria-label="Kết thúc" min={values.startAt} value={values.endAt} onChange={v => update('endAt', v)} />
         </label>
         {values.prefix && !validPrefix && <small className="promotion-wide">Tiền tố chỉ dùng chữ A–Z, số, dấu gạch ngang và gạch dưới.</small>}
         {validPrefix && validCount && (

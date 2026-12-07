@@ -12,6 +12,8 @@ npm --prefix backend install
 npm --prefix frontend/web-admin-system install
 npm --prefix frontend/web-warehouse install
 npm --prefix frontend/web-restaurant install
+npm --prefix frontend/customer-web install
+npm --prefix frontend/customer-mobile install
 ```
 
 Tạo `backend/.env` từ `backend/.env.example` nếu chưa có. Giữ cấu hình DB local trong mẫu; tự đặt `INITIAL_ADMIN_USERNAME` và `INITIAL_ADMIN_PASSWORD` (8–128 ký tự). Không đưa file .env lên Git.
@@ -38,13 +40,29 @@ npm --prefix frontend/web-admin-system run dev
 npm --prefix frontend/web-warehouse run dev
 npm --prefix frontend/web-restaurant run dev
 npm --prefix frontend/customer-web run dev
+npm --prefix frontend/customer-mobile run start
 ```
 
 - Admin: http://localhost:3004
 - Kho & Chế biến: http://localhost:3001
 - Nhà hàng: http://localhost:3002
-- web khách hàng: http://localhost:3003
+- Web khách hàng: http://localhost:3003
+- App mobile khách hàng (Expo): quét mã QR trên terminal bằng ứng dụng **Expo Go** (Android/iOS cùng Wi-Fi), hoặc bấm phím `w` để mở bản Web (`http://localhost:8081`), phím `a` để mở Android Emulator.
 - Backend: http://localhost:3000
+
+### Mở App Mobile khách hàng (`frontend/customer-mobile`)
+
+1. Đảm bảo Backend đang chạy ở cổng `3000`.
+2. Mở một terminal mới và chạy:
+   ```powershell
+   npm --prefix frontend/customer-mobile run start
+   ```
+3. Chọn 1 trong 3 cách xem:
+   - **Trên điện thoại thật (khuyên dùng):** Cài ứng dụng **Expo Go** (App Store / Google Play), đảm bảo điện thoại và máy tính dùng chung Wi-Fi, rồi quét mã QR hiện trên terminal.
+   - **Trên trình duyệt máy tính:** Nhấn phím `w` trong terminal (hoặc chạy `npm --prefix frontend/customer-mobile run web`), sau đó mở DevTools (`F12`) bật chế độ điện thoại để xem như app.
+   - **Trên máy ảo Android:** Mở Android Studio Emulator trước rồi nhấn phím `a` trong terminal (hoặc chạy `npm --prefix frontend/customer-mobile run android`).
+4. **Cấu hình API (nếu cần):** App tự nhận IP LAN của máy tính khi dùng Expo Go. Nếu muốn trỏ cố định (ví dụ backend chạy IP riêng hoặc Render), đặt `EXPO_PUBLIC_API_URL=http://<IP-máy-tính>:3000` trong `frontend/customer-mobile/.env.local` rồi khởi động lại Expo.
+5. **Đồng bộ ảnh món ăn:** Ảnh lưu tại `backend/uploads/products/` và phục vụ qua `/uploads/products/...`. Quản lý có thể tải ảnh trực tiếp tại `web-restaurant` (**Cài đặt → Giá bán & Ảnh món → Ảnh & Mô tả**) hoặc chạy `node scripts/sync-product-images.mjs` trong thư mục `backend` để tự tải ảnh mẫu cho các món chưa có ảnh.
 
 Frontend mặc định gọi backend local. Nếu đổi địa chỉ, đặt `NEXT_PUBLIC_API_URL` trong .env.local của frontend và thêm địa chỉ frontend vào `CORS_ORIGIN` trong backend/.env, rồi chạy lại ứng dụng.
 

@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: receipt-workspace.tsx
  * VAI TRÒ: Không gian làm việc quản lý phiếu nhập kho (dùng chung cho cả Phiếu nhập nguyên liệu và Phiếu nhập thành phẩm mua sẵn) gồm danh sách, lọc nâng cao, xem nhanh, ghi sổ và xuất Excel.
@@ -151,7 +152,7 @@ export default function ReceiptWorkspace({ kind, user }: { kind: ReceiptKind; us
   // [REALTIME-SYNC]: Ghi nghiệp vụ xuống DB và đồng bộ lại dữ liệu thực tế ngay lập tức (không dùng cache cũ trong phiên làm việc)
   async function changeStatus(doc: Receipt, post: boolean) {
     const message = post ? `Xác nhận ghi sổ ${doc.code} và tăng tồn kho?` : `Xóa phiếu nháp ${doc.code}?`;
-    if (!window.confirm(message)) return;
+    if (!(await confirmDialog(message))) return;
     setBusy(true);
     try {
       // Gọi api (từ catalog-api.ts): POST .../post nếu ghi sổ, ngược lại DELETE xóa nháp

@@ -6,7 +6,7 @@
  *   `TablesPanel`, `SalesOrders`, `StoreInventory`, `SalesReport`, `PromotionsManager`, `SalesSettings` và modal `SaleEditor`.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { api, can, type Product, type Sale, type User, type DiningTable } from './sales-api';
+import { api, can, money, type CustomerOrder, type Product, type Sale, type User, type DiningTable } from './sales-api';
 import TablesPanel from './tables-panel';
 import SalesOrders from './sales-orders';
 import SalesReport from './sales-report';
@@ -14,7 +14,7 @@ import PromotionsManager from './promotions-manager';
 import SalesSettings from './sales-settings';
 import StoreInventory from './store-inventory';
 import SaleEditor from './sale-editor';
-import { AppIcon } from './document-ui';
+import { AppIcon, Drawer } from './document-ui';
 import { Button } from '@/components/ui/button';
 import './sales-management.css';
 type Tab = 'tables' | 'sales' | 'store' | 'reports' | 'settings' | 'promotions';
@@ -25,25 +25,63 @@ const workspaceContainer = 'tw:w-full tw:max-w-[1440px] tw:mx-auto tw:px-6';
 export default function SalesApp({ user, logout, logoutBusy }: { user: User; logout: () => Promise<void>; logoutBusy: boolean }) {
  // State tab đang chọn ('tables' | 'sales' | 'store' | 'reports' | 'settings' | 'promotions')
  const [tab,setTab]=useState<Tab>('tables');
- // State lưu dữ liệu dùng chung toàn ứng dụng: danh sách món (products), đơn đang mở (sales), sơ đồ bàn (tables)
- const [products,setProducts]=useState<Product[]>([]),[sales,setSales]=useState<Sale[]>([]),[tables,setTables]=useState<DiningTable[]>([]);
+ // State lưu dữ liệu dùng chung toàn ứng dụng: danh sách món (products), đơn đang mở (sales), sơ đồ bàn (tables), đơn khách từ mobile chờ duyệt (pendingOrders)
+ const [products,setProducts]=useState<Product[]>([]),[sales,setSales]=useState<Sale[]>([]),[tables,setTables]=useState<DiningTable[]>([]),[pendingOrders,setPendingOrders]=useState<CustomerOrder[]>([]);
+ const [orderActionBusy,setOrderActionBusy]=useState<string>('');
+ const [showPendingDrawer,setShowPendingDrawer]=useState(false);
  // State loading lần đầu và thông báo lỗi tải dữ liệu
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  // State điều khiển mở hộp thoại POS: undefined = đóng, null = tạo đơn mới, Sale = mở đơn đã có; initialTableId = bàn gắn sẵn khi tạo đơn
  const [editing,setEditing]=useState<Sale|null|undefined>(),[initialTableId,setInitialTable]=useState('');
- // Bước 1: Hàm tải đồng thời danh sách sản phẩm, đơn đang mở và sơ đồ bàn từ Backend
+ // Bước 1: Hàm tải đồng thời danh sách sản phẩm, đơn đang mở, sơ đồ bàn và đơn khách từ mobile chờ duyệt
  const load=useCallback(async(quiet=false)=>{
   // Nếu không phải tải ngầm (quiet=false) thì bật trạng thái loading và xóa lỗi cũ
   if(!quiet)setLoading(true);setError('');
-  // [REALTIME-SYNC]: Gọi hàm api() từ sales-api.ts chạy song song 3 request GET để lấy tồn món, đơn đang mở và sơ đồ bàn mới nhất từ DB
-  try{const [p,s,t]=await Promise.all([api<Product[]>('products'),api<Sale[]>('sales?status=OPEN'),api<DiningTable[]>('tables')]);setProducts(p);setSales(s);setTables(t);}
+  // [REALTIME-SYNC]: Chạy song song 4 request GET để đồng bộ tồn món, đơn đang mở, sơ đồ bàn và đơn khách từ app mobile
+  try{
+    const [p,s,t,co]=await Promise.all([
+      api<Product[]>('products'),
+      api<Sale[]>('sales?status=OPEN'),
+      api<DiningTable[]>('tables'),
+      api<CustomerOrder[]>('customer-orders?status=PENDING').catch(() => [] as CustomerOrder[]),
+    ]);
+    setProducts(p);setSales(s);setTables(t);setPendingOrders(co);
+  }
   // Nếu gọi API lỗi thì lưu thông báo lỗi vào state error để hiển thị thanh cảnh báo kèm nút "Tải lại"
   catch(e){setError(e instanceof Error?e.message:'Không tải được dữ liệu');throw e;}finally{if(!quiet)setLoading(false);}
  },[]);
  // Bước 2: Effect chạy 1 lần khi mount component để tải toàn bộ dữ liệu khởi tạo
  useEffect(()=>{void load().catch(()=>{});},[load]);
- // Bước 3: Effect tạo bộ đếm polling 30 giây/lần để đồng bộ ngầm khi đang xem tab chính (tạm dừng nếu đang mở SaleEditor hoặc tab trình duyệt bị ẩn)
- useEffect(()=>{if(editing!==undefined)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void load(true).catch(()=>{});},30000);return()=>clearInterval(timer);},[load,editing]);
+ // Bước 3: Tự động đồng bộ mỗi 6 giây khi tab đang mở để nhận đơn khách từ mobile gần như tức thì
+ useEffect(()=>{if(editing!==undefined)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void load(true).catch(()=>{});},6000);return()=>clearInterval(timer);},[load,editing]);
+ // Duyệt đơn khách từ mobile -> tạo/gộp hóa đơn CONFIRMED trên bàn tương ứng và giữ tồn kho
+ async function approveCustomerOrder(order: CustomerOrder) {
+   setOrderActionBusy(order.id);
+   setError('');
+   try {
+     await api(`customer-orders/${order.id}/approve`, 'POST');
+     await load(true);
+   } catch (e) {
+     setError(e instanceof Error ? e.message : 'Không duyệt được đơn khách');
+   } finally {
+     setOrderActionBusy('');
+   }
+ }
+ // Từ chối đơn khách từ mobile kèm lý do
+ async function rejectCustomerOrder(order: CustomerOrder) {
+   const reason = window.prompt('Nhập lý do từ chối đơn khách:', 'Món tạm hết hoặc bàn chưa sẵn sàng');
+   if (reason === null) return;
+   setOrderActionBusy(order.id);
+   setError('');
+   try {
+     await api(`customer-orders/${order.id}/reject`, 'POST', { reason: reason.trim() || 'Nhà hàng chưa thể phục vụ đơn này' });
+     await load(true);
+   } catch (e) {
+     setError(e instanceof Error ? e.message : 'Không từ chối được đơn khách');
+   } finally {
+     setOrderActionBusy('');
+   }
+ }
  // [REALTIME-SYNC]: Callback truyền cho các màn hình con để đồng bộ lại dữ liệu ngầm (quiet=true) ngay sau khi ghi thay đổi
  const saved=()=>load(true);
  // Bảng ánh xạ mã tab sang tên tiếng Việt hiển thị trên thanh điều hướng
@@ -84,9 +122,13 @@ export default function SalesApp({ user, logout, logoutBusy }: { user: User; log
        ))}
      </nav>
      <div className="tw:flex tw:ml-2 tw:shrink-0 tw:items-center tw:gap-2">
-       <div className="tw:hidden tw:max-w-36 tw:text-right tw:lg:block">
+       <div className="tw:hidden tw:max-w-40 tw:text-right tw:lg:block">
          <strong className="tw:block tw:truncate tw:text-label-sm" title={user.name}>{user.name}</strong>
-         <small className="tw:m-0 tw:block tw:truncate tw:text-xs tw:text-muted-foreground tw:tabular-nums" title={user.username}>{user.username}</small>
+         <small className="tw:m-0 tw:block tw:truncate tw:text-xs tw:text-muted-foreground tw:tabular-nums" title={user.username}>
+           {user.name.trim().toLowerCase() === user.username.trim().toLowerCase()
+             ? (user.roleName || 'Quản trị viên')
+             : `@${user.username}`}
+         </small>
        </div>
        <Button type="button" variant="outline" size="sm" disabled={logoutBusy} onClick={()=>void logout()}>Đăng xuất</Button>
      </div>
@@ -95,6 +137,22 @@ export default function SalesApp({ user, logout, logoutBusy }: { user: User; log
  <main className={`${workspaceContainer} tw:py-6`}>
    <h1 className="sr-only">{labels[tab]}</h1>
    {error && <div className="error" role="alert">{error} <button onClick={() => void load().catch(() => {})}>Tải lại</button></div>}
+   {!loading && pendingOrders.length > 0 && (
+     <div className="tw:mb-4 tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:rounded-lg tw:border tw:border-orange-200 tw:bg-orange-50 tw:px-3.5 tw:py-2.5">
+       <div className="tw:flex tw:items-center tw:gap-2.5">
+         <span className="tw:inline-flex tw:h-2.5 tw:w-2.5 tw:rounded-full tw:bg-orange-500" />
+         <span className="tw:text-sm tw:font-semibold tw:text-orange-950">
+           Có <strong>{pendingOrders.length}</strong> đơn khách đặt từ Mobile chờ duyệt
+         </span>
+         <span className="tw:hidden tw:text-xs tw:text-orange-700 sm:tw:inline">
+           (Mới nhất: {pendingOrders[0].table ? `Bàn ${pendingOrders[0].table.name}` : 'Mang đi'} · {money(pendingOrders[0].total)})
+         </span>
+       </div>
+       <Button type="button" size="sm" onClick={() => setShowPendingDrawer(true)}>
+         Xem &amp; duyệt ({pendingOrders.length})
+       </Button>
+     </div>
+   )}
    {loading && <p className="empty">Đang tải…</p>}
    {!loading && tab === 'store' && <StoreInventory />}
    {!loading && tab === 'settings' && <SalesSettings saved={saved} tables={tables} sales={sales} user={user} loadingTables={loading} open={setEditing} create={create} />}
@@ -104,6 +162,56 @@ export default function SalesApp({ user, logout, logoutBusy }: { user: User; log
    {!loading && tab === 'tables' && <TablesPanel tables={tables} sales={sales} user={user} loading={loading} saved={saved} open={setEditing} create={create} />}
  </main>
  {editing!==undefined&&<SaleEditor user={user} sale={editing} products={products} tables={tables.filter(t=>!sales.some(s=>s.tableId===t.id&&['DRAFT','CONFIRMED'].includes(s.status))||t.id===editing?.tableId)} initialTableId={initialTableId} close={()=>setEditing(undefined)} saved={saved}/>}
+ {showPendingDrawer && (
+   <Drawer title={`Đơn khách Mobile chờ duyệt (${pendingOrders.length})`} locked={Boolean(orderActionBusy)} onClose={() => setShowPendingDrawer(false)}>
+     <div className="tw:space-y-3">
+       {pendingOrders.length === 0 ? (
+         <p className="empty">Không còn đơn chờ duyệt.</p>
+       ) : (
+         pendingOrders.map(order => {
+           const busy = orderActionBusy === order.id;
+           return (
+             <div key={order.id} className="tw:rounded-lg tw:border tw:border-neutral-200 tw:bg-white tw:p-3.5 tw:space-y-2">
+               <div className="tw:flex tw:items-center tw:justify-between tw:gap-2">
+                 <span className="tw:rounded-md tw:bg-orange-100 tw:px-2 tw:py-0.5 tw:text-xs tw:font-bold tw:text-orange-800">
+                   {order.table ? `Bàn ${order.table.name}${order.table.area ? ` · ${order.table.area}` : ''}` : 'Đặt mang đi'}
+                 </span>
+                 <span className="tw:text-xs tw:text-neutral-500">{order.code}</span>
+               </div>
+               {(order.customerName || order.customerPhone) && (
+                 <p className="tw:m-0 tw:text-xs tw:text-neutral-600">
+                   Khách: <strong>{order.customerName || 'Khách lẻ'}</strong>{order.customerPhone ? ` · ${order.customerPhone}` : ''}
+                 </p>
+               )}
+               <ul className="tw:m-0 tw:list-none tw:space-y-0.5 tw:p-0 tw:text-xs tw:text-neutral-800">
+                 {order.lines.map(line => (
+                   <li key={line.id}>
+                     <strong>{Number(line.quantity)} {line.unitSymbol}</strong> × {line.productName}
+                     {line.note ? <span className="tw:text-neutral-500"> ({line.note})</span> : null}
+                   </li>
+                 ))}
+               </ul>
+               {order.note && <p className="tw:m-0 tw:text-xs tw:italic tw:text-neutral-600">Ghi chú: {order.note}</p>}
+               <div className="tw:flex tw:items-center tw:justify-between tw:pt-1">
+                 <strong className="tw:text-sm tw:text-neutral-950">{money(order.total)}</strong>
+                 {can(user, 'sale:create') && (
+                   <div className="tw:flex tw:items-center tw:gap-2">
+                     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void rejectCustomerOrder(order)}>
+                       Từ chối
+                     </Button>
+                     <Button type="button" size="sm" disabled={busy} onClick={() => void approveCustomerOrder(order)}>
+                       {busy ? 'Đang duyệt…' : 'Duyệt & Mở bàn'}
+                     </Button>
+                   </div>
+                 )}
+               </div>
+             </div>
+           );
+         })
+       )}
+     </div>
+   </Drawer>
+ )}
  </div>;
 }
 

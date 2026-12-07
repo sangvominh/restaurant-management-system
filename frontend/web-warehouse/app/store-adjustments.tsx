@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: store-adjustments.tsx
  * VAI TRÒ: Danh sách và xử lý duyệt/từ chối các đề nghị hoàn hàng về kho hoặc báo hủy/hao hụt thành phẩm gửi từ phía cửa hàng (web-restaurant).
@@ -16,7 +17,7 @@ export default function StoreAdjustments() {
   useEffect(() => { const initial = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(initial); }, [load]);
   /** Duyệt hoặc từ chối một đề nghị hoàn/hủy sau khi xác nhận, sau đó tải lại danh sách. */
   async function review(doc: Doc, action: 'approve' | 'reject') {
-    if (!window.confirm(action === 'reject' ? 'Từ chối đề nghị?' : doc.kind === 'RETURN' ? 'Đã kiểm tra chất lượng và nhận hàng hoàn? Cửa hàng giảm, kho tăng.' : 'Xác nhận hủy/hao hụt tại cửa hàng? Lượng này không được nhập lại kho.')) return;
+    if (!(await confirmDialog(action === 'reject' ? 'Từ chối đề nghị?' : doc.kind === 'RETURN' ? 'Đã kiểm tra chất lượng và nhận hàng hoàn? Cửa hàng giảm, kho tăng.' : 'Xác nhận hủy/hao hụt tại cửa hàng? Lượng này không được nhập lại kho.'))) return;
     setBusy(true); setError('');
     // [REALTIME-SYNC]: Ghi nhận kết quả duyệt/từ chối xuống DB và tải lại danh sách đề nghị
     try { await api('store/adjustments/' + doc.id + '/' + action, 'POST'); await load(); } catch (e) { setError(e instanceof Error ? e.message : 'Không duyệt được'); } finally { setBusy(false); }

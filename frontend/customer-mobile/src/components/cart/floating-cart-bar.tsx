@@ -1,16 +1,17 @@
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AirbnbColors, ControlSize, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
+import { AirbnbColors, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
 import { formatVnd } from '@/utils/format';
 
 export interface FloatingCartBarProps {
   onPress: () => void;
+  embedded?: boolean;
 }
 
-export function FloatingCartBar({ onPress }: FloatingCartBarProps) {
+export function FloatingCartBar({ onPress, embedded = false }: FloatingCartBarProps) {
   const theme = useTheme();
   const { lineCount, subtotal, hasStockIssues } = useCart();
 
@@ -18,56 +19,97 @@ export function FloatingCartBar({ onPress }: FloatingCartBarProps) {
     return null;
   }
 
-  const contextSubtitle = hasStockIssues
-    ? 'Kiểm tra lại số lượng tồn kho'
-    : 'Giỏ hàng của bạn';
-
-  return (
-    <View style={styles.wrapper}>
-      <View style={[styles.bar, Shadows.raised, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <View style={styles.leftSection}>
-          <View style={[styles.countBadge, { backgroundColor: theme.primarySoft }]}>
-            <SymbolView name={{ ios: 'bag', android: 'shopping_bag', web: 'shopping_bag' }} size={22} tintColor={theme.primary} />
-            <Text style={[styles.countText, { color: theme.text }]}>{lineCount}</Text>
-          </View>
-          <View style={styles.metaColumn}>
-            <Text numberOfLines={1} style={[Typography.captionSm, { color: hasStockIssues ? theme.dangerText : theme.textMuted }]}>
-              {contextSubtitle}
-            </Text>
-            <Text style={[styles.totalText, { color: theme.ink }]}>{formatVnd(subtotal)}</Text>
+  const content = (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Xem giỏ hàng gồm ${lineCount} món, tạm tính ${formatVnd(subtotal)}`}
+      style={({ pressed }) => [
+        embedded
+          ? styles.embeddedBar
+          : [styles.bar, Shadows.raised, { backgroundColor: theme.surface, borderColor: theme.border }],
+        pressed && { opacity: 0.92 },
+      ]}>
+      <View style={styles.leftSection}>
+        <View style={styles.iconWrap}>
+          <SymbolView
+            name={{ ios: 'bag.fill', android: 'shopping_bag', web: 'shopping_bag' }}
+            size={19}
+            tintColor={theme.primary}
+          />
+          <View style={[styles.countPill, { backgroundColor: theme.primary }]}>
+            <Text style={styles.countText}>{lineCount}</Text>
           </View>
         </View>
-
-        <Pressable
-          onPress={onPress}
-          accessibilityRole="button"
-          accessibilityLabel={`Xem giỏ hàng gồm ${lineCount} món, tạm tính ${formatVnd(subtotal)}`}
-          style={({ pressed }) => [
-            styles.rightPill,
-            { backgroundColor: pressed ? theme.primaryPressed : theme.primary },
-          ]}>
-          <Text style={styles.buttonText}>Xem giỏ</Text>
-        </Pressable>
+        <View style={styles.metaColumn}>
+          <Text style={[styles.totalText, { color: '#111111' }]}>{formatVnd(subtotal)}</Text>
+          {hasStockIssues ? (
+            <Text numberOfLines={1} style={[Typography.captionSm, { color: theme.dangerText }]}>
+              Kiểm tra lại tồn kho
+            </Text>
+          ) : null}
+        </View>
       </View>
-    </View>
+
+      {embedded ? (
+        <View style={styles.inlineAction}>
+          <Text style={[styles.inlineActionText, { color: theme.primary }]}>Xem giỏ</Text>
+          <SymbolView
+            name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+            size={13}
+            tintColor={theme.primary}
+          />
+        </View>
+      ) : (
+        <View style={[styles.rightPill, { backgroundColor: theme.primary }]}>
+          <Text style={styles.buttonText}>Xem giỏ</Text>
+        </View>
+      )}
+    </Pressable>
   );
+
+  if (embedded) {
+    return content;
+  }
+
+  return <View style={styles.wrapper}>{content}</View>;
 }
 
 const styles = StyleSheet.create({
   wrapper: {
-    paddingHorizontal: Spacing.base,
-    paddingBottom: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.xs,
     paddingTop: Spacing.xs,
   },
   bar: {
-    minHeight: 62,
+    minHeight: 54,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.sm,
-    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
     borderWidth: StyleSheet.hairlineWidth,
     gap: Spacing.sm,
+  },
+  embeddedBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.base,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255,255,255,0.52)',
+    gap: Spacing.sm,
+  },
+  inlineAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  inlineActionText: {
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   leftSection: {
     flexDirection: 'row',
@@ -75,44 +117,56 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     flex: 1,
   },
-  countBadge: {
-    minWidth: Spacing.xl,
-    minHeight: Spacing.xl,
-    paddingHorizontal: Spacing.xs,
-    borderRadius: Radius.full,
-    width: 45,
-    height: 45,
+  iconWrap: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPill: {
+    position: 'absolute',
+    right: -4,
+    top: -2,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   countText: {
-    ...Typography.badge,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    paddingHorizontal: 4,
-    borderRadius: 9,
-    backgroundColor: '#ffedd5',
+    color: '#fff',
+    fontSize: 9.5,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   metaColumn: {
     flex: 1,
     minWidth: 0,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  totalChip: {
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
   },
   rightPill: {
-    minHeight: ControlSize.touch,
+    minHeight: 38,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
     borderRadius: Radius.full,
   },
   totalText: {
-    ...Typography.titleMd,
+    fontSize: 15,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   buttonText: {
-    ...Typography.buttonSm,
+    fontSize: 13,
+    fontWeight: '700',
     color: AirbnbColors.onPrimary,
   },
 });

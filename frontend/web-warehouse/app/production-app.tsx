@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: production-app.tsx
  * VAI TRÒ: Không gian quản lý khu chế biến gồm 2 chế độ: Công thức/Định mức BOM (`mode="boms"`) và Lệnh chế biến (`mode="orders"`), kèm hộp thoại tạo/sửa công thức và giao lệnh sản xuất.
@@ -57,7 +58,7 @@ export default function ProductionApp({ user, mode }: { user: User; mode: 'boms'
   useEffect(() => { if (mode !== 'orders' || busy || newOrder || editing !== undefined) return; const timer = setInterval(() => void load(true), 15000); return () => clearInterval(timer); }, [load, mode, busy, newOrder, editing]);
   /** Thực thi thao tác kích hoạt hoặc xóa công thức nháp sau khi xác nhận, sau đó tải lại dữ liệu mới. */
   async function action(path: string, method = 'POST', message: string) {
-    if (!window.confirm(message)) return;
+    if (!(await confirmDialog(message))) return;
     setBusy(true); setError('');
     // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) thực thi thao tác xuống DB rồi tải lại danh sách BOM/lệnh mới nhất
     try { await api(path, method); await load(); } catch (e) { setError(e instanceof Error ? e.message : 'Không thực hiện được'); } finally { setBusy(false); }

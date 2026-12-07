@@ -1,10 +1,50 @@
+import * as Linking from 'expo-linking';
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { Colors, MaxContentWidth, SheetCornerRadius } from '@/constants/theme';
-import { CartProvider } from '@/context/cart-context';
+import { CartProvider, useCart } from '@/context/cart-context';
+import { lookupDiningTable } from '@/services/menu-api';
+
+function extractTableCodeFromUrl(url: string): string | null {
+  try {
+    const parsed = Linking.parse(url);
+    const qTable = parsed.queryParams?.table;
+    if (typeof qTable === 'string' && qTable.trim()) {
+      return qTable.trim();
+    }
+    const path = (parsed.path || '').replace(/^\/+/, '');
+    if (path.startsWith('t/')) {
+      const code = decodeURIComponent(path.slice(2).split('/')[0] || '').trim();
+      if (code) return code;
+    }
+  } catch {
+    // ignore malformed deep link
+  }
+  return null;
+}
+
+function QrDeepLinkListener() {
+  const url = Linking.useURL();
+  const { setSelectedTable } = useCart();
+  const lastHandledRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!url || url === lastHandledRef.current) return;
+    const code = extractTableCodeFromUrl(url);
+    if (!code) return;
+    lastHandledRef.current = url;
+    void lookupDiningTable(code)
+      .then((table) => setSelectedTable(table))
+      .catch(() => {
+        // Table lookup errors are surfaced if user opens /t/[code] directly
+      });
+  }, [url, setSelectedTable]);
+
+  return null;
+}
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -18,6 +58,14 @@ export default function RootLayout() {
   const navigator = (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen
+        name="scan-qr"
+        options={{
+          presentation: Platform.OS === 'web' ? 'card' : 'fullScreenModal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen name="t/[code]" options={{ presentation: 'card' }} />
       <Stack.Screen name="orders" options={{ presentation: 'card' }} />
       <Stack.Screen
         name="product/[id]"
@@ -52,6 +100,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={DefaultTheme}>
       <CartProvider>
+        <QrDeepLinkListener />
         {Platform.OS === 'web' ? (
           <View
             style={[

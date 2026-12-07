@@ -3,7 +3,9 @@
  * VAI TRÒ: Xử lý toàn bộ nghiệp vụ đặt món trực tuyến/tại bàn (xem thực đơn kèm tồn khả dụng, áp voucher/báo giá, gửi đơn PENDING, nhân viên duyệt đổ vào Sale hoặc từ chối).
  * LUỒNG NGHIỆP VỤ: Được gọi bởi PublicController, CustomerAccountController và RestaurantCustomerOrderController; liên kết chặt chẽ với productAvailability (FEFO) và computePromotionDiscount.
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import {
   BadRequestException,
   ConflictException,
@@ -762,5 +764,68 @@ export class CustomerService {
         imageUrl: true,
       },
     });
+  }
+
+  /** 12. Tải ảnh món ăn lên thư mục uploads/products trên server và gắn vào Product.imageUrl */
+  async uploadProductImage(
+    productId: string,
+    file?: { mimetype?: string; size?: number; buffer?: Buffer },
+  ) {
+    const id = asUuid(productId, 'Món ăn');
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Vui lòng chọn tệp ảnh để tải lên');
+    }
+
+    const mimeToExt: Record<string, string> = {
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+    };
+    const ext = file.mimetype ? mimeToExt[file.mimetype.toLowerCase()] : undefined;
+    if (!ext) {
+      throw new BadRequestException('Chỉ hỗ trợ ảnh định dạng JPG, PNG, WebP hoặc GIF');
+    }
+    if ((file.size ?? file.buffer.length) > 5 * 1024 * 1024) {
+      throw new BadRequestException('Kích thước ảnh tối đa là 5MB');
+    }
+
+    const existing = await this.db.product.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException('Không tìm thấy món ăn');
+    }
+
+    const uploadRoot = process.env.UPLOAD_DIR
+      ? resolve(process.cwd(), process.env.UPLOAD_DIR)
+      : join(process.cwd(), 'uploads');
+    const productsDir = join(uploadRoot, 'products');
+    await mkdir(productsDir, { recursive: true });
+
+    const filename = `${id}-${Date.now()}-${randomBytes(4).toString('hex')}${ext}`;
+    await writeFile(join(productsDir, filename), file.buffer);
+    const imageUrl = `/uploads/products/${filename}`;
+
+    const updated = await this.db.product.update({
+      where: { id },
+      data: { imageUrl },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        imageUrl: true,
+      },
+    });
+
+    // Dọn tệp ảnh cũ nếu trước đó cũng được lưu trong /uploads/products/
+    if (existing.imageUrl && existing.imageUrl.startsWith('/uploads/products/')) {
+      const oldFilename = basename(existing.imageUrl);
+      if (oldFilename && oldFilename !== filename) {
+        await unlink(join(productsDir, oldFilename)).catch(() => {});
+      }
+    }
+
+    return updated;
   }
 }

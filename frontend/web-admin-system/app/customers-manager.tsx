@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: customers-manager.tsx
  * VAI TRÒ: Màn hình quản lý Khách hàng thành viên theo bố cục Main–Sub Form 2/3 – 1/3, hỗ trợ tìm kiếm không dấu, lọc nâng cao (OR/NOT tỉnh thành, toán tử chi tiêu, sắp xếp) và nhập/xuất Excel.
@@ -226,7 +227,7 @@ export default function CustomersManager({
       const overlaps = rows.some((row) => existing.has(row.phone.replace(/[\s.-]/g, '')));
       if (
         overlaps &&
-        !window.confirm('File có số điện thoại đã đăng ký. Cập nhật các hồ sơ trùng số điện thoại?')
+        !(await confirmDialog('File có số điện thoại đã đăng ký. Cập nhật các hồ sơ trùng số điện thoại?'))
       ) {
         return;
       }

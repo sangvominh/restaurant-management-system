@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: product-lots.tsx
  * VAI TRÒ: Hiển thị và quản lý danh sách lô thành phẩm (NSX, HSD, tồn tại kho, lượng chờ chuyển, tồn tại cửa hàng) và cho phép hủy lô hết hạn/hỏng tại kho.
@@ -23,7 +24,7 @@ export default function ProductLots({ productId, unit, user, saved, locked, onBu
   const pager = usePagination(rows, search + filter + sort);
   /** Gửi yêu cầu hủy lô thành phẩm tại kho và đồng bộ lại cả bảng tổng tồn lẫn bảng lô. */
   async function submit(e: FormEvent) {
-    e.preventDefault(); if (!selected || !window.confirm('Xác nhận hủy lô TP tại kho? Không thay đổi phần đã bàn giao cho cửa hàng.')) return;
+    e.preventDefault(); if (!selected || !(await confirmDialog('Xác nhận hủy lô TP tại kho? Không thay đổi phần đã bàn giao cho cửa hàng.'))) return;
     setBusy(true); onBusyChange(true); setError('');
     // [REALTIME-SYNC]: Ghi sổ hủy lô TP rồi tải lại số liệu tổng tồn kho và danh sách lô
     try { await api('product-lots/' + selected.id + '/discard', 'POST', { quantity, reason }); setSelected(undefined); await saved(); await load(); } catch (e) { setError(e instanceof Error ? e.message : 'Không hủy được'); } finally { setBusy(false); onBusyChange(false); }

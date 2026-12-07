@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: material-shortages.tsx
  * VAI TRÒ: Quản lý luồng báo thiếu nguyên liệu giữa bếp và quản lý kho: form gửi báo thiếu (`ShortageReportForm`) và hộp thư tiếp nhận/cập nhật trạng thái xử lý (`MaterialShortages`).
@@ -37,7 +38,7 @@ export default function MaterialShortages({ user, orderId, view, onCount, onBusy
   useEffect(() => { onCount?.(rows.filter(r => (!orderId || r.productionOrderId === orderId) && ['PENDING', 'PROCESSING'].includes(r.status)).length); }, [rows, orderId, onCount]);
   /** Cập nhật trạng thái xử lý báo thiếu (PROCESSING / RESOLVED / REJECTED / CANCELLED) kèm ghi chú phản hồi. */
   async function review(r: Report, status: string) {
-    if (!window.confirm('Xác nhận cập nhật báo thiếu?')) return;
+    if (!(await confirmDialog('Xác nhận cập nhật báo thiếu?'))) return;
     setBusy(true); onBusyChange?.(true); setError('');
     // [REALTIME-SYNC]: Ghi kết quả xử lý báo thiếu xuống DB, tải lại danh sách và thông báo đồng bộ
     try { await api(`production/material-shortages/${r.id}`, 'PUT', { status, reviewNote: notes[r.id] || '' }); await load(); announce(); }

@@ -15,8 +15,11 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import type { AdminUser } from '../admin/admin-auth.service.js';
 import { CatalogGuard } from '../catalog/catalog.guard.js';
@@ -173,5 +176,21 @@ export class RestaurantCustomerOrderController {
   updateMenuInfo(@Param('id') id: string, @Body() body: unknown, @Req() req: StaffReq) {
     allowStaff(req, ['product:price']);
     return this.customerService.updateProductMenuInfo(id, body);
+  }
+
+  // POST /api/restaurant/products/:id/image: Tải tệp ảnh món ăn lên server và gắn vào thực đơn khách
+  @Post('products/:id/image')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  uploadProductImage(
+    @Param('id') id: string,
+    @UploadedFile() file: { mimetype?: string; size?: number; buffer?: Buffer } | undefined,
+    @Req() req: StaffReq,
+  ) {
+    allowStaff(req, ['product:price']);
+    return this.customerService.uploadProductImage(id, file);
   }
 }

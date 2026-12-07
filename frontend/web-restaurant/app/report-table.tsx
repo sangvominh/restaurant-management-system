@@ -29,22 +29,31 @@ export default function ReportTable({ table, fit = false, selectedRowIndex, onRo
   // Bật chế độ gọn (compact = rút gọn số tiền k/tr/tỷ, chữ nhỏ) khi bảng có từ 5 cột trở lên
   const compact = table.headers.length >= 5;
 
-  // Render các ô số liệu (từ cột thứ 2 trở đi): dùng formatMatrixCellMoney() từ report-period.ts, riêng cột '(%)'' gắn dấu %; thuộc tính title luôn hiện số đầy đủ khi rê chuột
+  // Render các ô số liệu (từ cột thứ 2 trở đi): dùng formatMatrixCellMoney() từ report-period.ts, riêng cột '(%)' gắn dấu %, cột 'Số đơn' định dạng số nguyên; thuộc tính title luôn hiện số đầy đủ khi rê chuột
+  function formatCell(value: number, header: string, isCompact: boolean) {
+    if (header.includes('(%)')) return `${value.toLocaleString('vi-VN')}%`;
+    if (header === 'Số đơn') return value.toLocaleString('vi-VN');
+    return formatMatrixCellMoney(value, isCompact);
+  }
+
   function cells(row: ReportRow) {
-    return row.slice(1).map((value, index) => (
-      <TableCell
-        key={index}
-        className={cn(
-          'tw:text-right tw:tabular-nums',
-          compact ? 'tw:px-1.5 tw:py-2' : 'tw:px-4',
-          fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]',
-          table.headers[index + 1] === 'Tổng cộng' && 'tw:font-semibold',
-        )}
-        title={table.headers[index + 1].includes('(%)') ? value.toLocaleString('vi-VN') + '%' : formatMatrixCellMoney(value, false)}
-      >
-        {table.headers[index + 1].includes('(%)') ? value.toLocaleString('vi-VN') + '%' : formatMatrixCellMoney(value, compact)}
-      </TableCell>
-    ));
+    return row.slice(1).map((value, index) => {
+      const header = table.headers[index + 1] ?? '';
+      return (
+        <TableCell
+          key={index}
+          className={cn(
+            'tw:text-right tw:tabular-nums',
+            compact ? 'tw:px-1.5 tw:py-2' : 'tw:px-4',
+            fit && 'tw:px-0.5! tw:whitespace-normal tw:[overflow-wrap:anywhere]',
+            (header === 'Tổng cộng' || header === 'Tổng chi') && 'tw:font-semibold',
+          )}
+          title={formatCell(Number(value), header, false)}
+        >
+          {formatCell(Number(value), header, compact)}
+        </TableCell>
+      );
+    });
   }
 
   return (

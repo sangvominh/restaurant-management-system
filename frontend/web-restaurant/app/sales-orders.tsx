@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { usePagination } from './list-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { alertClass, detailClass, fieldClass, WorkspacePagination, WorkspaceSelect } from './sales-workspace-ui';
 import SaleSidePeek, { saleStatusBadgeClass } from './sale-side-peek';
 import { api, can, money, statuses, type Sale, type User } from './sales-api';
-import { datePreset, dateVN, dayVN, todayVN } from './sales-dates';
+import { datePreset, dateVN, dayVN, formatDayVN, todayVN } from './sales-dates';
+import DateInputVN from './date-input-vn';
 import { exportRowsToXlsx } from './excel-utils';
 import { normalizeVi } from './lookup-picker-modal';
 import InvoiceEmployeeFilter, { type InvoiceEmployee } from './invoice-employee-filter';
@@ -86,10 +88,10 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
   const [serverTotalPages, setServerTotalPages] = useState(1);
   const [serverTables, setServerTables] = useState<string[]>([]);
 
-  // Bộ lọc tìm kiếm cơ bản & nâng cao (mặc định mở sẵn ngoài)
+  // Bộ lọc tìm kiếm cơ bản & nâng cao (mặc định thu gọn để bảng thoáng hơn)
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [start, setStart] = useState(() => datePreset('week').start);
   const [end, setEnd] = useState(todayVN);
   const [openStart, setOpenStart] = useState('');
@@ -417,6 +419,18 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     }
   }
 
+  // Xác định preset ngày nào đang được chọn để hiển thị trạng thái active rõ ràng
+  const activeDatePreset = useMemo(() => {
+    if (!visibleStart && !visibleEnd) return 'all';
+    for (const preset of ['today', 'week', 'month'] as const) {
+      const range = datePreset(preset);
+      if (visibleStart === range.start && visibleEnd === range.end) return preset;
+    }
+    return '';
+  }, [visibleStart, visibleEnd]);
+
+  const hasCustomFilters = activeChips.length > 0 || Boolean(search.trim());
+
   // Xuất danh sách hóa đơn đang hiển thị (shown) kèm dòng Tổng cộng ra file Excel (.xlsx) bằng exportRowsToXlsx() từ excel-utils.ts và dateVN() từ sales-dates.ts
   function exportSales() {
     exportRowsToXlsx('hoa-don-ban-hang', 'Hóa đơn', [
@@ -440,20 +454,35 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
     <div className={`tw:grid tw:min-w-0 tw:items-start tw:gap-4 ${selectedSale ? 'tw:min-[1121px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]' : ''}`}>
       <section aria-label="Lịch sử hóa đơn" className="tw:flex tw:min-w-0 tw:flex-col tw:gap-3 tw:font-sans tw:text-foreground">
         <Card className="tw:gap-0 tw:py-0">
-          {/* Hàng 1: Tìm kiếm + Trạng thái + Sắp xếp + Xuất Excel */}
+          {/* Hàng 1: Thanh tìm kiếm + Trạng thái + Sắp xếp + Bộ lọc nâng cao + Xuất Excel */}
           <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:px-3 tw:py-2.5">
-            <div className="tw:min-w-52 tw:flex-1">
+            <div className="tw:relative tw:min-w-56 tw:flex-1">
+              <Search
+                aria-hidden="true"
+                className="tw:pointer-events-none tw:absolute tw:top-1/2 tw:left-2.5 tw:size-3.5 tw:-translate-y-1/2 tw:text-muted-foreground"
+              />
               <Input
                 ref={searchInput}
-                type="search"
-                aria-label="Tìm kiếm hóa đơn"
-                aria-describedby="invoice-search-fields"
-                placeholder="Nhập từ khóa, có thể gõ không dấu"
+                type="text"
+                aria-label="Tìm kiếm hóa đơn theo mã đơn, bàn, người lập, tên hoặc SĐT khách, mã voucher"
+                placeholder="Tìm mã đơn, bàn, người lập, tên/SĐT khách, voucher… (Ctrl+K)"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="tw:h-8 tw:w-full tw:text-sm"
+                className="tw:h-8 tw:w-full tw:pr-7 tw:pl-8 tw:text-sm"
               />
-              <small id="invoice-search-fields" className={detailClass}>Tìm theo mã đơn, bàn, người lập, tên hoặc SĐT khách, mã voucher.</small>
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    searchInput.current?.focus();
+                  }}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="tw:absolute tw:top-1/2 tw:right-1.5 tw:flex tw:size-5 tw:-translate-y-1/2 tw:items-center tw:justify-center tw:rounded-sm tw:border-0 tw:bg-transparent tw:p-0 tw:text-muted-foreground hover:tw:bg-muted hover:tw:text-foreground"
+                >
+                  <X className="tw:size-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
             <WorkspaceSelect
               label="Trạng thái hóa đơn"
@@ -477,64 +506,134 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 ['employee_name_asc', 'Tên nhân viên lập A → Z'],
               ]}
             />
+            <Button
+              type="button"
+              size="sm"
+              variant={showAdvanced || activeChips.length > 0 ? 'secondary' : 'outline'}
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+            >
+              <SlidersHorizontal className="tw:size-3.5" aria-hidden="true" />
+              Bộ lọc
+              {activeChips.length > 0 && (
+                <span className="tw:ml-0.5 tw:inline-flex tw:h-4 tw:min-w-4 tw:items-center tw:justify-center tw:rounded-full tw:bg-foreground tw:px-1 tw:text-[10px] tw:font-semibold tw:text-background">
+                  {activeChips.length}
+                </span>
+              )}
+            </Button>
             <Button type="button" size="sm" onClick={exportSales}>Xuất Excel</Button>
-            {(activeChips.length > 0 || search.trim()) && (
-              <Button type="button" size="sm" variant="ghost" onClick={resetAllFilters}>Xóa lọc</Button>
-            )}
           </CardContent>
 
           <Separator />
 
-          {/* Hàng 2 & 3: Bộ lọc nâng cao luôn hiển thị, bố trí gọn trên 2 dòng */}
-          <CardContent className="tw:flex tw:flex-col tw:gap-2.5 tw:px-3 tw:py-2.5">
-            <div className="tw:grid tw:grid-cols-2 tw:gap-2 tw:sm:grid-cols-3 tw:lg:grid-cols-6">
-              <WorkspaceSelect label="Loại đơn" value={kind} onChange={value => setKind(value as typeof kind)}
-                options={[[ '', 'Mọi loại đơn' ], [ 'TABLE', 'Tại bàn' ], [ 'TAKEAWAY', 'Mang đi' ]]} className="tw:w-full" />
-              <WorkspaceSelect label="Bàn phục vụ" value={tableFilter} onChange={setTableFilter}
-                options={[[ '', 'Tất cả bàn' ], ...tableOptions.map(name => [name, name] as const)]} className="tw:w-full tw:tabular-nums" />
-              <InvoiceEmployeeFilter value={chosenEmployee} onChange={setChosenEmployee} />
-              {tab === 'OPEN' ? (
-                <WorkspaceSelect label="Trạng thái đơn mở" value={status} onChange={setStatus}
-                  options={[[ '', 'Mọi đơn mở' ], [ 'DRAFT', 'Nháp' ], [ 'CONFIRMED', 'Đang phục vụ' ]]} className="tw:w-full" />
-              ) : (
-                <WorkspaceSelect label="Phương thức thanh toán" value={paymentMethod}
-                  onChange={value => setPaymentMethod(value as typeof paymentMethod)}
-                  options={[[ '', 'Mọi PTTT' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} className="tw:w-full" />
-              )}
-              <div className="tw:col-span-2 tw:flex tw:items-center tw:gap-1.5">
-                <WorkspaceSelect label="Toán tử tổng tiền" value={operator} onChange={value => setOperator(value as Comparator)}
-                  options={Object.keys(comparators).map(value => [value, value])} className="tw:w-16 tw:shrink-0" />
-                <Input type="number" min={0} step="0.01" placeholder="Tổng tiền (₫)…"
-                  className="tw:h-8 tw:min-w-0 tw:flex-1 tw:text-xs"
-                  value={amount} onChange={(e) => setAmount(e.target.value)} />
+          {/* Hàng 2: Chọn khoảng ngày gọn 1 dòng + nút nhanh có trạng thái active + hiển thị DD/MM/YYYY */}
+          <CardContent className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:px-3 tw:py-2">
+            <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+              <div className="tw:flex tw:items-center tw:gap-1.5 tw:text-xs tw:text-muted-foreground">
+                <label className="tw:flex tw:items-center tw:gap-1.5">
+                  <span className="tw:whitespace-nowrap">Từ</span>
+                  <DateInputVN
+                    aria-label="Từ ngày"
+                    className="tw:h-8 tw:w-36 tw:text-xs"
+                    value={visibleStart}
+                    onChange={setVisibleStart}
+                  />
+                </label>
+                <span aria-hidden="true">–</span>
+                <label className="tw:flex tw:items-center tw:gap-1.5">
+                  <span className="tw:whitespace-nowrap">Đến</span>
+                  <DateInputVN
+                    aria-label="Đến ngày"
+                    className="tw:h-8 tw:w-36 tw:text-xs"
+                    value={visibleEnd}
+                    onChange={setVisibleEnd}
+                  />
+                </label>
+                {(visibleStart || visibleEnd) && (
+                  <span className="tw:hidden tw:rounded tw:bg-muted tw:px-1.5 tw:py-0.5 tw:text-[11px] tw:font-medium tw:text-foreground tw:tabular-nums tw:xl:inline-block">
+                    {visibleStart ? formatDayVN(visibleStart) : '…'} – {visibleEnd ? formatDayVN(visibleEnd) : '…'}
+                  </span>
+                )}
+              </div>
+
+              <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1">
+                {([
+                  ['today', 'Hôm nay'],
+                  ['week', '7 ngày'],
+                  ['month', 'Tháng này'],
+                  ['all', 'Tất cả ngày'],
+                ] as const).map(([key, label]) => {
+                  const isActive = activeDatePreset === key;
+                  return (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      variant={isActive ? 'default' : 'outline'}
+                      className="tw:h-7 tw:px-2.5 tw:text-xs"
+                      aria-pressed={isActive}
+                      onClick={() => applyQuickDate(key)}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-2 tw:text-xs">
-              <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-muted-foreground tw:tabular-nums">
-                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('500000'); }}>≥ 500k</Button>
-                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('>='); setAmount('1000000'); }}>≥ 1tr</Button>
-                <Button type="button" variant="outline" size="sm" className="tw:h-7 tw:px-2 tw:text-xs" onClick={() => { setOperator('<='); setAmount('300000'); }}>≤ 300k</Button>
-              </div>
-            </div>
+            {hasCustomFilters && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="tw:h-7 tw:px-2 tw:text-xs tw:text-muted-foreground hover:tw:text-foreground"
+                onClick={resetAllFilters}
+              >
+                <RotateCcw className="tw:size-3" aria-hidden="true" />
+                Đặt lại bộ lọc
+              </Button>
+            )}
           </CardContent>
 
+          {/* Bộ lọc nâng cao (đóng/mở bằng nút Bộ lọc) */}
+          {showAdvanced && (
+            <>
               <Separator />
-              <CardContent className="tw:flex tw:flex-wrap tw:items-end tw:gap-2 tw:p-4">
-                <label className={fieldClass}>
-                  Từ ngày
-                  <Input type="date" value={visibleStart} onChange={e => setVisibleStart(e.target.value)} />
-                </label>
-                <label className={fieldClass}>
-                  Đến ngày
-                  <Input type="date" value={visibleEnd} onChange={e => setVisibleEnd(e.target.value)} />
-                </label>
-                <Button type="button" variant="ghost" onClick={() => applyQuickDate('today')}>Hôm nay</Button>
-                <Button type="button" variant="ghost" onClick={() => applyQuickDate('week')}>7 ngày</Button>
-                <Button type="button" variant="ghost" onClick={() => applyQuickDate('month')}>Tháng này</Button>
-                <Button type="button" variant="ghost" onClick={() => applyQuickDate('all')}>Tất cả ngày</Button>
+              <CardContent className="tw:flex tw:flex-col tw:gap-2.5 tw:bg-muted/20 tw:px-3 tw:py-2.5">
+                <div className="tw:grid tw:grid-cols-2 tw:gap-2 tw:sm:grid-cols-4">
+                  <WorkspaceSelect label="Loại đơn" value={kind} onChange={value => setKind(value as typeof kind)}
+                    options={[[ '', 'Mọi loại đơn' ], [ 'TABLE', 'Tại bàn' ], [ 'TAKEAWAY', 'Mang đi' ]]} className="tw:w-full" />
+                  <WorkspaceSelect label="Bàn phục vụ" value={tableFilter} onChange={setTableFilter}
+                    options={[[ '', 'Tất cả bàn' ], ...tableOptions.map(name => [name, name] as const)]} className="tw:w-full tw:tabular-nums" />
+                  <InvoiceEmployeeFilter value={chosenEmployee} onChange={setChosenEmployee} />
+                  {tab === 'OPEN' ? (
+                    <WorkspaceSelect label="Trạng thái đơn mở" value={status} onChange={setStatus}
+                      options={[[ '', 'Mọi đơn mở' ], [ 'DRAFT', 'Nháp' ], [ 'CONFIRMED', 'Đang phục vụ' ]]} className="tw:w-full" />
+                  ) : (
+                    <WorkspaceSelect label="Phương thức thanh toán" value={paymentMethod}
+                      onChange={value => setPaymentMethod(value as typeof paymentMethod)}
+                      options={[[ '', 'Mọi PTTT' ], [ 'CASH', 'Tiền mặt' ], [ 'TRANSFER', 'Chuyển khoản' ]]} className="tw:w-full" />
+                  )}
+                </div>
+
+                <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+                  <div className="tw:flex tw:w-full tw:max-w-xs tw:items-center tw:gap-1.5">
+                    <WorkspaceSelect label="Toán tử tổng tiền" value={operator} onChange={value => setOperator(value as Comparator)}
+                      options={Object.keys(comparators).map(value => [value, value])} className="tw:w-16 tw:shrink-0" />
+                    <Input type="number" min={0} step="0.01" placeholder="Tổng tiền (₫)…"
+                      className="tw:h-8 tw:min-w-0 tw:flex-1 tw:text-xs"
+                      value={amount} onChange={(e) => setAmount(e.target.value)} />
+                  </div>
+                  <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-1.5 tw:text-muted-foreground tw:tabular-nums">
+                    <Button type="button" variant={operator === '>=' && amount === '500000' ? 'default' : 'outline'} size="sm" className="tw:h-7 tw:px-2.5 tw:text-xs" onClick={() => { setOperator('>='); setAmount('500000'); }}>≥ 500k</Button>
+                    <Button type="button" variant={operator === '>=' && amount === '1000000' ? 'default' : 'outline'} size="sm" className="tw:h-7 tw:px-2.5 tw:text-xs" onClick={() => { setOperator('>='); setAmount('1000000'); }}>≥ 1tr</Button>
+                    <Button type="button" variant={operator === '<=' && amount === '300000' ? 'default' : 'outline'} size="sm" className="tw:h-7 tw:px-2.5 tw:text-xs" onClick={() => { setOperator('<='); setAmount('300000'); }}>≤ 300k</Button>
+                  </div>
+                </div>
               </CardContent>
-            </Card>
+            </>
+          )}
+        </Card>
             {!validDateRange && (
               <p className={alertClass}>Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>
             )}
@@ -552,7 +651,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
               )}
             </div>
 
-            <Card className="tw:min-w-0 tw:gap-0 tw:py-0">
+            <Card className="tw:min-w-0 tw:gap-0 tw:overflow-hidden tw:py-0">
               <div
                 className="tw:min-w-0 tw:rounded-t-lg tw:outline-none tw:focus-visible:ring-2 tw:focus-visible:ring-ring"
                 ref={resultsTable}
@@ -574,15 +673,17 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                 <Table className="tw:tabular-nums">
                   <TableHeader className="tw:bg-background tw:[&_th]:bg-background">
                     <TableRow>
-                      <TableHead>Mã đơn / mở lúc</TableHead>
-                      <TableHead className="tw:text-right tw:tabular-nums">Tổng tiền</TableHead>
-                      <TableHead>Voucher / Giảm giá</TableHead>
-                      <TableHead>Trạng thái</TableHead>
+                      <TableHead>Mã đơn / Mở lúc</TableHead>
                       <TableHead>Bàn / Khách hàng</TableHead>
-                      <TableHead>Người lập</TableHead>
-                      {tab !== 'OPEN' && (
+                      {tab === 'OPEN' ? (
+                        <TableHead>Trạng thái</TableHead>
+                      ) : (
                         <TableHead>{tab === 'COMPLETED' ? 'Thanh toán' : 'Hủy lúc'}</TableHead>
                       )}
+                      {!selectedSale && <TableHead>Người lập</TableHead>}
+                      <TableHead className="tw:text-right tw:tabular-nums">
+                        {tab === 'OPEN' ? 'Tạm tính' : 'Tổng tiền'}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -592,7 +693,7 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                       return (
                         <TableRow
                           key={s.id}
-                          className="tw:cursor-pointer tw:data-[state=selected]:bg-muted"
+                          className="tw:cursor-pointer tw:data-[state=selected]:bg-muted/70 tw:data-[state=selected]:shadow-[inset_3px_0_0_0_#171717]"
                           data-state={isSelected ? 'selected' : undefined}
                           onClick={() => {
                             setSelectedId(s.id);
@@ -600,48 +701,43 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                           }}
                           aria-selected={isSelected}
                         >
-                          <TableCell className="tw:whitespace-normal tw:wrap-anywhere">
+                          <TableCell className="tw:whitespace-nowrap">
                             <strong className="tw:font-mono tw:font-medium tw:tabular-nums">
                               {highlightMatch(s.code, keyword)}
                             </strong>
                             <small className={detailClass}>{dateVN(s.createdAt)}</small>
                           </TableCell>
-                          <TableCell className="tw:text-right tw:tabular-nums">
-                            <strong>{money(s.total)}</strong>
-                          </TableCell>
-                          <TableCell className="tw:tabular-nums">
-                            {s.voucherCode || discountNum > 0 ? (
-                              <>
-                                <strong className="tw:font-mono tw:text-xs">{s.voucherCode ? highlightMatch(s.voucherCode, keyword) : 'Giảm giá'}</strong>
-                                {discountNum > 0 && (
-                                  <small className={detailClass}>−{money(discountNum)}</small>
-                                )}
-                              </>
-                            ) : (
-                              <span className="tw:text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={`tw:rounded-md ${saleStatusBadgeClass(s.status)}`}>
-                              {statuses[s.status]}
-                            </Badge>
-                            {s.status === 'CONFIRMED' && s.lines.some((l) => !l.sentAt) && (
-                              <small className={detailClass}>Có món nháp</small>
-                            )}
-                          </TableCell>
                           <TableCell className="tw:whitespace-normal tw:wrap-anywhere">
                             <div>{highlightMatch(s.table?.name || 'Mang đi', keyword)}</div>
-                            <small className={detailClass}>{s.customer ? highlightMatch(s.customer.name, keyword) : 'Khách lẻ'}</small>
-                            {s.customer?.phone && <small className={detailClass}>{highlightMatch(s.customer.phone, keyword)}</small>}
-                          </TableCell>
-                          <TableCell>{highlightMatch(s.createdBy.name, keyword)}</TableCell>
-                          {tab !== 'OPEN' && (
-                            <TableCell className="tw:tabular-nums">
-                              {dateVN(
-                                tab === 'COMPLETED'
-                                  ? s.payment?.paidAt || s.createdAt
-                                  : s.closedAt || s.createdAt,
+                            <small className={detailClass}>
+                              {s.customer ? (
+                                <>
+                                  {highlightMatch(s.customer.name, keyword)}
+                                  {s.customer.phone ? <> · {highlightMatch(s.customer.phone, keyword)}</> : null}
+                                </>
+                              ) : (
+                                'Khách lẻ'
                               )}
+                            </small>
+                          </TableCell>
+                          {tab === 'OPEN' ? (
+                            <TableCell>
+                              <Badge variant="outline" className={`tw:rounded-md ${saleStatusBadgeClass(s.status)}`}>
+                                {statuses[s.status]}
+                              </Badge>
+                              {s.status === 'CONFIRMED' && s.lines.some((l) => !l.sentAt) && (
+                                <small className={detailClass}>Có món nháp</small>
+                              )}
+                            </TableCell>
+                          ) : (
+                            <TableCell className="tw:whitespace-nowrap tw:tabular-nums">
+                              <div>
+                                {dateVN(
+                                  tab === 'COMPLETED'
+                                    ? s.payment?.paidAt || s.createdAt
+                                    : s.closedAt || s.createdAt,
+                                )}
+                              </div>
                               {s.payment && (
                                 <small className={detailClass}>
                                   {s.payment.method === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}
@@ -649,6 +745,19 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                               )}
                             </TableCell>
                           )}
+                          {!selectedSale && <TableCell>{highlightMatch(s.createdBy.name, keyword)}</TableCell>}
+                          <TableCell className="tw:whitespace-nowrap tw:text-right tw:tabular-nums">
+                            <strong>{money(s.total)}</strong>
+                            {(s.voucherCode || discountNum > 0) && (
+                              <small className={`${detailClass} tw:text-right`}>
+                                {discountNum > 0 ? `−${money(discountNum)}` : ''}
+                                {discountNum > 0 && s.voucherCode ? ' · ' : ''}
+                                {s.voucherCode ? (
+                                  <span className="tw:font-mono">{highlightMatch(s.voucherCode, keyword)}</span>
+                                ) : null}
+                              </small>
+                            )}
+                          </TableCell>
                         </TableRow>
                       );
                     })}
@@ -678,16 +787,17 @@ export default function SalesOrders({ sales: openSales, user, open }: SalesOrder
                     Hiển thị <strong>{visibleRows.length}</strong> / <strong>{serverTotal.toLocaleString('vi-VN')}</strong> hóa đơn · Trang <strong>{serverPage}</strong> / <strong>{serverTotalPages}</strong>
                   </span>
                   <div className="tw:flex tw:items-center tw:gap-2">
-                    <select
-                      aria-label="Số dòng mỗi trang"
-                      className="tw:h-8 tw:rounded-md tw:border tw:border-input tw:bg-background tw:px-2 tw:text-xs"
-                      value={serverPageSize}
-                      onChange={(e) => setServerPageSize(Number(e.target.value))}
-                    >
-                      <option value={20}>20 / trang</option>
-                      <option value={50}>50 / trang</option>
-                      <option value={100}>100 / trang</option>
-                    </select>
+                    <WorkspaceSelect
+                      label="Số dòng mỗi trang"
+                      value={String(serverPageSize)}
+                      onChange={(value) => setServerPageSize(Number(value))}
+                      options={[
+                        ['20', '20 / trang'],
+                        ['50', '50 / trang'],
+                        ['100', '100 / trang'],
+                      ]}
+                      className="tw:h-8 tw:w-28 tw:text-xs"
+                    />
                     <Button
                       type="button"
                       size="sm"

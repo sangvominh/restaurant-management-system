@@ -9,11 +9,12 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ChevronDown, Flame, Search, X } from "./reference-icons";
+import { ChevronDown, Flame, Search, UserRound, X } from "./reference-icons";
 import { ProductImage } from "@/components/product-image";
 import { TableSelectorModal } from "@/components/table-selector-modal";
 import { ApiErrorState } from "@/components/ui-states";
 import { useCart } from "@/context/cart-context";
+import { useSession } from "@/context/session-context";
 import { fetchCategories, fetchProducts } from "@/lib/api";
 import { cleanCategoryName, formatTableDisplayLabel, formatVnd, matchesVietnameseSearch } from "@/lib/format";
 import type { CategoryItem, ProductItem } from "@/lib/types";
@@ -33,7 +34,20 @@ function MenuScreen() {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   // Gọi useCart (context/cart-context.tsx) lấy mã/tên bàn hiện tại và hàm syncWithProducts để đồng bộ tồn kho giỏ hàng
-  const { tableCode, tableName, syncWithProducts } = useCart();
+  const { tableCode, tableName, tableArea, syncWithProducts } = useCart();
+  const { session, isResolvingQrTable } = useSession();
+  const [hasMemberToken, setHasMemberToken] = useState(false);
+
+  useEffect(() => {
+    const syncAuth = () => setHasMemberToken(Boolean(localStorage.getItem("customer-token")));
+    syncAuth();
+    window.addEventListener("customer-auth-changed", syncAuth);
+    window.addEventListener("storage", syncAuth);
+    return () => {
+      window.removeEventListener("customer-auth-changed", syncAuth);
+      window.removeEventListener("storage", syncAuth);
+    };
+  }, []);
   // Ưu tiên từ khóa khách đang gõ trong ô tìm kiếm, nếu chưa gõ thì lấy từ query URL (?q=)
   const search = query ?? params.get("q") ?? "";
   // Xác định ID danh mục đang chọn từ URL (?categoryId / ?categoryName) hoặc từ state người dùng bấm
@@ -78,7 +92,19 @@ function MenuScreen() {
     router.replace(id ? `/?categoryId=${encodeURIComponent(id)}` : '/');
   }
 
-  return <><header className="app-header"><div className="header-row"><button className="mode-pill" onClick={() => setTableOpen(true)}>{tableCode ? formatTableDisplayLabel(tableName, tableCode) : 'Mang đi'} <ChevronDown size={15} /></button><div className="search-box"><Search size={19} /><input value={search} onChange={(event) => { setQuery(event.target.value); setCategory(''); router.replace('/') }} placeholder="Tìm nhanh món ăn, đồ uống..." aria-label="Tìm nhanh món ăn, đồ uống" />{search && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={16} /></button>}</div></div></header>
+  return <><header className="app-header"><div className="header-row"><button className="mode-pill" onClick={() => setTableOpen(true)}>{isResolvingQrTable ? 'Đang nhận bàn…' : tableCode ? formatTableDisplayLabel(tableName, tableCode, tableArea) : 'Mang đi'} <ChevronDown size={15} /></button><div className="search-box"><Search size={19} /><input value={search} onChange={(event) => { setQuery(event.target.value); setCategory(''); router.replace('/') }} placeholder="Tìm nhanh món ăn, đồ uống..." aria-label="Tìm nhanh món ăn, đồ uống" />{search && <button aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={16} /></button>}</div><Link href="/account" className="mode-pill shrink-0" aria-label="Tài khoản thành viên"><UserRound size={15} /><span className="hidden sm:inline">{hasMemberToken ? 'Thành viên' : 'Đăng nhập'}</span></Link></div>
+    {tableCode && (
+      <div className="mx-3 mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900">
+        <span>
+          <strong>{session.entrySource === "qr" ? "Đã quét QR tại bàn:" : "Đang gọi món tại:"}</strong>{" "}
+          {formatTableDisplayLabel(tableName, tableCode, tableArea)}
+        </span>
+        <button type="button" onClick={() => setTableOpen(true)} className="font-semibold text-emerald-700 underline">
+          Đổi bàn
+        </button>
+      </div>
+    )}
+  </header>
     <div className="menu-layout"><aside className="categories" aria-label="Danh mục thực đơn">{[{id: '', name: 'Món nổi bật'}, ...categories].map((item, index) => <button key={item.id} className={selected === item.id ? 'category active' : 'category'} aria-pressed={selected === item.id} onClick={() => selectCategory(item.id)}>{index === 0 && <span className="category-icon"><Flame size={19} fill="currentColor" /></span>}<span>{cleanCategoryName(item.name)}</span></button>)}</aside>
       <section className="menu-content"><div className="menu-heading"><h1>{search ? 'Kết quả tìm kiếm' : heading}</h1><span className="menu-count">{products.length} món</span></div>
       {featured && <div className="feature-banner"><div className="banner-copy"><span>NGON TỪ BẾP LỬA</span><strong>Ăn ngon<br />vui hết nấc!</strong><p>Đậm vị nướng, đậm niềm vui.</p></div></div>}

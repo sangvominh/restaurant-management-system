@@ -1,55 +1,254 @@
 /**
  * FILE: promotion-picker.tsx
- * VAI TRÒ: Component chọn mã khuyến mãi / voucher thành viên và tính báo giá tạm tính sau giảm trên mobile.
- * LUỒNG NGHIỆP VỤ: Thuộc luồng giỏ hàng & checkout (nhúng trong app/cart.tsx, app/checkout.tsx); đọc CartContext, gọi /api/public/promotions và /api/public/orders/quote qua apiRequest, lưu vào AsyncStorage.
+ * VAI TRÒ: Component nhập mã khuyến mãi / voucher thành viên và tính báo giá sau giảm trên mobile.
+ * LUỒNG NGHIỆP VỤ: Thuộc luồng checkout (nhúng trong app/checkout.tsx); đọc CartContext, gọi /api/public/orders/quote qua apiRequest, lưu mã vào AsyncStorage.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/cart-context';
+import { useTheme } from '@/hooks/use-theme';
 import { apiRequest } from '@/services/api-client';
 import { formatVnd } from '@/utils/format';
-import { useTheme } from '@/hooks/use-theme';
-type Promotion = { code: string; name: string; category: string };
-type Quote = { subtotal: string; total: string; discountAmount: string; voucherCode: string | null };
-/**
- * Component chọn ưu đãi trên mobile: tải danh sách khuyến mãi, lưu mã đã chọn vào AsyncStorage và tự gọi API báo giá lại khi giỏ thay đổi.
- */
-export function PromotionPicker() {
-  // Lấy bảng màu (useTheme) và danh sách món trong giỏ từ useCart (context/cart-context.tsx)
-  const theme = useTheme(); const { items } = useCart();
-  // State lưu mã ưu đãi đang chọn, danh sách ưu đãi công khai, kết quả báo giá (quote), lỗi và khóa so khớp báo giá
-  const [code, setCode] = useState(''); const [promotions, setPromotions] = useState<Promotion[]>([]);
-  const [quote, setQuote] = useState<Quote | null>(null); const [error, setError] = useState('');
+
+export type OrderQuote = {
+  subtotal: string;
+  total: string;
+  discountAmount: string;
+  voucherCode: string | null;
+};
+
+export function PromotionPicker({
+  onQuoteChange,
+}: {
+  onQuoteChange?: (quote: OrderQuote | null) => void;
+}) {
+  const theme = useTheme();
+  const { items } = useCart();
+
+  const [code, setCode] = useState('');
+  const [manualInput, setManualInput] = useState('');
+  const [quoting, setQuoting] = useState(false);
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [error, setError] = useState('');
   const [quoteKey, setQuoteKey] = useState('');
-  // Chuỗi JSON đại diện tổ hợp (danh sách món + mã ưu đãi) để đối chiếu báo giá khi bấm gửi đơn ở submitOrder (services/order-api.ts)
-  const body = JSON.stringify({ items: items.map(item => ({ productId: item.productId, quantity: item.quantity })), voucherCode: code });
-  // Bước 1: Gọi song song apiRequest (services/api-client.ts) lấy danh sách ưu đãi và AsyncStorage khôi phục mã đã chọn trước đó
+
+  const body = JSON.stringify({
+    items: items.map(item => ({ productId: item.productId, quantity: item.quantity })),
+    voucherCode: code,
+  });
+
+  // Khôi phục mã voucher đã nhập trước đó (nếu có)
   useEffect(() => {
-    void Promise.all([apiRequest<Promotion[]>('/api/public/promotions'), AsyncStorage.getItem('customer-promotion')]).then(([value, saved]) => { setPromotions(value); setCode(saved || ''); }).catch(error => setError(error.message));
+    let active = true;
+    void AsyncStorage.getItem('customer-promotion')
+      .then(saved => {
+        if (!active) return;
+        const initialCode = saved?.trim() || '';
+        setCode(initialCode);
+        setManualInput(initialCode);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
-  // Bước 2: Gọi POST /api/public/orders/quote qua apiRequest (services/api-client.ts) mỗi khi giỏ hoặc mã ưu đãi thay đổi
+
+  // Gọi POST /api/public/orders/quote mỗi khi giỏ hoặc mã ưu đãi thay đổi
   useEffect(() => {
-    // Giỏ trống thì không gọi báo giá
-    if (!JSON.parse(body).items.length) return;
+    const parsed = JSON.parse(body) as { items: unknown[]; voucherCode: string };
+    if (!parsed.items.length) {
+      setQuote(null);
+      onQuoteChange?.(null);
+      return;
+    }
     const controller = new AbortController();
-    void apiRequest<Quote>('/api/public/orders/quote', { method: 'POST', body: JSON.parse(body), signal: controller.signal }).then(value => {
-      if (!controller.signal.aborted) {
-        // Lưu cặp { key, total } vào AsyncStorage để submitOrder (services/order-api.ts) xác thực không bị lệch giá lúc gửi đơn
-        void AsyncStorage.setItem('customer-quote', JSON.stringify({ key: body, total: value.total })).catch(() => setError('Chưa lưu được giá xác nhận. Vui lòng thử lại.'));
-        setQuote(value); setQuoteKey(body); setError('');
-      }
-    }).catch(error => { if (!controller.signal.aborted) { setQuote(null); setError(error.message); } });
+    setQuoting(true);
+    void apiRequest<OrderQuote>('/api/public/orders/quote', {
+      method: 'POST',
+      body: parsed,
+      signal: controller.signal,
+    })
+      .then(value => {
+        if (!controller.signal.aborted) {
+          void AsyncStorage.setItem(
+            'customer-quote',
+            JSON.stringify({ key: body, total: value.total }),
+          ).catch(() => setError('Chưa lưu được giá xác nhận. Vui lòng thử lại.'));
+          setQuote(value);
+          setQuoteKey(body);
+          setError('');
+          onQuoteChange?.(value);
+        }
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setQuote(null);
+          onQuoteChange?.(null);
+          setError(err instanceof Error ? err.message : 'Mã ưu đãi không hợp lệ hoặc không đủ điều kiện.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setQuoting(false);
+      });
     return () => controller.abort();
-  }, [body]);
-  // Lưu mã ưu đãi người dùng vừa chọn vào AsyncStorage (khóa 'customer-promotion') và cập nhật state code
-  async function choose(value: string) { try { await AsyncStorage.setItem('customer-promotion', value); setCode(value); } catch { setError('Chưa lưu được ưu đãi. Vui lòng thử lại.'); } }
-  return <View style={{ padding: 18, gap: 10, backgroundColor: theme.surface }}><Text style={{ fontWeight: '700', color: theme.text }}>Khuyến mãi / Voucher</Text>
-    <Pressable onPress={() => choose('')}><Text style={{ color: theme.primary }}>Không áp dụng</Text></Pressable>
-    {['ORDER', 'PRODUCT', 'VOUCHER'].map(category => <View key={category}><Text style={{ fontWeight: '700' }}>{({ ORDER: 'Theo hóa đơn', PRODUCT: 'Theo món', VOUCHER: 'Voucher thành viên' })[category]}</Text>{promotions.filter(p => p.category === category).map(p => <Pressable key={p.code} onPress={() => choose(p.code)}><Text style={{ paddingVertical: 8, color: theme.primary }}>{code === p.code ? '✓ ' : ''}{p.code} — {p.name}</Text></Pressable>)}</View>)}
-    <Text>Chọn một ưu đãi mỗi đơn. Đăng nhập để dùng voucher thành viên.</Text>
-    {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.dangerText }}>{error}</Text>}
-    {quote && quoteKey === body && <View><Text>Giá trước giảm: {formatVnd(quote.subtotal)}</Text><Text>Mã áp dụng: {quote.voucherCode || 'Không áp dụng'} · Giảm {formatVnd(quote.discountAmount)}</Text><Text style={{ fontWeight: '700' }}>Giá sau giảm: {formatVnd(quote.total)}</Text></View>}
-  </View>;
+  }, [body, onQuoteChange]);
+
+  async function applyCode(value: string) {
+    const normalized = value.trim().toUpperCase();
+    try {
+      await AsyncStorage.setItem('customer-promotion', normalized);
+      setCode(normalized);
+      setManualInput(normalized);
+      setError('');
+    } catch {
+      setError('Chưa lưu được mã ưu đãi. Vui lòng thử lại.');
+    }
+  }
+
+  const activeQuote = quote && quoteKey === body ? quote : null;
+
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}>
+      <View style={styles.headerRow}>
+        <View style={styles.headerLeft}>
+          <SymbolView
+            name={{ ios: 'tag.fill', android: 'local_offer', web: 'local_offer' }}
+            size={15}
+            tintColor={theme.primary}
+          />
+          <Text style={[styles.title, { color: theme.text }]}>Mã khuyến mãi</Text>
+        </View>
+        {code ? (
+          <Pressable onPress={() => void applyCode('')} hitSlop={8}>
+            <Text style={[styles.clearText, { color: theme.primary }]}>Gỡ mã</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={styles.inputRow}>
+        <TextInput
+          value={manualInput}
+          onChangeText={setManualInput}
+          placeholder="Nhập mã khuyến mãi / voucher…"
+          placeholderTextColor={theme.textMuted}
+          autoCapitalize="characters"
+          returnKeyType="done"
+          onSubmitEditing={() => void applyCode(manualInput)}
+          style={[
+            styles.codeInput,
+            {
+              color: theme.text,
+              backgroundColor: theme.backgroundElement,
+              borderColor: theme.border,
+            },
+          ]}
+        />
+        <Pressable
+          onPress={() => void applyCode(manualInput)}
+          disabled={!manualInput.trim() || quoting}
+          style={({ pressed }) => [
+            styles.applyBtn,
+            {
+              backgroundColor: theme.primary,
+              opacity: !manualInput.trim() || quoting ? 0.45 : pressed ? 0.85 : 1,
+            },
+          ]}>
+          {quoting ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <Text style={styles.applyBtnText}>Áp dụng</Text>
+          )}
+        </Pressable>
+      </View>
+
+      {!!error && (
+        <Text accessibilityLiveRegion="polite" style={[styles.errorText, { color: theme.dangerText }]}>
+          {error}
+        </Text>
+      )}
+
+      {activeQuote && Number(activeQuote.discountAmount) > 0 ? (
+        <View style={[styles.appliedBanner, { backgroundColor: theme.primarySoft }]}>
+          <Text style={[styles.appliedText, { color: theme.primary }]}>
+            Đã áp dụng {activeQuote.voucherCode} · Giảm {formatVnd(activeQuote.discountAmount)}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Spacing.base,
+    gap: Spacing.sm,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  title: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  clearText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  codeInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: Radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.sm,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  applyBtn: {
+    height: 40,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyBtnText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  appliedBanner: {
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+  },
+  appliedText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+});

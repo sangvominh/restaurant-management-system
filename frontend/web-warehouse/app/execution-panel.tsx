@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: execution-panel.tsx
  * VAI TRÒ: Ngăn kéo điều hành chi tiết một lệnh chế biến: nhận/hủy lệnh, lập phiếu làm việc (`WorkerTicket`), duyệt cấp/hoàn/hao hụt/nghiệm thu, đối chiếu số dư NVL và đóng lệnh.
@@ -58,7 +59,7 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
       rejectWaste: 'Từ chối báo cáo hao hụt?',
       complete: 'Đóng lệnh chế biến? Cần nghiệm thu và xử lý hết nguyên liệu dư trước khi đóng.',
     };
-    if (confirm && !window.confirm(messages[command.action || ''] || 'Xác nhận thao tác?')) return false;
+    if (confirm && !(await confirmDialog(messages[command.action || ''] || 'Xác nhận thao tác?'))) return false;
     setBusy(true); setError('');
     // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) ghi hành động thực thi lệnh xuống DB rồi tải lại chi tiết lệnh (load) và danh sách lệnh cha (changed)
     try { await api(`production/orders/${orderId}/execution`, 'POST', payload); await load(); await changed(); return true; }
@@ -67,7 +68,7 @@ export default function ExecutionPanel({ orderId, user, close, changed, overview
   }
   /** Xử lý nhận lệnh (nhân viên bếp) hoặc hủy lệnh chưa nhận (quản lý) rồi tải lại dữ liệu. */
   async function orderAction(action: 'receive' | 'cancel') {
-    if (!window.confirm(action === 'receive' ? 'Nhận lệnh chế biến này?' : 'Hủy lệnh chưa nhận?')) return;
+    if (!(await confirmDialog(action === 'receive' ? 'Nhận lệnh chế biến này?' : 'Hủy lệnh chưa nhận?'))) return;
     setBusy(true); setError('');
     // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) cập nhật trạng thái lệnh xuống DB và đồng bộ lại giao diện
     try { await api(`production/orders/${orderId}/${action}`, 'POST'); await load(); await changed(); }

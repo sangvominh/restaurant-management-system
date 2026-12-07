@@ -321,16 +321,13 @@ export class SalesReportService {
           );
         }
       } else {
-        // Mặc định chia thành 4-5 tuần trong tháng để bảng & biểu đồ cực gọn
+        // Mặc định chia thành đúng 4 tuần trong tháng (tuần 4 gồm cả các ngày cuối tháng) để bảng & biểu đồ gọn đẹp
         const ranges: [number, number][] = [
           [1, 7],
           [8, 14],
           [15, 21],
-          [22, Math.min(28, lastDay)],
+          [22, lastDay],
         ];
-        if (lastDay > 28) {
-          ranges.push([29, lastDay]);
-        }
         ranges.forEach(([d1, d2], idx) => {
           const s = ymd(year, month, d1);
           const e = ymd(year, month, d2);

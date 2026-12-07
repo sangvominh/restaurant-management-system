@@ -5,7 +5,7 @@
  * LUỒNG NGHIỆP VỤ: Nằm trong `sale-editor.tsx`; nhận danh sách `products` và số lượng `selected` đang chọn, gọi `add(product)` khi nhân viên bấm món.
  */
 import { useState } from 'react';
-import { fmt, money, type Product } from './sales-api';
+import { fmt, money, resolveAssetUrl, type Product } from './sales-api';
 import { normalizeVi } from './lookup-picker-modal';
 
 /**
@@ -98,6 +98,7 @@ export default function OrderMenu({
           const choosing = selected[p.id] || 0;
           const remaining = Math.max(0, Math.round((Number(p.available) - choosing) * 1000) / 1000);
           const unavailable = disabled || remaining <= 0 || (full && !choosing);
+          const thumb = resolveAssetUrl(p.imageUrl);
           return (
             <button
               type="button"
@@ -107,21 +108,33 @@ export default function OrderMenu({
               onClick={() => add(p)}
               aria-label={'Thêm ' + p.name + ', còn ' + fmt(remaining) + ' ' + p.unit.symbol}
             >
-              <div className="menu-item-top">
-                <strong>{p.name}</strong>
+              <div className="menu-item-thumb">
+                {thumb ? (
+                  <img src={thumb} alt={p.name} loading="lazy" />
+                ) : (
+                  <span className="menu-item-placeholder" aria-hidden="true">
+                    {p.name.trim().slice(0, 1).toUpperCase()}
+                  </span>
+                )}
                 {choosing > 0 && <span className="menu-chosen-count">×{fmt(choosing)}</span>}
               </div>
-              <div className="menu-item-bottom">
-                <span className="menu-item-price">
-                  {money(p.sellingPrice)} <small>/{p.unit.symbol}</small>
-                </span>
-                <small className={remaining > 0 ? 'menu-ready' : 'menu-out'}>
-                  {Number(p.available) <= 0
-                    ? 'Hết hàng'
-                    : remaining <= 0
-                      ? 'Đã chọn hết'
-                      : `Còn ${fmt(remaining)}`}
-                </small>
+              <div className="menu-item-body">
+                <div className="menu-item-top">
+                  <span className="menu-item-category">{p.category.name}</span>
+                  <strong>{p.name}</strong>
+                </div>
+                <div className="menu-item-bottom">
+                  <span className="menu-item-price">
+                    {money(p.sellingPrice)} <small>/{p.unit.symbol}</small>
+                  </span>
+                  <small className={remaining > 0 ? 'menu-ready' : 'menu-out'}>
+                    {Number(p.available) <= 0
+                      ? 'Hết hàng'
+                      : remaining <= 0
+                        ? 'Đã chọn hết'
+                        : `Còn ${fmt(remaining)}`}
+                  </small>
+                </div>
               </div>
             </button>
           );

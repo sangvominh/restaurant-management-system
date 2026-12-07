@@ -8,6 +8,9 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, can, money, statuses, type DiningTable, type Sale, type User } from './sales-api';
 import AreaEditor, { type Area } from './area-editor';
+import BuildingCutaway from './building-cutaway';
+import { confirmDialog } from './confirm-dialog';
+import { TableQrModal } from './table-qr-modal';
 import { Drawer } from './document-ui';
 import { normalizeVi } from './lookup-picker-modal';
 import {
@@ -23,6 +26,7 @@ const FloorCanvas = dynamic(() => import('./floor-canvas'), {
   loading: () => <p className="empty">Đang khởi tạo sơ đồ mặt bằng…</p>,
 });
 
+const OVERVIEW_TAB = '__OVERVIEW__';
 const TAKEAWAY_TAB = '__TAKEAWAY__';
 const LANDMARKS_KEY = 'restaurant.floor.landmarks.v1';
 const SHAPES_KEY = 'restaurant.floor.shapes.v1';
@@ -86,9 +90,11 @@ export default function TablesPanel({
   // search = từ khóa lọc bàn/đơn mang đi; areas = cấu hình lưới khu vực từ DB; custom = chế độ kéo thả sửa sơ đồ
   const [search, setSearch] = useState('');
   const [areas, setAreas] = useState<Area[]>([]);
-  const [area, setArea] = useState('');
+  const [area, setArea] = useState(editMode ? '' : OVERVIEW_TAB);
   const [custom, setCustom] = useState(editMode);
   const [editing, setEditing] = useState<DiningTable | null | undefined>();
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrInitialTableId, setQrInitialTableId] = useState<string | undefined>();
   const [selectedTableId, setSelectedTableId] = useState<string>();
   const [selectedLandmarkId, setSelectedLandmarkId] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -122,8 +128,9 @@ export default function TablesPanel({
     () => [...new Set([...areas.map((a) => a.name), ...tables.map((t) => t.area)])],
     [areas, tables],
   );
+  const isOverview = !editMode && area === OVERVIEW_TAB;
   const isTakeaway = area === TAKEAWAY_TAB;
-  const currentArea = !isTakeaway && names.includes(area) ? area : names[0] || 'Chung';
+  const currentArea = !isOverview && !isTakeaway && names.includes(area) ? area : names[0] || 'Chung';
   const own = useMemo(
     () => tables.filter((t) => t.area === currentArea),
     [tables, currentArea],
@@ -209,7 +216,7 @@ export default function TablesPanel({
 
   // Xóa khu vực hiện tại qua api('areas/:name', 'DELETE') từ sales-api.ts (chỉ thành công nếu khu vực không còn bàn nào)
   async function removeArea() {
-    if (!window.confirm('Xóa khu vực ' + currentArea + '? Khu vực phải không còn bàn.')) return;
+    if (!(await confirmDialog('Xóa khu vực ' + currentArea + '? Khu vực phải không còn bàn.'))) return;
     setBusy(true);
     setError('');
     try {
@@ -279,6 +286,24 @@ export default function TablesPanel({
       {/* Thanh điều hướng khu vực + Tìm kiếm tinh tế + CTA gọn 1 hàng */}
       <div className="floor-toolbar floor-toolbar-compact">
         <div className="floor-areas" aria-label="Khu vực phục vụ">
+          {!editMode && (
+            <button
+              type="button"
+              className={isOverview ? 'active' : ''}
+              onClick={() => {
+                setArea(OVERVIEW_TAB);
+                setCustom(false);
+                setSelectedTableId(undefined);
+                setSelectedLandmarkId(undefined);
+              }}
+            >
+              Toàn cảnh
+              <span className={`area-badge ${openSales.some((s) => s.tableId) ? 'busy' : ''}`}>
+                {tables.filter((t) => t.status === 'ACTIVE' && openSales.some((s) => s.tableId === t.id)).length}/
+                {tables.filter((t) => t.status === 'ACTIVE').length}
+              </span>
+            </button>
+          )}
           {names.map((name) => {
             const areaBusyCount = tables.filter(
               (t) =>
@@ -292,7 +317,7 @@ export default function TablesPanel({
             return (
               <button
                 type="button"
-                className={!isTakeaway && currentArea === name ? 'active' : ''}
+                className={!isOverview && !isTakeaway && currentArea === name ? 'active' : ''}
                 key={name}
                 onClick={() => {
                   setArea(name);
@@ -361,7 +386,20 @@ export default function TablesPanel({
         </p>
       )}
 
-      {isTakeaway ? (
+      {isOverview ? (
+        <BuildingCutaway
+          names={names}
+          areas={areas}
+          tables={tables}
+          openSales={openSales}
+          search={search}
+          onEnterZone={(zoneName) => {
+            setArea(zoneName);
+            setSelectedTableId(undefined);
+            setSelectedLandmarkId(undefined);
+          }}
+        />
+      ) : isTakeaway ? (
         loading ? (
           <p role="status">Đang tải đơn mang đi…</p>
         ) : filteredTakeaway.length === 0 ? (
@@ -421,7 +459,7 @@ export default function TablesPanel({
           </div>
         )
       ) : (
-        <>
+        <div className="floor-zoom-stage" key={currentArea}>
           <div className={custom ? 'floor-editor-layout' : ''}>
             {custom && (
               <aside className="floor-settings">
@@ -477,6 +515,16 @@ export default function TablesPanel({
                         <option value="round">Bàn tròn (4 ghế)</option>
                       </select>
                     </label>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setQrInitialTableId(selectedTable.id);
+                        setQrModalOpen(true);
+                      }}
+                    >
+                      Xem / In mã QR bàn này
+                    </button>
                     <button
                       type="button"
                       disabled={busy}
@@ -556,7 +604,7 @@ export default function TablesPanel({
                 : 'Khu vực chưa có bàn. Mở Tùy chỉnh sơ đồ để thêm.'}
             </p>
           )}
-        </>
+        </div>
       )}
 
       {editing !== undefined && (
@@ -566,6 +614,13 @@ export default function TablesPanel({
           initialArea={currentArea}
           saved={saved}
           close={() => setEditing(undefined)}
+        />
+      )}
+      {qrModalOpen && (
+        <TableQrModal
+          tables={tables}
+          initialTableId={qrInitialTableId}
+          onClose={() => setQrModalOpen(false)}
         />
       )}
       {areaEditing !== undefined && (
@@ -666,7 +721,7 @@ function TableEditor({
               type="button"
               disabled={busy}
               onClick={async () => {
-                if (!window.confirm('Xóa bàn chưa sử dụng này?')) return;
+                if (!(await confirmDialog('Xóa bàn chưa sử dụng này?'))) return;
                 setBusy(true);
                 try {
                   await api('tables/' + table.id, 'DELETE');

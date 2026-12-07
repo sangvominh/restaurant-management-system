@@ -266,7 +266,7 @@ export default function CartScreen() {
               <Text style={[styles.actionText, { color: theme.text }]}>{formatVnd(subtotal)}</Text>
             </View>
           </View>
-          <View style={[styles.section, { backgroundColor: theme.surface }]}>
+          <View style={[styles.section, styles.noteSection, { backgroundColor: theme.surface }]}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Ghi chú đơn hàng</Text>
             <TextInput multiline value={orderNote} onChangeText={setOrderNote} maxLength={MAX_ORDER_NOTE_LENGTH}
               accessibilityLabel="Ghi chú đơn hàng" placeholder="Ví dụ: Lên đồ uống trước, lấy thêm chén đũa..."
@@ -303,6 +303,7 @@ const styles = StyleSheet.create({
   close: { width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center' },
   closeText: { fontSize: 22 },
   section: { marginTop: 8, padding: 20 },
+  noteSection: { marginBottom: 28 },
   sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   sectionTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
   pill: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 99 },

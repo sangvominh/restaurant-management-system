@@ -6,7 +6,7 @@
 
 // Các kiểu dữ liệu chuẩn phản ánh JSON trả về từ Backend Nhà hàng
 export type User = { id: string; username: string; name: string; roleName?: string; permissions: string[] };
-export type Product = { available: string; allocations: { lots?: { lotId: string; code: string; expiryDate: string; quantity: string }[]; lineId: string; ready: string; missing: string; pending: string }[]; id: string; code: string; name: string; sellingPrice: string; stock: string; unit: { symbol: string }; category: { name: string } };
+export type Product = { available: string; allocations: { lots?: { lotId: string; code: string; expiryDate: string; quantity: string }[]; lineId: string; ready: string; missing: string; pending: string }[]; id: string; code: string; name: string; description?: string | null; imageUrl?: string | null; sellingPrice: string; stock: string; unit: { symbol: string }; category: { name: string } };
 export type DiningTable = { x: number; y: number; id: string; name: string; area: string; status: string };
 export type SaleLine = { lotMovements?: { id: string; quantity: string; lot: { code: string; expiryDate: string } }[]; changes: { id: string; changedAt: string; previousQuantity: string; quantity: string; reason: string; replacementLineId: string | null; changedBy: { name: string } }[]; replenishments: { id: string; quantity: string; status: string; note: string; productionOrder: { id: string; status: string; dueAt: string | null; assignedTo: { name: string }; assignedBy: { name: string }; runs: { status: string; actualQuantity: string; acceptedQuantity: string | null }[] } | null }[]; note: string; sentAt: string | null; batch: number | null; id: string; productId: string; productName: string; quantity: string; unitPrice: string; product: { unit: { symbol: string } } };
 export type ExportDoc = { id: string; status: string; requestedAt: string; reason: string; requestedBy: { name: string }; reviewedBy: { name: string } | null; lines: { id: string; saleLineId: string; requestedQuantity: string; exportedQuantity: string | null }[] };
@@ -47,6 +47,32 @@ export type Sale = {
   lines: SaleLine[];
   exports: ExportDoc[];
   payment: { amount: string; method: string; status: string; paidAt: string } | null;
+};
+export type CustomerOrderLine = {
+  id: string;
+  productId: string;
+  productName: string;
+  unitSymbol: string;
+  quantity: string;
+  unitPrice: string;
+  lineTotal: string;
+  note: string;
+};
+export type CustomerOrder = {
+  id: string;
+  code: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  tableId: string | null;
+  table: { id: string; name: string; area: string; status: string } | null;
+  customerName: string;
+  customerPhone: string;
+  note: string;
+  total: string;
+  subtotal: string;
+  discountAmount: string;
+  voucherCode: string | null;
+  createdAt: string;
+  lines: CustomerOrderLine[];
 };
 // Khóa lưu trữ JWT token phiên đăng nhập trong sessionStorage của trình duyệt
 export const TOKEN = 'restaurant_session';
@@ -91,4 +117,40 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     request.finally(() => { if (inflightGet.get(dedupeKey) === request) inflightGet.delete(dedupeKey); }).catch(() => {});
   }
   return request;
+}
+
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+export function resolveAssetUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) return `${API_BASE_URL}${trimmed}`;
+  return trimmed;
+}
+
+/**
+ * Tải tệp ảnh món ăn lên Backend (`POST /api/restaurant/products/:id/image`) bằng multipart/form-data.
+ */
+export async function uploadProductImage(
+  productId: string,
+  file: File,
+): Promise<{ id: string; code: string; name: string; description: string | null; imageUrl: string | null }> {
+  const token = sessionStorage.getItem(TOKEN);
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await fetch(`${API_BASE_URL}/api/restaurant/products/${encodeURIComponent(productId)}/image`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+  const result = await response.json().catch(() => ({ message: 'Phản hồi không hợp lệ' }));
+  if (response.status === 401 && token && sessionStorage.getItem(TOKEN) === token) {
+    sessionStorage.removeItem(TOKEN);
+    window.dispatchEvent(new Event('restaurant-session-ended'));
+  }
+  if (!response.ok) {
+    throw new Error(Array.isArray(result.message) ? result.message.join('; ') : result.message || 'Không tải lên được ảnh');
+  }
+  return result as { id: string; code: string; name: string; description: string | null; imageUrl: string | null };
 }

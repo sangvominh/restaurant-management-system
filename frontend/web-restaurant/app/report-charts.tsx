@@ -155,7 +155,13 @@ export function OverviewProfitChart({ rows }: { rows: OverviewBucketRow[] }) {
         <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: 0, bottom: 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={chartColors.hairline} vertical={false} />
           <XAxis dataKey="label" tick={axisTick} axisLine={axisLine} tickLine={false} />
-          <YAxis tickFormatter={v => formatShortMoney(Number(v))} tick={axisTick} axisLine={false} tickLine={false} />
+          <YAxis
+            domain={['auto', (dataMax: number) => Math.ceil(dataMax * 1.12)]}
+            tickFormatter={v => formatShortMoney(Number(v))}
+            tick={axisTick}
+            axisLine={false}
+            tickLine={false}
+          />
           <ReferenceLine y={0} stroke={chartColors.hairline} />
           <Tooltip content={ChartTooltip} cursor={{ fill: chartColors.hairline, fillOpacity: 0.5, stroke: chartColors.hairline }} />
           <Legend iconType="square" iconSize={8} wrapperStyle={legendStyle} />

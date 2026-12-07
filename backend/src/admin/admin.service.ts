@@ -171,21 +171,40 @@ export class AdminService {
     });
   }
 
-  // Tạo mới hoặc cập nhật hồ sơ nhân viên (chặn tự vô hiệu hóa hồ sơ đang đăng nhập)
+  // Tạo mới hoặc cập nhật hồ sơ nhân viên (tự sinh mã NV001... khi tạo mới; chặn tự vô hiệu hóa hồ sơ đang đăng nhập)
   async saveEmployee(input: unknown, employeeId?: string, actorId?: string) {
     const b = body(input);
     const email = b.email ? text(b.email, 'Email', 150).toLowerCase() : null;
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Email không hợp lệ');
-    const data = { code: text(b.code, 'Mã người sử dụng', 50), name: text(b.name, 'Họ tên'),
-      phone: b.phone ? text(b.phone, 'Điện thoại', 20) : null, email,
-      status: status(b.status, ['ACTIVE', 'INACTIVE']) };
-    if (employeeId && actorId && data.status !== 'ACTIVE') {
+    const rawCode = typeof b.code === 'string' ? b.code.trim() : '';
+    let resolvedCode = rawCode;
+    if (!employeeId && !resolvedCode) {
+      const existingCodes = await this.db.employee.findMany({ select: { code: true } });
+      let maxNum = 0;
+      for (const row of existingCodes) {
+        const m = /^NV(\d+)$/i.exec(row.code.trim());
+        if (m) maxNum = Math.max(maxNum, Number(m[1]));
+      }
+      resolvedCode = `NV${String(maxNum + 1).padStart(3, '0')}`;
+    }
+    const baseData = {
+      name: text(b.name, 'Họ tên'),
+      phone: b.phone ? text(b.phone, 'Điện thoại', 20) : null,
+      email,
+      status: status(b.status, ['ACTIVE', 'INACTIVE']),
+    };
+    if (employeeId && actorId && baseData.status !== 'ACTIVE') {
       // [QUERY-DB]: Kiểm tra xem hồ sơ nhân viên có đang gắn với tài khoản Admin hiện tại không
       const current = await this.db.employee.findUniqueOrThrow({ where: { id: id(employeeId) } });
       if (current.accountId === actorId) throw new BadRequestException('Không tự ngừng hoạt động hồ sơ đang đăng nhập');
     }
     // [QUERY-DB]: Cập nhật hoặc tạo mới bản ghi employee
-    return employeeId ? this.db.employee.update({ where: { id: id(employeeId) }, data }) : this.db.employee.create({ data });
+    return employeeId
+      ? this.db.employee.update({
+          where: { id: id(employeeId) },
+          data: resolvedCode ? { ...baseData, code: text(resolvedCode, 'Mã người sử dụng', 50) } : baseData,
+        })
+      : this.db.employee.create({ data: { ...baseData, code: text(resolvedCode, 'Mã người sử dụng', 50) } });
   }
   // Xóa hồ sơ nhân viên (yêu cầu gỡ liên kết tài khoản trước)
   async deleteEmployee(employeeId: string) {

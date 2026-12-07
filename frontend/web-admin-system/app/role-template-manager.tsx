@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: role-template-manager.tsx
  * VAI TRÒ: Màn hình quản lý các mẫu vai trò (Role Presets): xem theo từng không gian làm việc, chỉnh sửa bộ quyền mẫu và khôi phục về mặc định.
@@ -30,7 +31,7 @@ export default function RoleTemplateManager({ permissions }: { permissions: Perm
   // Khôi phục một mẫu vai trò đã tùy chỉnh về cấu hình gốc của hệ thống
   async function reset(p: RolePreset) {
     // Hỏi xác nhận trước khi xóa bản tùy chỉnh của mẫu
-    if (!window.confirm('Khôi phục mẫu ' + p.name + ' về mặc định? Vai trò và tài khoản hiện có không thay đổi.')) return;
+    if (!(await confirmDialog('Khôi phục mẫu ' + p.name + ' về mặc định? Vai trò và tài khoản hiện có không thay đổi.'))) return;
     setResetting(p.id); setNotice(''); setError('');
     // Gọi `api('role-presets/' + p.id, 'DELETE')` (từ `admin-api.ts`) rồi gọi `load()` để đồng bộ lại danh sách
     try { await api('role-presets/' + p.id, 'DELETE'); /* [REALTIME-SYNC] */ await load(); setNotice('Đã khôi phục mẫu mặc định.'); } catch (e) { setError(e instanceof Error ? e.message : 'Không khôi phục được'); } finally { setResetting(''); }

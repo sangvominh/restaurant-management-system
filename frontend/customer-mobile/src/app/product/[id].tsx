@@ -27,7 +27,7 @@ import { findPreviewProductById } from '@/constants/preview-menu';
 import { useCart } from '@/context/cart-context';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError, isPreviewFallbackEnabled } from '@/services/api-client';
-import { getMenuProductById } from '@/services/menu-api';
+import { getCachedProductById, getMenuProductById } from '@/services/menu-api';
 import type { MenuProduct } from '@/types/menu';
 import {
   MAX_ITEM_NOTE_LENGTH,
@@ -99,8 +99,11 @@ export default function ProductDetailScreen() {
     [productId],
   );
 
-  const [product, setProduct] = useState<MenuProduct | null>(previewFallback ?? null);
-  const [loading, setLoading] = useState<boolean>(!previewFallback);
+  const cachedProduct = useMemo(() => getCachedProductById(productId), [productId]);
+  const [product, setProduct] = useState<MenuProduct | null>(
+    cachedProduct ?? previewFallback ?? null,
+  );
+  const [loading, setLoading] = useState<boolean>(!(cachedProduct || previewFallback));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 

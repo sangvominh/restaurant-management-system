@@ -1,4 +1,5 @@
 'use client';
+import { confirmDialog } from './confirm-dialog';
 /**
  * FILE: finished-app.tsx
  * VAI TRÒ: Điều phối 3 phân hệ liên quan đến thành phẩm và báo cáo: Tồn thành phẩm (`StockDashboard`), Báo cáo tổng hợp (`WarehouseReports`) và Phiếu xuất thành phẩm sang cửa hàng (`Transfers`).
@@ -49,7 +50,7 @@ function Transfers({ user }: { user: User }) {
   }
   /** Duyệt bàn giao (trừ kho, cộng cửa hàng) hoặc từ chối phiếu xuất thành phẩm. */
   async function review(doc: Doc, action: 'approve' | 'reject') {
-    if (!window.confirm(action === 'approve' ? 'Xác nhận đã bàn giao đủ hàng? Kho giảm và cửa hàng tăng đúng số lượng trên phiếu.' : 'Từ chối phiếu chuyển này?')) return;
+    if (!(await confirmDialog(action === 'approve' ? 'Xác nhận đã bàn giao đủ hàng? Kho giảm và cửa hàng tăng đúng số lượng trên phiếu.' : 'Từ chối phiếu chuyển này?'))) return;
     setBusy(true); setError('');
     // [REALTIME-SYNC]: Gọi api (từ catalog-api.ts) ghi nhận duyệt/từ chối xuống DB rồi tải lại trạng thái và số liệu mới
     try { await api('exports/' + doc.id + '/' + action, 'POST'); await load(); }
